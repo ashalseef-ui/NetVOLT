@@ -3,6 +3,7 @@ import { SqliteDriver } from "../sqliteDriver.js";
 import {
   Asset,
   DeviceRole,
+  IndustrialProtocolRecord,
   LifecycleState,
   OpenPort,
   ProvenanceSource,
@@ -20,6 +21,11 @@ interface AssetRow {
   role: string;
   os_family: string;
   os_version: string;
+  kernel_version?: string;
+  architecture?: string;
+  firmware_version?: string;
+  domain_workgroup?: string;
+  uptime?: string;
   manufacturer: string;
   model: string;
   serial_number: string;
@@ -28,6 +34,7 @@ interface AssetRow {
   state: string;
   latency_ms: number | null;
   open_ports_json: string;
+  industrial_json?: string;
   snmp_json: string | null;
   ssh_host_key: string | null;
   source: string;
@@ -55,6 +62,11 @@ function rowToAsset(row: AssetRow): Asset {
     role: (row.role || "unknown") as DeviceRole,
     os_family: row.os_family,
     os_version: row.os_version,
+    kernel_version: row.kernel_version || "",
+    architecture: row.architecture || "",
+    firmware_version: row.firmware_version || "",
+    domain_workgroup: row.domain_workgroup || "",
+    uptime: row.uptime || "",
     manufacturer: row.manufacturer,
     model: row.model,
     serial_number: row.serial_number,
@@ -63,6 +75,9 @@ function rowToAsset(row: AssetRow): Asset {
     state: row.state === "down" ? "down" : "up",
     latency_ms: row.latency_ms,
     open_ports: safeJsonParse<OpenPort[]>(row.open_ports_json, []),
+    industrial_info: row.industrial_json
+      ? safeJsonParse<IndustrialProtocolRecord[]>(row.industrial_json, [])
+      : [],
     snmp: row.snmp_json ? safeJsonParse<SnmpInfo | null>(row.snmp_json, null) : null,
     ssh_host_key: row.ssh_host_key,
     source: row.source,
@@ -96,12 +111,18 @@ export interface ScanMergePatch {
   role?: DeviceRole;
   os_family?: string;
   os_version?: string;
+  kernel_version?: string;
+  architecture?: string;
+  firmware_version?: string;
+  domain_workgroup?: string;
+  uptime?: string;
   manufacturer?: string;
   model?: string;
   serial_number?: string;
   state?: "up" | "down";
   latency_ms?: number | null;
   open_ports?: OpenPort[];
+  industrial_info?: IndustrialProtocolRecord[];
   snmp?: SnmpInfo | null;
   ssh_host_key?: string | null;
   sourceMethod: string;
@@ -168,6 +189,11 @@ export class AssetsRepo {
         role: patch.role || "unknown",
         os_family: sanitizeNetworkText(patch.os_family || "", 64),
         os_version: sanitizeNetworkText(patch.os_version || "", 128),
+        kernel_version: sanitizeNetworkText(patch.kernel_version || "", 128),
+        architecture: sanitizeNetworkText(patch.architecture || "", 64),
+        firmware_version: sanitizeNetworkText(patch.firmware_version || "", 128),
+        domain_workgroup: sanitizeNetworkText(patch.domain_workgroup || "", 128),
+        uptime: sanitizeNetworkText(patch.uptime || "", 128),
         manufacturer: sanitizeNetworkText(patch.manufacturer || "", 128),
         model: sanitizeNetworkText(patch.model || "", 128),
         serial_number: sanitizeNetworkText(patch.serial_number || "", 128),
@@ -176,6 +202,7 @@ export class AssetsRepo {
         state: patch.state || "up",
         latency_ms: patch.latency_ms ?? null,
         open_ports: patch.open_ports || [],
+        industrial_info: patch.industrial_info || [],
         snmp: patch.snmp || null,
         ssh_host_key: patch.ssh_host_key || null,
         source: sanitizeNetworkText(patch.sourceMethod, 128),
@@ -231,6 +258,29 @@ export class AssetsRepo {
       });
     }
 
+    // Merge industrial protocol findings (union by protocol:port)
+    const indMap = new Map<string, IndustrialProtocolRecord>();
+    for (const ind of existing.industrial_info || []) {
+      indMap.set(`${ind.protocol}:${ind.port}`, ind);
+    }
+    for (const ind of patch.industrial_info || []) {
+      const key = `${ind.protocol}:${ind.port}`;
+      const prev = indMap.get(key);
+      indMap.set(key, {
+        ...prev,
+        ...ind,
+        vendor: ind.vendor || prev?.vendor,
+        productName: ind.productName || prev?.productName,
+        productCode: ind.productCode || prev?.productCode,
+        revision: ind.revision || prev?.revision,
+        serialNumber: ind.serialNumber || prev?.serialNumber,
+        deviceType: ind.deviceType || prev?.deviceType,
+        deviceId: ind.deviceId || prev?.deviceId,
+        firmwareVersion: ind.firmwareVersion || prev?.firmwareVersion,
+        details: { ...(prev?.details || {}), ...(ind.details || {}) },
+      });
+    }
+
     const sourceTokens = new Set(
       existing.source
         .split("+")
@@ -255,6 +305,11 @@ export class AssetsRepo {
       role: pick("role", patch.role),
       os_family: sanitizeNetworkText(pick("os_family", patch.os_family), 64),
       os_version: sanitizeNetworkText(pick("os_version", patch.os_version), 128),
+      kernel_version: sanitizeNetworkText(pick("kernel_version", patch.kernel_version), 128),
+      architecture: sanitizeNetworkText(pick("architecture", patch.architecture), 64),
+      firmware_version: sanitizeNetworkText(pick("firmware_version", patch.firmware_version), 128),
+      domain_workgroup: sanitizeNetworkText(pick("domain_workgroup", patch.domain_workgroup), 128),
+      uptime: sanitizeNetworkText(pick("uptime", patch.uptime), 128),
       manufacturer: sanitizeNetworkText(pick("manufacturer", patch.manufacturer), 128),
       model: sanitizeNetworkText(pick("model", patch.model), 128),
       serial_number: sanitizeNetworkText(pick("serial_number", patch.serial_number), 128),
@@ -263,6 +318,7 @@ export class AssetsRepo {
         existing.lifecycle_state === "stale" ? "active" : existing.lifecycle_state,
       latency_ms: patch.latency_ms ?? existing.latency_ms,
       open_ports: Array.from(portMap.values()).sort((a, b) => a.port - b.port),
+      industrial_info: Array.from(indMap.values()).sort((a, b) => a.port - b.port),
       snmp: patch.snmp ? { ...(existing.snmp || {}), ...patch.snmp } : existing.snmp,
       ssh_host_key: patch.ssh_host_key || existing.ssh_host_key,
       source: Array.from(sourceTokens).join("+"),
@@ -363,11 +419,12 @@ export class AssetsRepo {
       .prepare(
         `INSERT INTO assets (
           id, ip, hostname, mac, vendor, role, os_family, os_version,
+          kernel_version, architecture, firmware_version, domain_workgroup, uptime,
           manufacturer, model, serial_number, asset_tag, lifecycle_state,
-          state, latency_ms, open_ports_json, snmp_json, ssh_host_key,
+          state, latency_ms, open_ports_json, industrial_json, snmp_json, ssh_host_key,
           source, provenance_json, tags_json, notes, rack_id, rack_u_start,
           rack_u_height, location_id, pos_x, pos_y, missed_scans, first_seen, last_seen
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         a.id,
@@ -378,6 +435,11 @@ export class AssetsRepo {
         a.role,
         a.os_family,
         a.os_version,
+        a.kernel_version,
+        a.architecture,
+        a.firmware_version,
+        a.domain_workgroup,
+        a.uptime,
         a.manufacturer,
         a.model,
         a.serial_number,
@@ -386,6 +448,7 @@ export class AssetsRepo {
         a.state,
         a.latency_ms ?? null,
         JSON.stringify(a.open_ports),
+        JSON.stringify(a.industrial_info || []),
         a.snmp ? JSON.stringify(a.snmp) : null,
         a.ssh_host_key ?? null,
         a.source,
@@ -409,8 +472,9 @@ export class AssetsRepo {
       .prepare(
         `UPDATE assets SET
           hostname = ?, mac = ?, vendor = ?, role = ?, os_family = ?, os_version = ?,
+          kernel_version = ?, architecture = ?, firmware_version = ?, domain_workgroup = ?, uptime = ?,
           manufacturer = ?, model = ?, serial_number = ?, asset_tag = ?, lifecycle_state = ?,
-          state = ?, latency_ms = ?, open_ports_json = ?, snmp_json = ?, ssh_host_key = ?,
+          state = ?, latency_ms = ?, open_ports_json = ?, industrial_json = ?, snmp_json = ?, ssh_host_key = ?,
           source = ?, provenance_json = ?, tags_json = ?, notes = ?,
           rack_id = ?, rack_u_start = ?, rack_u_height = ?, location_id = ?,
           pos_x = ?, pos_y = ?, missed_scans = ?, last_seen = ?
@@ -423,6 +487,11 @@ export class AssetsRepo {
         a.role,
         a.os_family,
         a.os_version,
+        a.kernel_version,
+        a.architecture,
+        a.firmware_version,
+        a.domain_workgroup,
+        a.uptime,
         a.manufacturer,
         a.model,
         a.serial_number,
@@ -431,6 +500,7 @@ export class AssetsRepo {
         a.state,
         a.latency_ms ?? null,
         JSON.stringify(a.open_ports),
+        JSON.stringify(a.industrial_info || []),
         a.snmp ? JSON.stringify(a.snmp) : null,
         a.ssh_host_key ?? null,
         a.source,

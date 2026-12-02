@@ -10,6 +10,7 @@ import { AssetsRepo } from "../server/db/repositories/assetsRepo.js";
 import { NetworkRepo } from "../server/db/repositories/networkRepo.js";
 import { AuditRepo } from "../server/db/repositories/auditRepo.js";
 import { CmdbRepo } from "../server/db/repositories/cmdbRepo.js";
+import { OpsRepo } from "../server/db/repositories/opsRepo.js";
 import { parseSnmpWalkFixture } from "../server/collectors/snmpCollector.js";
 import { parseSshAuditOutput } from "../server/collectors/sshCollector.js";
 import { parseWindowsAuditJson } from "../server/collectors/winrmCollector.js";
@@ -17,13 +18,24 @@ import { TopologyStitcher } from "../server/engines/topologyStitcher.js";
 import { PortMapper } from "../server/engines/portMapper.js";
 import { DiffEngine } from "../server/engines/diffEngine.js";
 import { CmdbImpactEngine } from "../server/engines/cmdbImpactEngine.js";
+import { EndpointIntelEngine } from "../server/engines/endpointIntelEngine.js";
+import { AuthService } from "../server/security/authService.js";
 import {
   buildCredentialPreview,
   decryptCredentialPayload,
   encryptCredentialPayload,
+  initVaultCipher,
   setMasterPassphrase,
 } from "../server/security/vaultCrypto.js";
 import { escapeCsvCell, escapeHtml } from "../server/security/inputSanitizer.js";
+
+import {
+  parseBacnetIam,
+  parseEtherNetIpListIdentity,
+  parseIpmiRmcpPong,
+  parseModbusDeviceIdResponse,
+} from "../server/collectors/industrialCollector.js";
+import { computeScanSafeLocalCidrs } from "../server/collectors/arpCollector.js";
 
 function makeTempDbPath(name: string): { dir: string; dbPath: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `netvolt-test-${name}-`));
@@ -35,7 +47,7 @@ test("Stage 1: SQLite migrations, merge-don't-wipe provenance, and persistence a
   try {
     const db1 = await openSqliteDatabase(dbPath, true);
     const mig = runMigrations(db1);
-    assert.deepEqual(mig.applied, [1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual(mig.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
     const assets1 = new AssetsRepo(db1);
     const created = assets1.mergeDiscoveredAsset("10.20.1.50", {
@@ -43,6 +55,21 @@ test("Stage 1: SQLite migrations, merge-don't-wipe provenance, and persistence a
       mac: "AA:BB:CC:11:22:33",
       vendor: "Dell",
       role: "server",
+      kernel_version: "6.8.0-45-generic",
+      architecture: "x86_64",
+      firmware_version: "2.19.0",
+      domain_workgroup: "corp.local",
+      uptime: "up 14 days",
+      industrial_info: [
+        {
+          protocol: "redfish",
+          port: 443,
+          transport: "https",
+          vendor: "Dell",
+          productName: "iDRAC9",
+          revision: "1.15.0",
+        },
+      ],
       sourceMethod: "ICMP+TCP",
     });
 
@@ -53,11 +80,20 @@ test("Stage 1: SQLite migrations, merge-don't-wipe provenance, and persistence a
       notes: "Rack A4 primary billing VM host",
     });
 
-    // Subsequent automated scan attempts to overwrite hostname — user provenance must survive
+    // Subsequent automated scan attempts to overwrite hostname — user provenance must survive,
+    // while new industrial protocol record merges by protocol:port
     assets1.mergeDiscoveredAsset("10.20.1.50", {
       hostname: "dhcp-10-20-1-50",
       mac: "AA:BB:CC:11:22:33",
       open_ports: [{ port: 443, protocol: "tcp", name: "HTTPS" }],
+      industrial_info: [
+        {
+          protocol: "ipmi",
+          port: 623,
+          transport: "udp",
+          deviceType: "IPMI / BMC Controller",
+        },
+      ],
       sourceMethod: "SNMP",
     });
     db1.close();
@@ -75,6 +111,14 @@ test("Stage 1: SQLite migrations, merge-don't-wipe provenance, and persistence a
     assert.equal(persisted.asset_tag, "TAG-9941");
     assert.equal(persisted.open_ports.length, 1);
     assert.equal(persisted.open_ports[0].port, 443);
+    assert.equal(persisted.kernel_version, "6.8.0-45-generic");
+    assert.equal(persisted.architecture, "x86_64");
+    assert.equal(persisted.firmware_version, "2.19.0");
+    assert.equal(persisted.domain_workgroup, "corp.local");
+    assert.equal(persisted.uptime, "up 14 days");
+    assert.equal(persisted.industrial_info.length, 2);
+    assert.ok(persisted.industrial_info.some((r) => r.protocol === "redfish" && r.productName === "iDRAC9"));
+    assert.ok(persisted.industrial_info.some((r) => r.protocol === "ipmi" && r.port === 623));
     db2.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -396,3 +440,497 @@ test("Security: AES-256-GCM vault encryption, masked preview, and CSV/HTML escap
   assert.equal(escapeCsvCell("=CMD|'/C calc'!A0"), `"'=CMD|'/C calc'!A0"`);
   assert.equal(escapeHtml(`<script>alert("xss")</script>`), "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
 });
+
+test("Industrial & BMC binary parsers: Modbus/TCP FC43, EtherNet/IP CIP, IPMI RMCP, BACnet/IP I-Am", () => {
+  // 1. Modbus/TCP FC 43 / MEI 14 Read Device Identification response
+  const vendor = Buffer.from("Schneider Electric", "utf8");
+  const prod = Buffer.from("BMXP342020", "utf8");
+  const rev = Buffer.from("V03.40", "utf8");
+  const modbusBuf = Buffer.concat([
+    Buffer.from([0x00, 0x01, 0x00, 0x00, 0x00, 31, 0x01, 0x2b, 0x0e, 0x01, 0x81, 0x00, 0x00, 0x03]),
+    Buffer.from([0x00, vendor.length]),
+    vendor,
+    Buffer.from([0x01, prod.length]),
+    prod,
+    Buffer.from([0x02, rev.length]),
+    rev,
+  ]);
+  const modbus = parseModbusDeviceIdResponse(modbusBuf);
+  assert.ok(modbus);
+  assert.equal(modbus.protocol, "modbus");
+  assert.equal(modbus.vendor, "Schneider Electric");
+  assert.equal(modbus.productCode, "BMXP342020");
+  assert.equal(modbus.revision, "V03.40");
+
+  // 2. ODVA EtherNet/IP ListIdentity (command 0x0063) response
+  const eipName = Buffer.from("1756-L83E/B", "utf8");
+  const eipItemLen = 33 + eipName.length + 1;
+  const eipBuf = Buffer.alloc(24 + 2 + 4 + eipItemLen, 0);
+  eipBuf.writeUInt16LE(0x0063, 0); // ListIdentity
+  eipBuf.writeUInt16LE(2 + 4 + eipItemLen, 2);
+  eipBuf.writeUInt16LE(1, 24); // itemCount = 1
+  eipBuf.writeUInt16LE(0x000c, 26); // CIP Identity item
+  eipBuf.writeUInt16LE(eipItemLen, 28);
+  const itemStart = 30;
+  eipBuf.writeUInt16LE(1, itemStart + 18); // ODVA Vendor 1 = Rockwell Automation / Allen-Bradley
+  eipBuf.writeUInt16LE(14, itemStart + 20); // Device Type 14 = PLC
+  eipBuf.writeUInt16LE(166, itemStart + 22); // Product Code
+  eipBuf[itemStart + 24] = 35; // Rev Major
+  eipBuf[itemStart + 25] = 11; // Rev Minor
+  eipBuf.writeUInt32LE(0x1a2b3c4d, itemStart + 28); // Serial
+  eipBuf[itemStart + 32] = eipName.length;
+  eipName.copy(eipBuf, itemStart + 33);
+  const eip = parseEtherNetIpListIdentity(eipBuf, "tcp");
+  assert.ok(eip);
+  assert.equal(eip.protocol, "ethernetip");
+  assert.equal(eip.vendor, "Rockwell Automation / Allen-Bradley");
+  assert.equal(eip.productName, "1756-L83E/B");
+  assert.equal(eip.revision, "35.11");
+  assert.equal(eip.serialNumber, "1A2B3C4D");
+  assert.match(eip.deviceType || "", /PLC/i);
+
+  // 3. IPMI RMCP Presence Pong (UDP 623)
+  const ipmiBuf = Buffer.alloc(28, 0);
+  ipmiBuf[0] = 0x06; // RMCP v1.0
+  ipmiBuf[3] = 0x07; // ASF class
+  ipmiBuf[8] = 0x40; // Presence Pong
+  ipmiBuf.writeUInt32BE(4542, 12); // IANA ASF
+  ipmiBuf[16] = 0x81; // IPMI supported bit set
+  const ipmi = parseIpmiRmcpPong(ipmiBuf);
+  assert.ok(ipmi);
+  assert.equal(ipmi.protocol, "ipmi");
+  assert.equal(ipmi.details?.ipmi_supported, true);
+
+  // 4. BACnet/IP I-Am (UDP 47808)
+  const bacnetBuf = Buffer.from([
+    0x81, 0x0a, 0x00, 0x13, // BVLC
+    0x01, 0x00, // NPDU
+    0x10, 0x00, // Unconfirmed I-Am
+    0xc4, 0x02, 0x00, 0x27, 0x10, // Object ID: Device 10000
+    0x22, 0x05, 0xc4, // Max APDU unsigned(2) = 1476
+    0x91, 0x03, // Segmentation = no-segmentation
+    0x21, 0x0e, // Vendor ID unsigned(1) = 14 (Honeywell)
+  ]);
+  const bacnet = parseBacnetIam(bacnetBuf);
+  assert.ok(bacnet);
+  assert.equal(bacnet.protocol, "bacnet");
+  assert.equal(bacnet.deviceId, "10000");
+  assert.equal(bacnet.vendor, "Honeywell");
+});
+
+test("Expanded SNMP ENTITY-MIB / UPS-MIB & Endpoint OS/Kernel/FW/Hardware/Software parsing", () => {
+  // SNMP UPS-MIB + ENTITY-MIB + hrSWInstalledTable
+  const snmpUps = parseSnmpWalkFixture([
+    { oid: "1.3.6.1.2.1.1.1.0", value: "APC Smart-UPS 3000 RM" },
+    { oid: "1.3.6.1.2.1.33.1.1.1.0", value: "APC" },
+    { oid: "1.3.6.1.2.1.33.1.1.2.0", value: "Smart-UPS 3000" },
+    { oid: "1.3.6.1.2.1.33.1.1.3.0", value: "UPS 09.4" },
+    { oid: "1.3.6.1.2.1.33.1.1.4.0", value: "v7.1.2" },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.2.1", value: "Smart-UPS Chassis" },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.5.1", value: 3 },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.9.1", value: "v7.1.2" },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.11.1", value: "AS2341009912" },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.12.1", value: "APC" },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.13.1", value: "SMT3000RM2U" },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.2.2", value: "Internal PSU" },
+    { oid: "1.3.6.1.2.1.47.1.1.1.1.5.2", value: 6 },
+    { oid: "1.3.6.1.2.1.25.6.3.1.2.1", value: "openssl-3.0.13" },
+    { oid: "1.3.6.1.2.1.25.6.3.1.5.1", value: Buffer.from([0x07, 0xe9, 0x05, 0x10]) },
+  ]);
+  assert.equal(snmpUps.inferredRole, "ups");
+  assert.equal(snmpUps.manufacturer, "APC");
+  assert.equal(snmpUps.model, "SMT3000RM2U");
+  assert.equal(snmpUps.serialNumber, "AS2341009912");
+  assert.equal(snmpUps.firmwareVersion, "v7.1.2");
+  assert.equal(snmpUps.industrialRecords.length, 1);
+  assert.equal(snmpUps.industrialRecords[0].protocol, "ups-mib");
+  assert.ok(snmpUps.entityComponents.some((c) => c.component_type === "chassis"));
+  assert.ok(snmpUps.entityComponents.some((c) => c.component_type === "psu"));
+  assert.equal(snmpUps.installedSoftware[0].name, "openssl");
+  assert.equal(snmpUps.installedSoftware[0].version, "3.0.13");
+  assert.equal(snmpUps.installedSoftware[0].install_date, "2025-05-16");
+
+  // SSH expanded kernel/arch/uptime/DMI/NIC/apk
+  const sshOut = parseSshAuditOutput(
+    `===HOSTNAME===
+edge-gw-01.plant.local
+===OS===
+PRETTY_NAME="Alpine Linux v3.20"
+===KERNEL===
+6.6.41-0-lts
+x86_64
+up 12 days, 4 hours
+===CPU===
+model name : Intel(R) Xeon(R) E-2388G
+16
+===MEM===
+34359738368
+===DMI===
+Supermicro
+X12STH-SYS
+S123456789
+2.1a
+Supermicro
+X12STH-F
+===NIC===
+eth0|00:25:90:AA:BB:CC|up|1000
+===PKG===
+busybox-1.36.1-r29`,
+    "ssh-ed25519 AAAAC3"
+  );
+  assert.equal(sshOut.success, true);
+  assert.equal(sshOut.kernelVersion, "6.6.41-0-lts");
+  assert.equal(sshOut.architecture, "x86_64");
+  assert.equal(sshOut.firmwareVersion, "2.1a");
+  assert.equal(sshOut.domainWorkgroup, "plant.local");
+  assert.equal(sshOut.uptime, "up 12 days, 4 hours");
+  assert.ok(sshOut.hardware.some((h) => h.component_type === "chassis" && h.model === "X12STH-F"));
+  assert.ok(sshOut.hardware.some((h) => h.component_type === "nic" && h.name === "eth0"));
+  assert.equal(sshOut.software[0].name, "busybox");
+  assert.equal(sshOut.software[0].version, "1.36.1-r29");
+
+  // Windows expanded OS build/arch/domain/uptime/baseboard/NICs
+  const winOut = parseWindowsAuditJson(
+    JSON.stringify({
+      hostname: "SCADA-HMI-01",
+      domain: "OT.PLANT.LOCAL",
+      osCaption: "Microsoft Windows 11 IoT Enterprise LTSC",
+      osVersion: "10.0.26100",
+      osBuild: "26100",
+      osArchitecture: "64-bit",
+      uptime: "5d 11:20:00",
+      manufacturer: "Advantech",
+      model: "UNO-2484G",
+      serialNumber: "ADV-991022",
+      biosVersion: "V1.08",
+      baseboard: { manufacturer: "Advantech", product: "UNO-MB-84G", serialNumber: "BB-7788" },
+      nics: [{ name: "Intel I219-LM", mac: "00:0B:AB:11:22:33", speedMbps: 1000 }],
+      software: [{ name: "Ignition Edge", version: "8.1.44", publisher: "Inductive Automation", installDate: "20250115" }],
+    })
+  );
+  assert.equal(winOut.success, true);
+  assert.equal(winOut.kernelVersion, "Build 26100");
+  assert.equal(winOut.architecture, "64-bit");
+  assert.equal(winOut.firmwareVersion, "V1.08");
+  assert.equal(winOut.domainWorkgroup, "OT.PLANT.LOCAL");
+  assert.equal(winOut.uptime, "5d 11:20:00");
+  assert.ok(winOut.hardware.some((h) => h.component_type === "chassis" && h.model === "UNO-MB-84G"));
+  assert.ok(winOut.hardware.some((h) => h.component_type === "nic" && h.serial_number === "00:0B:AB:11:22:33"));
+  assert.equal(winOut.software[0].version, "8.1.44");
+});
+
+test("Local NIC auto-detection filters loopback/APIPA, prioritizes RFC1918, and clamps /16 to /24", () => {
+  const cidrs = computeScanSafeLocalCidrs([
+    { name: "lo", address: "127.0.0.1", netmask: "255.0.0.0", cidr: "127.0.0.0/8", mac: "00:00:00:00:00:00", internal: true },
+    { name: "eth-apipa", address: "169.254.12.5", netmask: "255.255.0.0", cidr: "169.254.0.0/16", mac: "00:11:22:33:44:55", internal: false },
+    { name: "wan0", address: "203.0.113.10", netmask: "255.255.255.0", cidr: "203.0.113.0/24", mac: "00:11:22:33:44:66", internal: false },
+    { name: "eth0", address: "192.168.50.25", netmask: "255.255.255.0", cidr: "192.168.50.0/24", mac: "00:11:22:33:44:77", internal: false },
+    { name: "eth1-wide", address: "10.44.8.15", netmask: "255.255.0.0", cidr: "10.44.0.0/16", mac: "00:11:22:33:44:88", internal: false },
+  ]);
+  assert.deepEqual(cidrs, ["192.168.50.0/24", "10.44.8.0/24", "203.0.113.0/24"]);
+});
+
+test("Vault device_cipher AES-256-GCM, default admin/admin login, password change, and unthrottled concurrency defaults", async () => {
+  const { dir, dbPath } = makeTempDbPath("auth-vault");
+  try {
+    setMasterPassphrase("");
+    initVaultCipher(dir);
+
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const opsRepo = new OpsRepo(db);
+
+    // 1. Credentials saved without manual master passphrase still use 256-bit sealed AES-256-GCM cipher
+    const savedCred = opsRepo.saveCredentialProfile({
+      name: "Core Switch SSH",
+      kind: "ssh",
+      secret: { username: "netops", password: "TopSecretDevicePassword!" },
+    });
+    assert.equal(savedCred.protection_mode, "device_cipher");
+    const rawRow = db
+      .prepare("SELECT encrypted_payload FROM credential_profiles WHERE id = ?")
+      .get<{ encrypted_payload: string }>(savedCred.id)!;
+    assert.ok(!rawRow.encrypted_payload.includes("TopSecretDevicePassword!"));
+    const parsedPayload = JSON.parse(rawRow.encrypted_payload);
+    assert.equal(parsedPayload.cipher, "aes-256-gcm");
+    assert.equal(parsedPayload.mode, "device_cipher");
+    assert.equal(opsRepo.getDecryptedCredential(savedCred.id)?.secret.password, "TopSecretDevicePassword!");
+
+    // 2. Unthrottled concurrency defaults
+    const settings = opsRepo.getAppSettings({ aiModel: "gemini-4-hydrogen", bindHost: "127.0.0.1" });
+    assert.equal(settings.scan_concurrency, 256);
+    assert.equal(settings.max_cidr_hosts, 65536);
+
+    // 3. Default admin/admin login + password rotation
+    const authService = new AuthService(opsRepo, {
+      isHostedPreview: false,
+      isStandaloneLocal: true,
+      nodeVersion: process.versions.node,
+      nodeMajor: 22,
+      nodeMinor: 5,
+      supportsNodeSqlite: true,
+      bindHost: "127.0.0.1",
+      port: 3000,
+      dataDir: dir,
+      dbPath,
+      logsDir: path.join(dir, "logs"),
+      vaultMasterPassphrase: "",
+      aiModel: "gemini-4-hydrogen",
+    });
+
+    authService.ensureDefaultAdmin();
+    assert.equal(authService.isAuthRequired(), true);
+    assert.equal(authService.getStatus(null).authenticated, false);
+    assert.equal(authService.getStatus(null).using_default_password, true);
+
+    const loginRes = authService.login("admin", "admin");
+    assert.ok(loginRes.token);
+    assert.equal(authService.getStatus(loginRes.token).authenticated, true);
+
+    authService.changePassword(loginRes.user.id, "admin", "NewStrongAdminPass!99");
+    assert.equal(authService.getStatus(loginRes.token).using_default_password, false);
+    assert.throws(() => authService.login("admin", "admin"), /Invalid username or password/);
+    assert.ok(authService.login("admin", "NewStrongAdminPass!99").token);
+
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Endpoint Intelligence (#1 Golden-Twin Drift, #3 Dependency Map, #4 Pre-Patch Simulator, #5 Ghost Software Hunter)", async () => {
+  const { dir, dbPath } = makeTempDbPath("endpoint-intel");
+  try {
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const assetsRepo = new AssetsRepo(db);
+    const networkRepo = new NetworkRepo(db);
+    const auditRepo = new AuditRepo(db);
+    const cmdbRepo = new CmdbRepo(db);
+
+    const plc1 = assetsRepo.mergeDiscoveredAsset("10.50.0.10", {
+      hostname: "plc-line-a",
+      role: "plc",
+      open_ports: [{ port: 502, protocol: "tcp", name: "Modbus/TCP" }],
+      sourceMethod: "OT-PROBE",
+    });
+
+    // Two twin Dell PowerEdge servers + one drifted twin
+    const srv1 = assetsRepo.mergeDiscoveredAsset("10.50.1.10", {
+      hostname: "app-node-01",
+      role: "server",
+      os_family: "Linux",
+      os_version: "Ubuntu 24.04.1 LTS",
+      kernel_version: "6.8.0-45-generic",
+      architecture: "x86_64",
+      firmware_version: "2.19.0",
+      manufacturer: "Dell Inc.",
+      model: "PowerEdge R650",
+      open_ports: [
+        { port: 22, protocol: "tcp", name: "SSH" },
+        { port: 8080, protocol: "tcp", name: "HTTP-Alt" },
+      ],
+      sourceMethod: "SSH",
+    });
+
+    const srv2 = assetsRepo.mergeDiscoveredAsset("10.50.1.11", {
+      hostname: "app-node-02",
+      role: "server",
+      os_family: "Linux",
+      os_version: "Ubuntu 24.04.1 LTS",
+      kernel_version: "6.8.0-45-generic",
+      architecture: "x86_64",
+      firmware_version: "2.19.0",
+      manufacturer: "Dell Inc.",
+      model: "PowerEdge R650",
+      open_ports: [
+        { port: 22, protocol: "tcp", name: "SSH" },
+        { port: 8080, protocol: "tcp", name: "HTTP-Alt" },
+      ],
+      sourceMethod: "SSH",
+    });
+
+    const srv3 = assetsRepo.mergeDiscoveredAsset("10.50.1.12", {
+      hostname: "app-node-03",
+      role: "server",
+      os_family: "Linux",
+      os_version: "Ubuntu 24.04.1 LTS",
+      kernel_version: "6.5.0-21-generic",
+      architecture: "x86_64",
+      firmware_version: "2.14.0",
+      manufacturer: "Dell Inc.",
+      model: "PowerEdge R650",
+      open_ports: [
+        { port: 22, protocol: "tcp", name: "SSH" },
+        { port: 8080, protocol: "tcp", name: "HTTP-Alt" },
+        { port: 9090, protocol: "tcp", name: "Alt" },
+      ],
+      sourceMethod: "SSH",
+    });
+
+    // Parse SSH output containing SOCKETS, TIMERS, and GHOST runtimes
+    const parsedSsh1 = parseSshAuditOutput(`===HOSTNAME===
+app-node-01
+===OS===
+PRETTY_NAME="Ubuntu 24.04.1 LTS"
+===MEM===
+34359738368
+===DISK===
+/dev/sda1 107374182400 20000000000 87374182400 19% /
+===PKG===
+openssl\t3.0.13-0ubuntu3\tUbuntu
+===SOCKETS===
+tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("node",pid=1200,fd=12))
+tcp ESTAB 0 0 10.50.1.10:52310 10.50.0.10:502 users:(("modbus-bridge",pid=1350,fd=9))
+===TIMERS===
+Mon 2026-12-02 12:00:00 UTC 10min left Mon 2026-12-02 11:00:00 UTC 50min ago logrotate.timer logrotate.service
+===GHOST===
+RT|node|/opt/node-v20/bin/node|v20.18.0
+PROC|1350|modbus-bridge|/opt/custom/modbus-bridge`);
+
+    assert.equal(parsedSsh1.connections?.length, 2);
+    assert.ok(parsedSsh1.artifacts?.some((a) => a.name === "node" && a.is_unmanaged === true));
+    assert.ok(parsedSsh1.artifacts?.some((a) => a.name === "modbus-bridge" && a.is_unmanaged === true));
+
+    auditRepo.replaceHardwareForAsset(srv1.id, parsedSsh1.hardware);
+    auditRepo.replaceSoftwareForAsset(srv1.id, parsedSsh1.software);
+    auditRepo.replaceConnectionsForAsset(srv1.id, parsedSsh1.connections || []);
+    auditRepo.replaceArtifactsForAsset(srv1.id, parsedSsh1.artifacts || []);
+
+    auditRepo.replaceHardwareForAsset(srv2.id, parsedSsh1.hardware);
+    auditRepo.replaceSoftwareForAsset(srv2.id, parsedSsh1.software);
+    auditRepo.replaceConnectionsForAsset(srv2.id, [
+      {
+        protocol: "tcp",
+        state: "ESTABLISHED",
+        local_ip: "10.50.1.11",
+        local_port: 49900,
+        remote_ip: "10.50.1.10",
+        remote_port: 8080,
+        pid: 2211,
+        process_name: "worker-sync",
+        process_path: "",
+      },
+    ]);
+
+    // srv3 has insufficient RAM (2 GB), low disk (3 GB free), and outdated openssl
+    auditRepo.replaceHardwareForAsset(srv3.id, [
+      {
+        component_type: "memory",
+        name: "System RAM (2.0 GB)",
+        manufacturer: "",
+        model: "RAM",
+        serial_number: "",
+        capacity_bytes: 2 * 1024 ** 3,
+        details: {},
+      },
+      {
+        component_type: "disk",
+        name: "/dev/sda1 (/)",
+        manufacturer: "",
+        model: "/",
+        serial_number: "",
+        capacity_bytes: 20 * 1024 ** 3,
+        details: { free_bytes: 3 * 1024 ** 3 },
+      },
+    ]);
+    auditRepo.replaceSoftwareForAsset(srv3.id, [
+      {
+        name: "openssl",
+        version: "1.1.1f",
+        publisher: "Ubuntu",
+        install_date: "",
+        source_type: "package",
+      },
+    ]);
+
+    // Parse WinRM sockets & ghosts fixture
+    const parsedWin = parseWindowsAuditJson(
+      JSON.stringify({
+        hostname: "WIN-ENG-01",
+        osCaption: "Microsoft Windows 11 Pro",
+        sockets: [
+          { protocol: "tcp", state: "Established", localAddr: "10.50.2.10", localPort: 50011, remoteAddr: "10.50.1.10", remotePort: 8080, pid: 440, processName: "hmi-client" },
+        ],
+        scheduledTasks: [
+          { name: "ShiftSync", path: "\\Custom\\", state: "Ready", execute: "C:\\Tools\\sync.exe" },
+        ],
+        ghostRuntimes: [
+          { name: "ngrok", version: "3.1.0", path: "C:\\Tools\\ngrok.exe", kind: "portable_binary", pid: 991 },
+        ],
+      })
+    );
+    assert.equal(parsedWin.connections?.length, 1);
+    assert.equal(parsedWin.artifacts?.length, 2);
+    assert.ok(parsedWin.artifacts?.every((a) => a.is_unmanaged));
+
+    const engine = new EndpointIntelEngine(assetsRepo, networkRepo, auditRepo, cmdbRepo);
+
+    // #1 Golden-Twin Drift check
+    const twins = engine.analyzeGoldenTwins();
+    assert.equal(twins.cohorts.length, 1);
+    assert.equal(twins.cohorts[0].member_count, 3);
+    assert.equal(twins.drifted_assets, 1);
+    const driftedSrv3 = twins.cohorts[0].members.find((m) => m.asset_id === srv3.id)!;
+    assert.equal(driftedSrv3.status, "drifted");
+    assert.ok(driftedSrv3.deltas.some((d) => d.field === "BIOS / Firmware" && d.actual === "2.14.0"));
+    assert.ok(driftedSrv3.version_mismatches.some((v) => v.name === "openssl" && v.actual === "1.1.1f"));
+    assert.deepEqual(driftedSrv3.extra_ports, [9090]);
+
+    // Pinning custom Golden Master recalculates reference
+    auditRepo.upsertGoldenBaseline(twins.cohorts[0].cohort_key, srv1.id, "Approved prod node");
+    const pinnedTwins = engine.analyzeGoldenTwins();
+    assert.equal(pinnedTwins.cohorts[0].reference_source, "pinned");
+    assert.equal(
+      pinnedTwins.cohorts[0].members.find((m) => m.asset_id === srv1.id)?.status,
+      "golden_reference"
+    );
+
+    // #3 Process-to-Peer Live App Dependency Map
+    const depMap = engine.buildAppDependencyMap();
+    assert.equal(depMap.summary.resolved_peer_edges, 2);
+    assert.ok(
+      depMap.edges.some(
+        (e) =>
+          e.source_asset_id === srv1.id &&
+          e.process_name === "modbus-bridge" &&
+          e.target_asset_id === plc1.id &&
+          e.service_label === "Modbus/TCP"
+      )
+    );
+    assert.equal(depMap.listening_services[0].inbound_peer_count, 1);
+
+    // #4 Pre-Patch Compatibility Simulator
+    const sim = engine.simulatePatchCompatibility({
+      target_scope: "linux",
+      patch_name: "Kernel 6.8 + OpenSSL 3 Upgrade",
+      min_ram_gb: 8,
+      min_free_disk_gb: 10,
+      required_arch: "x86_64",
+      min_kernel_prefix: "6.8",
+      required_software: [{ name: "openssl", min_version: "3.0" }],
+      flag_unmanaged_ghosts: true,
+    });
+    assert.equal(sim.summary.blocked_count, 1);
+    const blocked = sim.hosts.find((h) => h.asset_id === srv3.id)!;
+    assert.equal(blocked.verdict, "blocked");
+    assert.ok(blocked.blockers.some((b) => /Insufficient RAM/i.test(b)));
+    assert.ok(blocked.blockers.some((b) => /Low free disk/i.test(b)));
+    assert.ok(blocked.blockers.some((b) => /openssl/i.test(b)));
+    const srv1Sim = sim.hosts.find((h) => h.asset_id === srv1.id)!;
+    assert.equal(srv1Sim.verdict, "warning");
+    assert.equal(srv1Sim.inbound_dependents.length, 1);
+
+    // #5 Ghost Software Hunter
+    const ghosts = engine.getGhostSoftwareReport();
+    assert.equal(ghosts.summary.hosts_with_ghosts, 1);
+    assert.ok(ghosts.summary.unmanaged_count >= 2);
+
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+

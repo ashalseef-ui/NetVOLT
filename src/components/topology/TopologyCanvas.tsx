@@ -26,8 +26,14 @@ const ROLE_TIER: Record<string, number> = {
   ap: 2,
   storage: 2,
   server: 2,
+  bmc: 2,
+  ups: 2,
+  plc: 2,
+  scada: 2,
   workstation: 3,
   printer: 3,
+  camera: 3,
+  iot: 3,
   unknown: 3,
 };
 

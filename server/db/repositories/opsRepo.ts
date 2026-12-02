@@ -232,6 +232,31 @@ export class OpsRepo {
     return count;
   }
 
+  upgradeLegacyObfuscatedCredentials(): number {
+    const rows = this.db
+      .prepare("SELECT id, encrypted_payload FROM credential_profiles WHERE protection_mode = 'obfuscated'")
+      .all<{ id: string; encrypted_payload: string }>();
+    if (rows.length === 0) return 0;
+    let upgraded = 0;
+    this.db.transaction(() => {
+      const stmt = this.db.prepare(
+        "UPDATE credential_profiles SET encrypted_payload = ?, protection_mode = ?, updated_at = ? WHERE id = ?"
+      );
+      const now = new Date().toISOString();
+      for (const row of rows) {
+        try {
+          const secret = decryptCredentialPayload(row.encrypted_payload);
+          const enc = encryptCredentialPayload(secret);
+          stmt.run(enc.encrypted_payload, enc.protection_mode, now, row.id);
+          upgraded++;
+        } catch {
+          // leave untouched if unable to decrypt
+        }
+      }
+    });
+    return upgraded;
+  }
+
   deleteCredentialProfile(id: string): boolean {
     return this.db.prepare("DELETE FROM credential_profiles WHERE id = ?").run(id).changes > 0;
   }
@@ -341,8 +366,8 @@ export class OpsRepo {
       stale_after_scans: num("stale_after_scans", 3),
       purge_after_days: num("purge_after_days", 30),
       snapshot_retention: num("snapshot_retention", 10),
-      max_cidr_hosts: num("max_cidr_hosts", 2048),
-      scan_concurrency: num("scan_concurrency", 32),
+      max_cidr_hosts: num("max_cidr_hosts", 65536),
+      scan_concurrency: num("scan_concurrency", 256),
       ai_model: this.getSetting("ai_model") || defaults.aiModel,
       bind_host: defaults.bindHost,
     };
@@ -368,6 +393,20 @@ export class OpsRepo {
         .prepare("SELECT * FROM users WHERE username = ?")
         .get<AuthUserRow>(username) || null
     );
+  }
+
+  getUserById(id: string): AuthUserRow | null {
+    return (
+      this.db
+        .prepare("SELECT * FROM users WHERE id = ?")
+        .get<AuthUserRow>(id) || null
+    );
+  }
+
+  updateUserPassword(id: string, passwordHash: string): void {
+    this.db
+      .prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+      .run(passwordHash, id);
   }
 
   createSession(tokenHash: string, userId: string, expiresAt: string): void {

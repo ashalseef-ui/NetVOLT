@@ -34,7 +34,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 }) => {
   const activeCount = assets.filter((a) => a.state === "up").length;
   const infraCount = assets.filter((a) =>
-    ["router", "switch", "firewall", "ap"].includes(a.role)
+    ["router", "switch", "firewall", "ap", "plc", "scada", "bmc", "ups"].includes(a.role)
   ).length;
   const externalNics = interfaces.filter((i) => !i.internal && i.cidr);
 
@@ -79,12 +79,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
         <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Network Infrastructure</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Core & Industrial Infra</div>
           <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {infraCount}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Routers, switches, firewalls, APs
+            Switches, routers, PLCs, BMCs, UPS
           </div>
         </div>
         <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5">

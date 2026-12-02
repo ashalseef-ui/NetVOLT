@@ -34,6 +34,7 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
   }>({ catalog: [], licenses: [] });
 
   const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [pattern, setPattern] = useState("");
   const [vendor, setVendor] = useState("");
   const [seats, setSeats] = useState(10);
@@ -72,9 +73,15 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
   };
 
   const filteredCatalog = data.catalog.filter((c) => {
+    if (sourceFilter !== "all" && c.source_type !== sourceFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
-    return c.name.toLowerCase().includes(q) || c.publisher.toLowerCase().includes(q);
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.version.toLowerCase().includes(q) ||
+      c.publisher.toLowerCase().includes(q) ||
+      c.hosts.some((h) => h.ip.toLowerCase().includes(q) || h.hostname.toLowerCase().includes(q))
+    );
   });
 
   return (
@@ -194,17 +201,41 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
         />
       ) : (
         <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-6 space-y-4">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Aggregated Software Inventory ({filteredCatalog.length})
+              Aggregated Software & Version Inventory ({filteredCatalog.length})
             </h2>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search software or publisher..."
-              className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md w-64"
-            />
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0F172A] rounded-md">
+                {[
+                  { id: "all", label: "All" },
+                  { id: "package", label: "Packages" },
+                  { id: "registry", label: "Registry" },
+                  { id: "hotfix", label: "Hotfixes" },
+                  { id: "service", label: "Services" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSourceFilter(opt.id)}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded cursor-pointer whitespace-nowrap ${
+                      sourceFilter === opt.id
+                        ? "bg-white dark:bg-[#1E293B] text-slate-900 dark:text-slate-100 shadow-xs"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search app, version, publisher, host..."
+                className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md w-64"
+              />
+            </div>
           </div>
           <div className="overflow-x-auto max-h-[420px]">
             <table className="w-full text-left text-xs">
@@ -212,6 +243,7 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
                 <tr className="border-b border-[#E2E8F0] dark:border-[#334155] text-slate-500 dark:text-slate-400">
                   <th className="py-2.5 pr-4">Application / Package</th>
                   <th className="py-2.5 pr-4">Version</th>
+                  <th className="py-2.5 pr-4">Publisher</th>
                   <th className="py-2.5 pr-4">Type</th>
                   <th className="py-2.5 pr-4">Installs</th>
                   <th className="py-2.5">Endpoints</th>
@@ -222,6 +254,7 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
                   <tr key={idx}>
                     <td className="py-2.5 pr-4 font-medium">{item.name}</td>
                     <td className="py-2.5 pr-4 font-mono">{item.version || "-"}</td>
+                    <td className="py-2.5 pr-4 text-slate-500 dark:text-slate-400">{item.publisher || "-"}</td>
                     <td className="py-2.5 pr-4">{item.source_type}</td>
                     <td className="py-2.5 pr-4 font-mono tabular-nums">{item.install_count}</td>
                     <td className="py-2.5 font-mono text-slate-500">

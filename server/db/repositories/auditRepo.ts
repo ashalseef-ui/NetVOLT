@@ -3,6 +3,9 @@ import { SqliteDriver } from "../sqliteDriver.js";
 import {
   AssetSnapshot,
   ChangeEvent,
+  EndpointArtifact,
+  EndpointConnection,
+  GoldenBaselinePin,
   HardwareComponent,
   LicensePool,
   SoftwareItem,
@@ -233,6 +236,123 @@ export class AuditRepo {
 
   deleteLicensePool(id: string): boolean {
     return this.db.prepare("DELETE FROM license_pools WHERE id = ?").run(id).changes > 0;
+  }
+
+  listConnections(assetId?: string): EndpointConnection[] {
+    const sql = assetId
+      ? "SELECT * FROM endpoint_connections WHERE asset_id = ? ORDER BY state DESC, local_port ASC, remote_ip ASC"
+      : "SELECT * FROM endpoint_connections ORDER BY asset_id, state DESC, local_port ASC";
+    return assetId
+      ? this.db.prepare(sql).all<EndpointConnection>(assetId)
+      : this.db.prepare(sql).all<EndpointConnection>();
+  }
+
+  replaceConnectionsForAsset(
+    assetId: string,
+    items: Array<Omit<EndpointConnection, "id" | "asset_id" | "last_seen">>
+  ): void {
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM endpoint_connections WHERE asset_id = ?").run(assetId);
+      const stmt = this.db.prepare(`
+        INSERT INTO endpoint_connections (
+          id, asset_id, protocol, state, local_ip, local_port, remote_ip, remote_port,
+          pid, process_name, process_path, last_seen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of items) {
+        const id = `epc-${crypto.randomBytes(6).toString("hex")}`;
+        stmt.run(
+          id,
+          assetId,
+          item.protocol === "udp" ? "udp" : "tcp",
+          sanitizeNetworkText(item.state || "ESTABLISHED", 32),
+          sanitizeNetworkText(item.local_ip || "", 64),
+          Number.isFinite(item.local_port) ? item.local_port : 0,
+          sanitizeNetworkText(item.remote_ip || "", 64),
+          item.remote_port !== null && Number.isFinite(item.remote_port) ? item.remote_port : null,
+          item.pid !== null && Number.isFinite(item.pid) ? item.pid : null,
+          sanitizeNetworkText(item.process_name || "", 128),
+          sanitizeNetworkText(item.process_path || "", 260),
+          now
+        );
+      }
+    });
+  }
+
+  listArtifacts(assetId?: string): EndpointArtifact[] {
+    const sql = assetId
+      ? "SELECT * FROM endpoint_artifacts WHERE asset_id = ? ORDER BY is_unmanaged DESC, artifact_kind ASC, name ASC"
+      : "SELECT * FROM endpoint_artifacts ORDER BY is_unmanaged DESC, artifact_kind ASC, name ASC";
+    const rows = assetId
+      ? this.db.prepare(sql).all<any>(assetId)
+      : this.db.prepare(sql).all<any>();
+    return rows.map((r) => ({
+      ...r,
+      is_unmanaged: Boolean(r.is_unmanaged),
+      details: safeJson(r.details_json, {}),
+    }));
+  }
+
+  replaceArtifactsForAsset(
+    assetId: string,
+    items: Array<Omit<EndpointArtifact, "id" | "asset_id" | "last_seen">>
+  ): void {
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM endpoint_artifacts WHERE asset_id = ?").run(assetId);
+      const stmt = this.db.prepare(`
+        INSERT INTO endpoint_artifacts (
+          id, asset_id, artifact_kind, name, version, path, publisher,
+          trigger_schedule, is_unmanaged, details_json, last_seen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of items) {
+        const id = `epa-${crypto.randomBytes(6).toString("hex")}`;
+        stmt.run(
+          id,
+          assetId,
+          item.artifact_kind,
+          sanitizeNetworkText(item.name, 180),
+          sanitizeNetworkText(item.version || "", 128),
+          sanitizeNetworkText(item.path || "", 320),
+          sanitizeNetworkText(item.publisher || "", 128),
+          sanitizeNetworkText(item.trigger_schedule || "", 180),
+          item.is_unmanaged ? 1 : 0,
+          JSON.stringify(item.details || {}),
+          now
+        );
+      }
+    });
+  }
+
+  listGoldenBaselines(): GoldenBaselinePin[] {
+    return this.db
+      .prepare("SELECT * FROM golden_baselines ORDER BY cohort_key ASC")
+      .all<GoldenBaselinePin>();
+  }
+
+  upsertGoldenBaseline(cohortKey: string, goldenAssetId: string, notes = ""): GoldenBaselinePin {
+    const now = new Date().toISOString();
+    const cleanKey = sanitizeNetworkText(cohortKey, 180);
+    const cleanNotes = sanitizeNetworkText(notes, 512);
+    this.db
+      .prepare(
+        `INSERT INTO golden_baselines (cohort_key, golden_asset_id, notes, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (cohort_key) DO UPDATE SET
+           golden_asset_id = excluded.golden_asset_id,
+           notes = excluded.notes,
+           updated_at = excluded.updated_at`
+      )
+      .run(cleanKey, goldenAssetId, cleanNotes, now);
+    return this.db
+      .prepare("SELECT * FROM golden_baselines WHERE cohort_key = ?")
+      .get<GoldenBaselinePin>(cleanKey)!;
+  }
+
+  deleteGoldenBaseline(cohortKey: string): boolean {
+    return this.db.prepare("DELETE FROM golden_baselines WHERE cohort_key = ?").run(cohortKey).changes > 0;
   }
 }
 

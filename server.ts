@@ -11,9 +11,8 @@ import { NetworkRepo } from "./server/db/repositories/networkRepo.js";
 import { AuditRepo } from "./server/db/repositories/auditRepo.js";
 import { CmdbRepo } from "./server/db/repositories/cmdbRepo.js";
 import { OpsRepo } from "./server/db/repositories/opsRepo.js";
-import { AutomationRepo } from "./server/db/repositories/automationRepo.js";
 import { AuthService } from "./server/security/authService.js";
-import { setMasterPassphrase } from "./server/security/vaultCrypto.js";
+import { initVaultCipher, setMasterPassphrase } from "./server/security/vaultCrypto.js";
 import { ScanCoordinator } from "./server/services/scanCoordinator.js";
 import { SchedulerService } from "./server/services/schedulerService.js";
 import { ExportService } from "./server/services/exportService.js";
@@ -23,8 +22,8 @@ import { createDiscoveryRouter } from "./server/routes/discoveryRoutes.js";
 import { createInventoryRouter } from "./server/routes/inventoryRoutes.js";
 import { createTopologyRouter } from "./server/routes/topologyRoutes.js";
 import { createCmdbRouter } from "./server/routes/cmdbRoutes.js";
+import { createEndpointIntelRouter } from "./server/routes/endpointIntelRoutes.js";
 import { createOpsRouter } from "./server/routes/opsRoutes.js";
-import { createAutomationRouter } from "./server/routes/automationRoutes.js";
 
 dotenv.config();
 
@@ -38,6 +37,7 @@ async function bootstrap() {
     process.exit(1);
   }
 
+  initVaultCipher(config.dataDir);
   if (config.vaultMasterPassphrase) {
     setMasterPassphrase(config.vaultMasterPassphrase);
   }
@@ -50,9 +50,11 @@ async function bootstrap() {
   const auditRepo = new AuditRepo(db);
   const cmdbRepo = new CmdbRepo(db);
   const opsRepo = new OpsRepo(db);
-  const automationRepo = new AutomationRepo(db);
+
+  opsRepo.upgradeLegacyObfuscatedCredentials();
 
   const authService = new AuthService(opsRepo, config);
+  authService.ensureDefaultAdmin();
   const scanCoordinator = new ScanCoordinator(
     assetsRepo,
     networkRepo,
@@ -93,8 +95,11 @@ async function bootstrap() {
   app.use("/api", createInventoryRouter(assetsRepo, networkRepo, auditRepo, opsRepo));
   app.use("/api", createTopologyRouter(assetsRepo, networkRepo, opsRepo, config));
   app.use("/api/cmdb", createCmdbRouter(assetsRepo, networkRepo, cmdbRepo));
+  app.use("/api", createEndpointIntelRouter(assetsRepo, networkRepo, auditRepo, cmdbRepo));
   app.use("/api", createOpsRouter(opsRepo, db, exportService, aiAdvisor, config));
-  app.use("/api", createAutomationRouter(assetsRepo, opsRepo, automationRepo));
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "API endpoint not found" });
+  });
 
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

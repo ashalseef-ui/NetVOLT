@@ -39,7 +39,7 @@ export function intToIp(num: number): string {
   ].join(".");
 }
 
-export function expandTarget(target: string, maxHosts = 4096): string[] {
+export function expandTarget(target: string, maxHosts = 65536): string[] {
   const trimmed = target.trim();
   if (!trimmed) return [];
 
@@ -119,7 +119,7 @@ export function expandTarget(target: string, maxHosts = 4096): string[] {
 
 export async function resolveTargetsToIps(
   targets: string[],
-  maxTotalHosts = 4096
+  maxTotalHosts = 65536
 ): Promise<string[]> {
   const uniqueIps = new Set<string>();
 

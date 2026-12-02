@@ -8,11 +8,11 @@ import { DiscoveryView } from "./views/DiscoveryView";
 import { TopologyView } from "./views/TopologyView";
 import { PortTracerView } from "./views/PortTracerView";
 import { AssetsView } from "./views/AssetsView";
+import { EndpointIntelView } from "./views/EndpointIntelView";
 import { SoftwareLicensesView } from "./views/SoftwareLicensesView";
 import { CmdbView } from "./views/CmdbView";
 import { CredentialsView } from "./views/CredentialsView";
 import { ReportsView } from "./views/ReportsView";
-import { AutomationView } from "./views/AutomationView";
 import {
   Asset,
   AssetInterface,
@@ -32,12 +32,12 @@ const BREADCRUMBS: Record<WorkspaceTab, string> = {
   topology: "Topology Map",
   tracer: "Port & MAC Tracer",
   assets: "Asset Inventory",
+  endpoints: "Endpoint Intelligence",
   software: "Software & Licenses",
   cmdb: "CMDB & Racks",
   discovery: "Discovery & Scheduler",
   credentials: "Credentials Vault",
   reports: "Reports & Backup",
-  automation: "Automation & CLI",
 };
 
 export default function App() {
@@ -47,19 +47,23 @@ export default function App() {
   const [quickTarget, setQuickTarget] = useState<string | undefined>(undefined);
   const [downloadingZip, setDownloadingZip] = useState(false);
 
-  // Auth gate state (active when remote bind or require_auth is enabled)
+  // Master App Login state
   const [authState, setAuthState] = useState<{
     checked: boolean;
     authenticated: boolean;
     needs_admin_setup: boolean;
     requires_auth: boolean;
+    using_default_password: boolean;
+    username: string | null;
   }>({
     checked: false,
-    authenticated: true,
+    authenticated: false,
     needs_admin_setup: false,
-    requires_auth: false,
+    requires_auth: true,
+    using_default_password: false,
+    username: null,
   });
-  const [loginUser, setLoginUser] = useState("");
+  const [loginUser, setLoginUser] = useState("admin");
   const [loginPass, setLoginPass] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -75,14 +79,15 @@ export default function App() {
   const [credentials, setCredentials] = useState<CredentialSummary[]>([]);
   const [schedules, setSchedules] = useState<ScanSchedule[]>([]);
   const [hostInterfaces, setHostInterfaces] = useState<LocalInterfaceInfo[]>([]);
+  const [suggestedTargets, setSuggestedTargets] = useState<string[]>([]);
   const [isCloudContainer, setIsCloudContainer] = useState(false);
   const [vaultStatus, setVaultStatus] = useState<{
-    protection_mode: "master_key" | "obfuscated";
+    protection_mode: "master_key" | "device_cipher" | "obfuscated";
     master_unlocked: boolean;
     message: string;
   }>({
-    protection_mode: "obfuscated",
-    master_unlocked: false,
+    protection_mode: "device_cipher",
+    master_unlocked: true,
     message: "Loading vault status...",
   });
 
@@ -93,6 +98,8 @@ export default function App() {
       authenticated: authRes.authenticated,
       needs_admin_setup: authRes.needs_admin_setup,
       requires_auth: authRes.requires_auth,
+      using_default_password: Boolean(authRes.using_default_password),
+      username: authRes.user?.username || null,
     });
     if (authRes.vault) setVaultStatus(authRes.vault);
     if (!authRes.authenticated) return;
@@ -119,6 +126,7 @@ export default function App() {
     setCredentials(creds.profiles || []);
     setSchedules(schs || []);
     setHostInterfaces(netCtx.interfaces || []);
+    setSuggestedTargets(netCtx.suggestedTargets || []);
     setIsCloudContainer(Boolean(netCtx.isCloudContainer));
   }, []);
 
@@ -169,6 +177,16 @@ export default function App() {
     }
   };
 
+  const handleLogout = async () => {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // ignore
+    }
+    setAuthToken(null);
+    await refreshAll();
+  };
+
   const handleDownloadBundle = async () => {
     setDownloadingZip(true);
     try {
@@ -178,7 +196,15 @@ export default function App() {
     }
   };
 
-  if (authState.checked && !authState.authenticated) {
+  if (!authState.checked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0F172A] text-slate-500 text-sm">
+        Initializing NetVOLT...
+      </div>
+    );
+  }
+
+  if (!authState.authenticated) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0F172A] p-6">
         <form
@@ -187,12 +213,18 @@ export default function App() {
         >
           <div>
             <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {authState.needs_admin_setup ? "Initialize NetVOLT Admin" : "Sign in to NetVOLT"}
+              {authState.needs_admin_setup ? "Initialize NetVOLT Admin" : "NetVOLT Master Login"}
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Authentication is enforced for non-loopback network access.
+              Sign in to access network discovery, encrypted credentials, and CMDB inventory.
             </p>
           </div>
+          {authState.using_default_password && !authState.needs_admin_setup && (
+            <div className="p-2.5 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded">
+              Default login: <span className="font-mono font-semibold">admin</span> /{" "}
+              <span className="font-mono font-semibold">admin</span>. Update this password under Reports &amp; Security.
+            </div>
+          )}
           {authError && (
             <div className="p-2.5 text-xs text-[#DC2626] bg-red-50 dark:bg-red-950/30 border border-[#DC2626]/40 rounded">
               {authError}
@@ -203,18 +235,20 @@ export default function App() {
             placeholder="Username"
             value={loginUser}
             onChange={(e) => setLoginUser(e.target.value)}
-            className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+            autoComplete="username"
+            className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
           />
           <input
             type="password"
-            placeholder="Password (min 8 chars)"
+            placeholder="Password"
             value={loginPass}
             onChange={(e) => setLoginPass(e.target.value)}
-            className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+            autoComplete="current-password"
+            className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
           />
           <button
             type="submit"
-            className="w-full py-2 text-sm font-medium bg-[#2563EB] text-white rounded-md cursor-pointer"
+            className="w-full py-2 text-sm font-medium bg-[#2563EB] hover:bg-blue-700 text-white rounded-md cursor-pointer"
           >
             {authState.needs_admin_setup ? "Create Admin & Continue" : "Sign In"}
           </button>
@@ -245,6 +279,8 @@ export default function App() {
           onQuickScan={() => setActiveTab("discovery")}
           onDownloadBundle={() => void handleDownloadBundle()}
           downloadingZip={downloadingZip}
+          username={authState.username}
+          onLogout={() => void handleLogout()}
         />
 
         <main className="flex-1 p-6 overflow-y-auto max-w-[1440px] w-full mx-auto">
@@ -284,6 +320,10 @@ export default function App() {
             />
           )}
 
+          {activeTab === "endpoints" && (
+            <EndpointIntelView assets={assets} onNavigate={setActiveTab} />
+          )}
+
           {activeTab === "software" && (
             <SoftwareLicensesView onNavigate={setActiveTab} />
           )}
@@ -298,6 +338,7 @@ export default function App() {
               credentials={credentials}
               schedules={schedules}
               interfaces={hostInterfaces}
+              suggestedTargets={suggestedTargets}
               isCloudContainer={isCloudContainer}
               initialTarget={quickTarget}
               onRefreshAll={refreshAll}
@@ -314,8 +355,6 @@ export default function App() {
           )}
 
           {activeTab === "reports" && <ReportsView onRefreshAll={refreshAll} />}
-
-          {activeTab === "automation" && <AutomationView />}
         </main>
       </div>
     </div>

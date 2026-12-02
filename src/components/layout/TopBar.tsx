@@ -1,5 +1,5 @@
 import React from "react";
-import { Download, Moon, Play, Sun } from "lucide-react";
+import { Download, LogOut, Moon, Play, Sun } from "lucide-react";
 import { ThemeMode } from "../../hooks/useTheme";
 
 interface TopBarProps {
@@ -9,6 +9,8 @@ interface TopBarProps {
   onQuickScan: () => void;
   onDownloadBundle: () => void;
   downloadingZip: boolean;
+  username?: string | null;
+  onLogout?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -18,6 +20,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onQuickScan,
   onDownloadBundle,
   downloadingZip,
+  username,
+  onLogout,
 }) => {
   return (
     <header className="h-14 px-6 border-b border-[#E2E8F0] dark:border-[#334155] bg-white dark:bg-[#1E293B] flex items-center justify-between gap-8 shrink-0">
@@ -58,6 +62,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Play className="w-3.5 h-3.5" />
           <span>Launch Scan</span>
         </button>
+
+        {username && onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            title={`Signed in as ${username}`}
+            className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-[#E2E8F0] dark:border-[#334155] rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        )}
       </div>
     </header>
   );

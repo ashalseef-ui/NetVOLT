@@ -1,7 +1,7 @@
 import express from "express";
 import { OpsRepo } from "../db/repositories/opsRepo.js";
 import { ScanCoordinator } from "../services/scanCoordinator.js";
-import { getLocalInterfaces } from "../collectors/arpCollector.js";
+import { computeScanSafeLocalCidrs, getLocalInterfaces, getSuggestedLocalCidrs } from "../collectors/arpCollector.js";
 import { getWinRmSupportMatrix } from "../collectors/winrmCollector.js";
 import { expandTarget } from "../ipRange.js";
 import { ScanMethod } from "../types/domain.js";
@@ -38,11 +38,16 @@ export function createDiscoveryRouter(
   });
 
   router.get("/interfaces", (_req, res) => {
-    res.json({ interfaces: getLocalInterfaces() });
+    const interfaces = getLocalInterfaces();
+    res.json({
+      interfaces,
+      suggestedTargets: computeScanSafeLocalCidrs(interfaces),
+    });
   });
 
   router.get("/network-context", (req, res) => {
     const ifaces = getLocalInterfaces();
+    const suggestedTargets = computeScanSafeLocalCidrs(ifaces);
     const hasLanNic = ifaces.some(
       (i) => !i.internal && !i.address.startsWith("169.254.")
     );
@@ -64,6 +69,7 @@ export function createDiscoveryRouter(
           ? clientPublicIp
           : null,
       interfaces: ifaces,
+      suggestedTargets,
     });
   });
 
@@ -78,7 +84,7 @@ export function createDiscoveryRouter(
       return res.status(400).json({ error: "Name and target CIDR/range are required" });
     }
     try {
-      expandTarget(String(cidr), 4096);
+      expandTarget(String(cidr), 65536);
       const created = opsRepo.createSubnet({
         name: String(name),
         cidr: String(cidr),
@@ -94,7 +100,7 @@ export function createDiscoveryRouter(
   router.put("/subnets/:id", (req, res) => {
     const { name, cidr, description, vlan_id } = req.body || {};
     try {
-      if (cidr !== undefined) expandTarget(String(cidr), 4096);
+      if (cidr !== undefined) expandTarget(String(cidr), 65536);
       const updated = opsRepo.updateSubnet(req.params.id, {
         name: name !== undefined ? String(name) : undefined,
         cidr: cidr !== undefined ? String(cidr) : undefined,
@@ -150,9 +156,24 @@ export function createDiscoveryRouter(
   router.post("/scan", async (req, res) => {
     const { targets, methods, ports, snmp_community, credential_profile_id, confirm_large_scan } =
       req.body || {};
-    if (!Array.isArray(targets) || targets.length === 0) {
-      return res.status(400).json({ error: "At least one target IP, CIDR, or range is required" });
+
+    let resolvedTargets = Array.isArray(targets)
+      ? targets.map((t: any) => String(t).trim()).filter(Boolean)
+      : [];
+
+    if (
+      resolvedTargets.length === 0 ||
+      (resolvedTargets.length === 1 && resolvedTargets[0].toLowerCase() === "auto")
+    ) {
+      const localCidrs = getSuggestedLocalCidrs();
+      if (localCidrs.length > 0) {
+        resolvedTargets = localCidrs;
+      } else {
+        const savedSubnets = opsRepo.listSubnets();
+        resolvedTargets = savedSubnets.length > 0 ? [savedSubnets[0].cidr] : ["127.0.0.1"];
+      }
     }
+
     const requestedMethods: ScanMethod[] = Array.isArray(methods)
       ? methods.filter((m: any): m is ScanMethod => ALLOWED_METHODS.includes(m))
       : ["icmp", "ports", "arp"];
@@ -163,7 +184,7 @@ export function createDiscoveryRouter(
 
     try {
       const scan = await coordinator.startScan({
-        targets: targets.map((t: any) => String(t).trim()).filter(Boolean),
+        targets: resolvedTargets,
         methods: requestedMethods,
         ports: ports ? String(ports) : "22,80,443,161,3389,5985,8080",
         credential_profile_id: credential_profile_id ? String(credential_profile_id) : null,
@@ -178,7 +199,7 @@ export function createDiscoveryRouter(
         return res.status(409).json({
           requires_confirmation: true,
           host_count: count,
-          error: `Target resolves to ${count} hosts (> 256). Confirm large scan to proceed.`,
+          error: `Target resolves to ${count} hosts (> 4096). Confirm large scan to proceed.`,
         });
       }
       res.status(400).json({ error: msg });

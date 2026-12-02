@@ -3,12 +3,12 @@ export type WorkspaceTab =
   | "topology"
   | "tracer"
   | "assets"
+  | "endpoints"
   | "software"
   | "cmdb"
   | "discovery"
   | "credentials"
-  | "reports"
-  | "automation";
+  | "reports";
 
 export type DeviceRole =
   | "router"
@@ -19,6 +19,12 @@ export type DeviceRole =
   | "printer"
   | "ap"
   | "storage"
+  | "plc"
+  | "scada"
+  | "bmc"
+  | "ups"
+  | "camera"
+  | "iot"
   | "unknown";
 
 export type ScanMethod =
@@ -42,6 +48,32 @@ export interface OpenPort {
   tlsExpiresAt?: string;
 }
 
+export interface IndustrialProtocolRecord {
+  protocol:
+    | "modbus"
+    | "ethernetip"
+    | "bacnet"
+    | "s7comm"
+    | "opcua"
+    | "dnp3"
+    | "mqtt"
+    | "ipmi"
+    | "redfish"
+    | "ups-mib"
+    | "rtsp";
+  port: number;
+  transport: "tcp" | "udp" | "https" | "snmp";
+  vendor?: string;
+  productName?: string;
+  productCode?: string;
+  revision?: string;
+  serialNumber?: string;
+  deviceType?: string;
+  deviceId?: string;
+  firmwareVersion?: string;
+  details?: Record<string, string | number | boolean | null>;
+}
+
 export interface Asset {
   id: string;
   ip: string;
@@ -51,6 +83,11 @@ export interface Asset {
   role: DeviceRole;
   os_family: string;
   os_version: string;
+  kernel_version: string;
+  architecture: string;
+  firmware_version: string;
+  domain_workgroup: string;
+  uptime: string;
   manufacturer: string;
   model: string;
   serial_number: string;
@@ -59,12 +96,14 @@ export interface Asset {
   state: "up" | "down";
   latency_ms?: number | null;
   open_ports: OpenPort[];
+  industrial_info: IndustrialProtocolRecord[];
   snmp?: {
     sysName?: string;
     sysDescr?: string;
     sysLocation?: string;
     sysUpTime?: string;
     sysContact?: string;
+    sysObjectId?: string;
   } | null;
   ssh_host_key?: string | null;
   source: string;
@@ -242,7 +281,7 @@ export interface CredentialSummary {
   name: string;
   kind: "snmp_v1v2" | "snmp_v3" | "ssh" | "winrm";
   preview: string;
-  protection_mode: "master_key" | "obfuscated";
+  protection_mode: "master_key" | "device_cipher" | "obfuscated";
   created_at: string;
   updated_at: string;
 }
@@ -308,4 +347,172 @@ export interface ImpactReport {
     vlan_id: number | null;
   }>;
   total_impacted_count: number;
+}
+
+export interface EndpointConnection {
+  id: string;
+  asset_id: string;
+  protocol: "tcp" | "udp";
+  state: string;
+  local_ip: string;
+  local_port: number;
+  remote_ip: string;
+  remote_port: number | null;
+  pid: number | null;
+  process_name: string;
+  process_path: string;
+  last_seen: string;
+}
+
+export interface EndpointArtifact {
+  id: string;
+  asset_id: string;
+  artifact_kind:
+    | "runtime"
+    | "portable_binary"
+    | "scheduled_task"
+    | "systemd_timer"
+    | "startup_script";
+  name: string;
+  version: string;
+  path: string;
+  publisher: string;
+  trigger_schedule: string;
+  is_unmanaged: boolean;
+  details: Record<string, any>;
+  last_seen: string;
+}
+
+export interface DriftAttributeDelta {
+  field: string;
+  expected: string;
+  actual: string;
+  severity: "warning" | "critical" | "info";
+}
+
+export interface GoldenCohortHostResult {
+  asset_id: string;
+  ip: string;
+  hostname: string;
+  role: DeviceRole;
+  matched_checks: number;
+  total_checks: number;
+  status: "aligned" | "drifted" | "golden_reference";
+  deltas: DriftAttributeDelta[];
+  missing_baseline_software: Array<{ name: string; expected_version: string }>;
+  version_mismatches: Array<{ name: string; expected: string; actual: string }>;
+  extra_ports: number[];
+}
+
+export interface GoldenTwinCohort {
+  cohort_key: string;
+  label: string;
+  grouping_basis: "hardware_model" | "role_os";
+  member_count: number;
+  pinned_golden_asset_id: string | null;
+  reference_source: "pinned" | "consensus";
+  golden_baseline: {
+    os_version: string;
+    kernel_version: string;
+    architecture: string;
+    firmware_version: string;
+    domain_workgroup: string;
+    common_ports: number[];
+    baseline_software: Array<{ name: string; version: string; coverage_count: number }>;
+  };
+  aligned_count: number;
+  drifted_count: number;
+  members: GoldenCohortHostResult[];
+}
+
+export interface AppDependencyEdge {
+  id: string;
+  source_asset_id: string;
+  source_ip: string;
+  source_hostname: string;
+  source_role: DeviceRole;
+  process_name: string;
+  process_path: string;
+  pid: number | null;
+  protocol: "tcp" | "udp";
+  local_port: number;
+  remote_ip: string;
+  remote_port: number | null;
+  target_asset_id: string | null;
+  target_hostname: string | null;
+  target_role: DeviceRole | null;
+  service_label: string;
+  last_seen: string;
+}
+
+export interface AppDependencyMapResponse {
+  edges: AppDependencyEdge[];
+  listening_services: Array<{
+    asset_id: string;
+    ip: string;
+    hostname: string;
+    role: DeviceRole;
+    protocol: "tcp" | "udp";
+    local_ip: string;
+    local_port: number;
+    process_name: string;
+    pid: number | null;
+    inbound_peer_count: number;
+  }>;
+  summary: {
+    total_active_edges: number;
+    resolved_peer_edges: number;
+    external_peer_edges: number;
+    unique_processes: number;
+    listening_ports_count: number;
+  };
+}
+
+export interface PatchSimulationResult {
+  patch_name: string;
+  evaluated_at: string;
+  summary: {
+    evaluated_count: number;
+    ready_count: number;
+    warning_count: number;
+    blocked_count: number;
+    total_inbound_dependents: number;
+  };
+  hosts: Array<{
+    asset_id: string;
+    ip: string;
+    hostname: string;
+    role: DeviceRole;
+    os_version: string;
+    architecture: string;
+    verdict: "ready" | "warning" | "blocked";
+    passed_checks: string[];
+    blockers: string[];
+    warnings: string[];
+    inbound_dependents: Array<{
+      source_asset_id: string;
+      source_ip: string;
+      source_hostname: string;
+      process_name: string;
+      target_port: number | null;
+    }>;
+    topology_downstream_count: number;
+  }>;
+}
+
+export interface GhostArtifactsResponse {
+  summary: {
+    total_artifacts: number;
+    unmanaged_count: number;
+    hosts_with_ghosts: number;
+    by_kind: Record<string, number>;
+  };
+  artifacts: Array<
+    EndpointArtifact & {
+      asset_ip: string;
+      asset_hostname: string;
+      asset_role: DeviceRole;
+      os_family: string;
+    }
+  >;
 }

@@ -7,7 +7,7 @@ import { StatusLabel } from "../components/common/StatusLabel";
 interface CredentialsViewProps {
   credentials: CredentialSummary[];
   vaultStatus: {
-    protection_mode: "master_key" | "obfuscated";
+    protection_mode: "master_key" | "device_cipher" | "obfuscated";
     master_unlocked: boolean;
     message: string;
   };
@@ -108,13 +108,13 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
       {/* Vault Protection Banner */}
       <div
         className={`p-4 border rounded-lg flex items-start justify-between gap-4 flex-wrap ${
-          vaultStatus.protection_mode === "master_key"
+          vaultStatus.protection_mode !== "obfuscated"
             ? "bg-white dark:bg-[#1E293B] border-[#E2E8F0] dark:border-[#334155]"
             : "bg-amber-50 dark:bg-amber-950/30 border-[#D97706]"
         }`}
       >
         <div className="flex items-start gap-3">
-          {vaultStatus.protection_mode === "master_key" ? (
+          {vaultStatus.protection_mode !== "obfuscated" ? (
             <Lock className="w-4 h-4 text-[#16A34A] mt-0.5 shrink-0" />
           ) : (
             <ShieldAlert className="w-4 h-4 text-[#D97706] mt-0.5 shrink-0" />
@@ -123,11 +123,13 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
             <div className="font-semibold text-slate-900 dark:text-slate-100">
               Vault Status:{" "}
               <StatusLabel
-                tone={vaultStatus.protection_mode === "master_key" ? "nominal" : "warning"}
+                tone={vaultStatus.protection_mode !== "obfuscated" ? "nominal" : "warning"}
                 label={
                   vaultStatus.protection_mode === "master_key"
                     ? "Master Passphrase Active (AES-256-GCM)"
-                    : "Obfuscated Mode Only — No Master Passphrase Set"
+                    : vaultStatus.protection_mode === "device_cipher"
+                    ? "AES-256-GCM Cipher Active"
+                    : "Legacy Obfuscated Mode"
                 }
               />
             </div>
@@ -322,8 +324,14 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                     </div>
                     <div className="flex items-center gap-3">
                       <StatusLabel
-                        tone={c.protection_mode === "master_key" ? "nominal" : "warning"}
-                        label={c.protection_mode === "master_key" ? "Encrypted" : "Obfuscated"}
+                        tone={c.protection_mode !== "obfuscated" ? "nominal" : "warning"}
+                        label={
+                          c.protection_mode === "master_key"
+                            ? "Master AES-256"
+                            : c.protection_mode === "device_cipher"
+                            ? "AES-256-GCM"
+                            : "Legacy"
+                        }
                       />
                       <button
                         type="button"

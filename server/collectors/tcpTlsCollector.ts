@@ -10,6 +10,7 @@ export const WELL_KNOWN_SERVICES: Record<number, string> = {
   25: "smtp",
   53: "dns",
   80: "http",
+  102: "s7comm",
   110: "pop3",
   111: "rpcbind",
   135: "msrpc",
@@ -20,17 +21,23 @@ export const WELL_KNOWN_SERVICES: Record<number, string> = {
   443: "https",
   445: "microsoft-ds",
   465: "smtps",
+  502: "modbus-tcp",
   514: "syslog",
+  554: "rtsp",
   587: "submission",
+  623: "asf-rmcp",
   636: "ldaps",
   993: "imaps",
   995: "pop3s",
   1433: "mssql",
   1521: "oracle",
+  1883: "mqtt",
   2049: "nfs",
+  2222: "ethernetip-io",
   3000: "http-alt",
   3306: "mysql",
   3389: "rdp",
+  4840: "opc-ua",
   5000: "upnp",
   5432: "postgresql",
   5900: "vnc",
@@ -40,13 +47,17 @@ export const WELL_KNOWN_SERVICES: Record<number, string> = {
   8000: "http-alt",
   8080: "http-proxy",
   8443: "https-alt",
+  8883: "mqtt-tls",
   9000: "cslistener",
   9100: "jetdirect",
+  20000: "dnp3",
   27017: "mongodb",
+  44818: "ethernetip-cip",
+  47808: "bacnet-ip",
 };
 
 const HTTP_PORTS = new Set([80, 3000, 5000, 8000, 8080, 8081, 8888, 9000]);
-const TLS_PORTS = new Set([443, 465, 636, 993, 995, 5986, 8443]);
+const TLS_PORTS = new Set([443, 465, 636, 993, 995, 5986, 8443, 8883]);
 
 async function inspectTlsCertificate(
   ip: string,
@@ -129,7 +140,7 @@ function probeSingleTcpPort(
       if (trimmedBanner) {
         if (trimmedBanner.startsWith("SSH-")) {
           product = trimmedBanner.split(/\r?\n/)[0].slice(0, 64);
-        } else if (trimmedBanner.startsWith("HTTP/")) {
+        } else if (trimmedBanner.startsWith("HTTP/") || trimmedBanner.startsWith("RTSP/")) {
           const serverMatch = trimmedBanner.match(/Server:\s*([^\r\n]+)/i);
           product = serverMatch
             ? sanitizeNetworkText(serverMatch[1], 64)
@@ -162,6 +173,8 @@ function probeSingleTcpPort(
       isOpen = true;
       if (HTTP_PORTS.has(port)) {
         socket.write(`HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n`);
+      } else if (port === 554) {
+        socket.write(`OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n`);
       }
       setTimeout(() => void finish(true), 220);
     });
@@ -182,7 +195,7 @@ function probeSingleTcpPort(
 export async function scanTcpPorts(
   ip: string,
   ports: number[],
-  concurrency = 25,
+  concurrency = 64,
   timeoutMs = 950
 ): Promise<OpenPort[]> {
   const openPorts: OpenPort[] = [];

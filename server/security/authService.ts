@@ -33,6 +33,27 @@ export class AuthService {
     this.config = config;
   }
 
+  /**
+   * Ensures a master admin login exists on first boot (admin / admin, scrypt-hashed)
+   * and enables login enforcement by default.
+   */
+  ensureDefaultAdmin(): void {
+    if (this.opsRepo.countUsers() === 0) {
+      const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
+      this.opsRepo.createUser({
+        id,
+        username: "admin",
+        password_hash: hashPassword("admin"),
+        role: "admin",
+        created_at: new Date().toISOString(),
+      });
+      this.opsRepo.setSetting("using_default_admin_password", "true");
+    }
+    if (this.opsRepo.getSetting("require_auth") === null) {
+      this.opsRepo.setSetting("require_auth", "true");
+    }
+  }
+
   isRemoteBindActive(): boolean {
     return (
       this.config.isStandaloneLocal &&
@@ -43,21 +64,24 @@ export class AuthService {
   }
 
   isAuthRequired(): boolean {
+    if (this.isRemoteBindActive()) return true;
     const setting = this.opsRepo.getSetting("require_auth");
-    if (setting === "true") return true;
-    return this.isRemoteBindActive();
+    return setting !== "false";
   }
 
   getStatus(bearerToken?: string | null) {
     const userCount = this.opsRepo.countUsers();
     const requiresAuth = this.isAuthRequired();
     const user = bearerToken ? this.verifySession(bearerToken) : null;
+    const usingDefaultPassword =
+      this.opsRepo.getSetting("using_default_admin_password") === "true";
 
     return {
       requires_auth: requiresAuth,
       remote_bind_active: this.isRemoteBindActive(),
       bind_host: this.config.bindHost,
       needs_admin_setup: userCount === 0,
+      using_default_password: usingDefaultPassword,
       authenticated: !requiresAuth || user !== null,
       user: user ? { id: user.id, username: user.username, role: user.role } : null,
     };
@@ -71,8 +95,8 @@ export class AuthService {
     if (cleanUser.length < 3) {
       throw new Error("Username must be at least 3 characters.");
     }
-    if (password.length < 8) {
-      throw new Error("Password must be at least 8 characters.");
+    if (password.length < 4) {
+      throw new Error("Password must be at least 4 characters.");
     }
     const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
     const user = this.opsRepo.createUser({
@@ -82,11 +106,25 @@ export class AuthService {
       role: "admin",
       created_at: new Date().toISOString(),
     });
+    this.opsRepo.setSetting("using_default_admin_password", "false");
     const session = this.createSession(user.id);
     return {
       token: session.token,
       user: { id: user.id, username: user.username, role: user.role },
     };
+  }
+
+  changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = this.opsRepo.getUserById(userId);
+    if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+      throw new Error("Current password is incorrect.");
+    }
+    if (newPassword.length < 6) {
+      throw new Error("New password must be at least 6 characters.");
+    }
+    this.opsRepo.updateUserPassword(user.id, hashPassword(newPassword));
+    this.opsRepo.setSetting("using_default_admin_password", "false");
+    return { success: true };
   }
 
   login(username: string, password: string) {
@@ -98,6 +136,8 @@ export class AuthService {
     return {
       token: session.token,
       user: { id: user.id, username: user.username, role: user.role },
+      using_default_password:
+        this.opsRepo.getSetting("using_default_admin_password") === "true",
     };
   }
 

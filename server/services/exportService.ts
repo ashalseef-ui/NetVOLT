@@ -37,6 +37,11 @@ export class ExportService {
       "Vendor",
       "Role",
       "OS",
+      "Architecture",
+      "Kernel",
+      "Firmware",
+      "DomainWorkgroup",
+      "Uptime",
       "Model",
       "Serial",
       "AssetTag",
@@ -44,6 +49,7 @@ export class ExportService {
       "Lifecycle",
       "LatencyMs",
       "OpenPorts",
+      "IndustrialProtocols",
       "Source",
       "LastSeen",
     ].join(",");
@@ -56,6 +62,11 @@ export class ExportService {
         escapeCsvCell(a.vendor),
         escapeCsvCell(a.role),
         escapeCsvCell(a.os_version || a.os_family),
+        escapeCsvCell(a.architecture || ""),
+        escapeCsvCell(a.kernel_version || ""),
+        escapeCsvCell(a.firmware_version || ""),
+        escapeCsvCell(a.domain_workgroup || ""),
+        escapeCsvCell(a.uptime || ""),
         escapeCsvCell(`${a.manufacturer} ${a.model}`.trim()),
         escapeCsvCell(a.serial_number),
         escapeCsvCell(a.asset_tag),
@@ -63,6 +74,11 @@ export class ExportService {
         escapeCsvCell(a.lifecycle_state),
         escapeCsvCell(a.latency_ms ?? ""),
         escapeCsvCell(a.open_ports.map((p) => `${p.port}/${p.name}`).join(";")),
+        escapeCsvCell(
+          (a.industrial_info || [])
+            .map((r) => `${r.protocol}:${r.productName || r.deviceType || r.port}`)
+            .join(";")
+        ),
         escapeCsvCell(a.source),
         escapeCsvCell(a.last_seen),
       ].join(",")
@@ -126,18 +142,18 @@ ${edges}
       title = "NetVOLT Asset & Hardware Inventory Report";
       bodyHtml = `
         <table>
-          <thead><tr><th>IP Address</th><th>Hostname</th><th>Role</th><th>MAC &amp; Vendor</th><th>OS / Model</th><th>Serial</th><th>Open Ports</th><th>Status</th></tr></thead>
+          <thead><tr><th>IP Address</th><th>Hostname</th><th>Role</th><th>MAC &amp; Vendor</th><th>OS / Kernel / Firmware</th><th>Hardware &amp; Serial</th><th>Ports &amp; OT</th><th>Status</th></tr></thead>
           <tbody>
             ${assets
               .map(
                 (a) => `<tr>
                   <td class="mono">${escapeHtml(a.ip)}</td>
-                  <td>${escapeHtml(a.hostname)}</td>
+                  <td>${escapeHtml(a.hostname)}${a.domain_workgroup ? `<br/><span class="muted">${escapeHtml(a.domain_workgroup)}</span>` : ""}</td>
                   <td>${escapeHtml(a.role)}</td>
                   <td class="mono">${escapeHtml(a.mac)}<br/><span class="muted">${escapeHtml(a.vendor)}</span></td>
-                  <td>${escapeHtml(a.os_version || a.os_family)}<br/><span class="muted">${escapeHtml(`${a.manufacturer} ${a.model}`.trim())}</span></td>
-                  <td class="mono">${escapeHtml(a.serial_number)}</td>
-                  <td class="mono">${escapeHtml(a.open_ports.map((p) => `${p.port}/${p.name}`).join(", "))}</td>
+                  <td>${escapeHtml(a.os_version || a.os_family)}${a.architecture ? ` (${escapeHtml(a.architecture)})` : ""}<br/><span class="muted">${escapeHtml([a.kernel_version, a.firmware_version ? `FW ${a.firmware_version}` : ""].filter(Boolean).join(" · "))}</span></td>
+                  <td>${escapeHtml(`${a.manufacturer} ${a.model}`.trim())}<br/><span class="mono muted">${escapeHtml(a.serial_number)}</span></td>
+                  <td class="mono">${escapeHtml(a.open_ports.map((p) => `${p.port}/${p.name}`).join(", "))}${(a.industrial_info || []).length ? `<br/><span class="muted">${escapeHtml(a.industrial_info.map((r) => r.protocol.toUpperCase()).join(", "))}</span>` : ""}</td>
                   <td>${escapeHtml(a.state.toUpperCase())} (${escapeHtml(a.lifecycle_state)})</td>
                 </tr>`
               )

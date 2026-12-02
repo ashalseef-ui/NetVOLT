@@ -9,6 +9,12 @@ export type DeviceRole =
   | "printer"
   | "ap"
   | "storage"
+  | "plc"
+  | "scada"
+  | "bmc"
+  | "ups"
+  | "camera"
+  | "iot"
   | "unknown";
 
 export type LifecycleState = "active" | "stale" | "decommissioned" | "planned";
@@ -22,6 +28,32 @@ export interface OpenPort {
   tlsSubject?: string;
   tlsIssuer?: string;
   tlsExpiresAt?: string;
+}
+
+export interface IndustrialProtocolRecord {
+  protocol:
+    | "modbus"
+    | "ethernetip"
+    | "bacnet"
+    | "s7comm"
+    | "opcua"
+    | "dnp3"
+    | "mqtt"
+    | "ipmi"
+    | "redfish"
+    | "ups-mib"
+    | "rtsp";
+  port: number;
+  transport: "tcp" | "udp" | "https" | "snmp";
+  vendor?: string;
+  productName?: string;
+  productCode?: string;
+  revision?: string;
+  serialNumber?: string;
+  deviceType?: string;
+  deviceId?: string;
+  firmwareVersion?: string;
+  details?: Record<string, string | number | boolean | null>;
 }
 
 export interface SnmpInfo {
@@ -42,6 +74,11 @@ export interface Asset {
   role: DeviceRole;
   os_family: string;
   os_version: string;
+  kernel_version: string;
+  architecture: string;
+  firmware_version: string;
+  domain_workgroup: string;
+  uptime: string;
   manufacturer: string;
   model: string;
   serial_number: string;
@@ -50,6 +87,7 @@ export interface Asset {
   state: "up" | "down";
   latency_ms?: number | null;
   open_ports: OpenPort[];
+  industrial_info: IndustrialProtocolRecord[];
   snmp?: SnmpInfo | null;
   ssh_host_key?: string | null;
   source: string;
@@ -129,7 +167,18 @@ export interface TopologyLink {
   last_seen: string;
 }
 
-export type HardwareComponentType = "cpu" | "memory" | "disk" | "bios" | "gpu" | "nic" | "peripheral";
+export type HardwareComponentType =
+  | "cpu"
+  | "memory"
+  | "disk"
+  | "bios"
+  | "gpu"
+  | "nic"
+  | "chassis"
+  | "psu"
+  | "controller"
+  | "sensor"
+  | "peripheral";
 
 export interface HardwareComponent {
   id: string;
@@ -196,6 +245,127 @@ export interface ChangeEvent {
   summary: string;
   details_json: string;
   created_at: string;
+}
+
+export interface EndpointConnection {
+  id: string;
+  asset_id: string;
+  protocol: "tcp" | "udp";
+  state: string;
+  local_ip: string;
+  local_port: number;
+  remote_ip: string;
+  remote_port: number | null;
+  pid: number | null;
+  process_name: string;
+  process_path: string;
+  last_seen: string;
+}
+
+export type EndpointArtifactKind =
+  | "runtime"
+  | "portable_binary"
+  | "scheduled_task"
+  | "systemd_timer"
+  | "startup_script";
+
+export interface EndpointArtifact {
+  id: string;
+  asset_id: string;
+  artifact_kind: EndpointArtifactKind;
+  name: string;
+  version: string;
+  path: string;
+  publisher: string;
+  trigger_schedule: string;
+  is_unmanaged: boolean;
+  details: Record<string, string | number | boolean | null>;
+  last_seen: string;
+}
+
+export interface GoldenBaselinePin {
+  cohort_key: string;
+  golden_asset_id: string;
+  notes: string;
+  updated_at: string;
+}
+
+export interface DriftAttributeDelta {
+  field: string;
+  expected: string;
+  actual: string;
+  severity: "warning" | "critical" | "info";
+}
+
+export interface GoldenCohortHostResult {
+  asset_id: string;
+  ip: string;
+  hostname: string;
+  role: DeviceRole;
+  matched_checks: number;
+  total_checks: number;
+  status: "aligned" | "drifted" | "golden_reference";
+  deltas: DriftAttributeDelta[];
+  missing_baseline_software: Array<{ name: string; expected_version: string }>;
+  version_mismatches: Array<{ name: string; expected: string; actual: string }>;
+  extra_ports: number[];
+}
+
+export interface GoldenTwinCohort {
+  cohort_key: string;
+  label: string;
+  grouping_basis: "hardware_model" | "role_os";
+  member_count: number;
+  pinned_golden_asset_id: string | null;
+  reference_source: "pinned" | "consensus";
+  golden_baseline: {
+    os_version: string;
+    kernel_version: string;
+    architecture: string;
+    firmware_version: string;
+    domain_workgroup: string;
+    common_ports: number[];
+    baseline_software: Array<{ name: string; version: string; coverage_count: number }>;
+  };
+  aligned_count: number;
+  drifted_count: number;
+  members: GoldenCohortHostResult[];
+}
+
+export interface PatchSimulationRuleInput {
+  target_scope: "all" | "linux" | "windows" | "role" | "custom";
+  target_role?: DeviceRole;
+  target_asset_ids?: string[];
+  patch_name: string;
+  min_ram_gb?: number | null;
+  min_free_disk_gb?: number | null;
+  required_arch?: string;
+  required_os_contains?: string;
+  min_kernel_prefix?: string;
+  required_software?: Array<{ name: string; min_version?: string }>;
+  blocking_software?: string[];
+  flag_unmanaged_ghosts?: boolean;
+}
+
+export interface PatchSimulationHostResult {
+  asset_id: string;
+  ip: string;
+  hostname: string;
+  role: DeviceRole;
+  os_version: string;
+  architecture: string;
+  verdict: "ready" | "warning" | "blocked";
+  passed_checks: string[];
+  blockers: string[];
+  warnings: string[];
+  inbound_dependents: Array<{
+    source_asset_id: string;
+    source_ip: string;
+    source_hostname: string;
+    process_name: string;
+    target_port: number | null;
+  }>;
+  topology_downstream_count: number;
 }
 
 export type CmdbLocationType = "region" | "site" | "building" | "floor" | "room";
@@ -300,7 +470,7 @@ export interface CredentialProfileSummary {
   name: string;
   kind: CredentialKind;
   preview: string;
-  protection_mode: "master_key" | "obfuscated";
+  protection_mode: "master_key" | "device_cipher" | "obfuscated";
   created_at: string;
   updated_at: string;
 }

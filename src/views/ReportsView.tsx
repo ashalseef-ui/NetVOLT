@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Database, Download, FileText, Shield, Sparkles, Upload } from "lucide-react";
-import { apiFetch, downloadBlobFromApi, downloadTextFile } from "../api/client";
+import { apiFetch, downloadBlobFromApi, downloadTextFile, getAuthToken } from "../api/client";
 
 interface ReportsViewProps {
   onRefreshAll: () => Promise<void>;
@@ -17,9 +17,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onRefreshAll }) => {
   const [aiLoading, setAiLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Admin auth toggle
+  // Admin auth & password rotation
   const [adminUser, setAdminUser] = useState("");
   const [adminPass, setAdminPass] = useState("");
+  const [curPass, setCurPass] = useState("");
+  const [nextPass, setNextPass] = useState("");
   const [authStatus, setAuthStatus] = useState<any>(null);
 
   const loadMeta = async () => {
@@ -89,6 +91,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onRefreshAll }) => {
     }
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg(null);
+    try {
+      await apiFetch("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword: curPass, newPassword: nextPass }),
+      });
+      setCurPass("");
+      setNextPass("");
+      setStatusMsg("Master login password updated.");
+      await loadMeta();
+    } catch (err: any) {
+      setStatusMsg(err?.message || "Password update failed");
+    }
+  };
+
   const handleRunAi = async () => {
     setAiLoading(true);
     setAiOutput("");
@@ -103,7 +122,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onRefreshAll }) => {
   };
 
   const openReport = async (type: "inventory" | "licenses" | "changes") => {
-    const res = await fetch(`/api/export/report?type=${type}`);
+    const token = getAuthToken();
+    const res = await fetch(`/api/export/report?type=${type}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     const html = await res.text();
     downloadTextFile(`netvolt-${type}-report.html`, html, "text/html;charset=utf-8");
   };
@@ -253,13 +275,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onRefreshAll }) => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Max Scan Concurrency</label>
+                <label className="block text-slate-500 mb-1">Max Scan Concurrency (Parallel Hosts)</label>
                 <input
                   type="number"
                   min={1}
-                  max={64}
+                  max={1024}
                   value={settings.scan_concurrency}
                   onChange={(e) => setSettings({ ...settings, scan_concurrency: Number(e.target.value) })}
+                  className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Max CIDR Hosts Per Scan</label>
+                <input
+                  type="number"
+                  min={16}
+                  max={65536}
+                  value={settings.max_cidr_hosts}
+                  onChange={(e) => setSettings({ ...settings, max_cidr_hosts: Number(e.target.value) })}
                   className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded"
                 />
               </div>
@@ -279,15 +312,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onRefreshAll }) => {
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-[#2563EB]" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Access Control & Host Binding
+                Master Login &amp; Host Binding
               </h2>
             </div>
             {authStatus && (
-              <div className="font-mono text-slate-500">
-                Bind: {authStatus.bind_host} · Login Required: {authStatus.requires_auth ? "Yes" : "No (Loopback only)"}
+              <div className="font-mono text-slate-500 space-y-1">
+                <div>
+                  Bind: {authStatus.bind_host} · Master Login:{" "}
+                  {authStatus.requires_auth ? "Active" : "Disabled"}
+                </div>
+                {authStatus.using_default_password && (
+                  <div className="text-[#D97706]">
+                    Default admin/admin password active — change password below.
+                  </div>
+                )}
               </div>
             )}
-            {authStatus?.needs_admin_setup && (
+            {authStatus?.needs_admin_setup ? (
               <form onSubmit={handleSetupAdmin} className="grid grid-cols-3 gap-2">
                 <input
                   type="text"
@@ -298,7 +339,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onRefreshAll }) => {
                 />
                 <input
                   type="password"
-                  placeholder="Password (min 8)"
+                  placeholder="Password (min 6)"
                   value={adminPass}
                   onChange={(e) => setAdminPass(e.target.value)}
                   className="px-2.5 py-1.5 bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded"
@@ -308,6 +349,29 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onRefreshAll }) => {
                   className="px-3 py-1.5 font-medium bg-[#2563EB] text-white rounded cursor-pointer"
                 >
                   Enable Auth
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleChangePassword} className="grid grid-cols-3 gap-2">
+                <input
+                  type="password"
+                  placeholder="Current password"
+                  value={curPass}
+                  onChange={(e) => setCurPass(e.target.value)}
+                  className="px-2.5 py-1.5 bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded"
+                />
+                <input
+                  type="password"
+                  placeholder="New password (min 6)"
+                  value={nextPass}
+                  onChange={(e) => setNextPass(e.target.value)}
+                  className="px-2.5 py-1.5 bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 font-medium bg-[#2563EB] text-white rounded cursor-pointer"
+                >
+                  Update Password
                 </button>
               </form>
             )}

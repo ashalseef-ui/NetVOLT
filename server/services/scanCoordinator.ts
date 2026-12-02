@@ -12,6 +12,7 @@ import { walkSnmpDevice, SnmpWalkResult } from "../collectors/snmpCollector.js";
 import { collectSshAudit, EndpointAuditResult } from "../collectors/sshCollector.js";
 import { collectWindowsAudit, getWinRmSupportMatrix } from "../collectors/winrmCollector.js";
 import { checkNmapAvailable, runNmapScan } from "../collectors/nmapCollector.js";
+import { probeIndustrialUdp, runIndustrialTcpProbes } from "../collectors/industrialCollector.js";
 import { TopologyStitcher } from "../engines/topologyStitcher.js";
 import { DiffEngine } from "../engines/diffEngine.js";
 import { isPrivateRfc1918, parsePortList, resolveTargetsToIps } from "../ipRange.js";
@@ -22,6 +23,7 @@ import {
   CredentialProfileSecret,
   DeviceRole,
   HardwareComponent,
+  IndustrialProtocolRecord,
   OpenPort,
   ScanLogEntry,
   ScanMethod,
@@ -75,9 +77,9 @@ export class ScanCoordinator {
       },
       {
         id: "ports",
-        name: "TCP Ports + TLS/Banner",
+        name: "TCP Ports + OT / BMC / TLS",
         available: true,
-        details: "Concurrent pure-Node TCP socket probing, HTTP/SSH banners, and TLS X.509 cert inspection",
+        details: "TCP sockets, HTTP/SSH/RTSP banners, TLS X.509, Modbus/TCP (502), EtherNet/IP (44818), S7 (102), OPC-UA (4840), Redfish BMC",
       },
       {
         id: "arp",
@@ -88,15 +90,15 @@ export class ScanCoordinator {
       },
       {
         id: "udp_discovery",
-        name: "NetBIOS / mDNS / SSDP",
+        name: "UDP Host & Industrial Probes",
         available: true,
-        details: "UDP 137 (NBSTAT), UDP 5353 (.local mDNS), and UDP 1900 (SSDP/UPnP) host enrichment",
+        details: "NetBIOS (137), mDNS (5353), SSDP (1900), EtherNet/IP CIP (44818), BACnet/IP (47808), IPMI RMCP (623)",
       },
       {
         id: "snmp",
         name: "SNMP v1/v2c/v3 Walk",
         available: true,
-        details: "Pure-JS net-snmp polling MIB-II, IF-MIB, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY & HOST-RESOURCES",
+        details: "MIB-II, IF-MIB, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY hardware/firmware, UPS-MIB & HOST-RESOURCES",
       },
       {
         id: "ssh",
@@ -143,7 +145,7 @@ export class ScanCoordinator {
     if (ips.length === 0) {
       throw new Error("No valid IPv4 host addresses resolved from targets.");
     }
-    if (ips.length > 256 && !input.confirm_large_scan) {
+    if (ips.length > 4096 && !input.confirm_large_scan) {
       throw new Error(
         `LARGE_SCAN_CONFIRM_REQUIRED:${ips.length}`
       );
@@ -277,34 +279,50 @@ export class ScanCoordinator {
           let mac: string | undefined;
           let vendor: string | undefined;
           let role: DeviceRole | undefined;
+          let manufacturer: string | undefined;
+          let model: string | undefined;
+          let serialNumber: string | undefined;
+          let firmwareVersion: string | undefined;
+          let domainWorkgroup: string | undefined;
+          let uptime: string | undefined;
           let openPorts: OpenPort[] = [];
+          const industrialRecords: IndustrialProtocolRecord[] = [];
+          const extraHardware: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">> = [];
           const sources: string[] = [];
 
-          // 1. ICMP
-          if (scan.methods.includes("icmp") && !useTcpFallbackForIcmp) {
-            const pRes = await pingHost(ip, 1);
-            if (pRes.alive) {
-              alive = true;
-              latencyMs = pRes.latencyMs ?? null;
-              hostname = pRes.hostname;
-              sources.push("icmp");
-            }
-          }
-
-          // 2. TCP / TLS Ports (also serves as fallback when ICMP blocked)
           const effectivePorts =
             ports.length > 0
               ? ports
               : useTcpFallbackForIcmp
               ? [22, 80, 443, 445, 3389, 5985, 8080]
               : [];
-          if ((scan.methods.includes("ports") || useTcpFallbackForIcmp) && effectivePorts.length > 0) {
-            const tcpRes = await scanTcpPorts(ip, effectivePorts, 20, 850);
-            if (tcpRes.length > 0) {
-              alive = true;
-              openPorts = tcpRes;
-              sources.push(useTcpFallbackForIcmp && !scan.methods.includes("ports") ? "tcp-fallback" : "tcp");
-            }
+
+          // 1-3. Run ICMP, unthrottled parallel TCP port scan, and UDP/OT discovery concurrently per host
+          const runIcmp = scan.methods.includes("icmp") && !useTcpFallbackForIcmp;
+          const runTcp = (scan.methods.includes("ports") || useTcpFallbackForIcmp) && effectivePorts.length > 0;
+          const runUdp = scan.methods.includes("udp_discovery");
+
+          const [pRes, tcpRes, udpPair] = await Promise.all([
+            runIcmp ? pingHost(ip, 1) : Promise.resolve(null),
+            runTcp
+              ? scanTcpPorts(ip, effectivePorts, Math.max(effectivePorts.length, 64), 850)
+              : Promise.resolve([]),
+            runUdp
+              ? Promise.all([runUdpDiscoveryProbes(ip), probeIndustrialUdp(ip)])
+              : Promise.resolve(null),
+          ]);
+
+          if (pRes?.alive) {
+            alive = true;
+            latencyMs = pRes.latencyMs ?? null;
+            hostname = pRes.hostname;
+            sources.push("icmp");
+          }
+
+          if (tcpRes.length > 0) {
+            alive = true;
+            openPorts = tcpRes;
+            sources.push(useTcpFallbackForIcmp && !scan.methods.includes("ports") ? "tcp-fallback" : "tcp");
           }
 
           // Nmap merge
@@ -328,15 +346,47 @@ export class ScanCoordinator {
             }
           }
 
-          // 3. UDP Discovery (NetBIOS / mDNS / SSDP)
-          if (scan.methods.includes("udp_discovery")) {
-            const udpInfo = await runUdpDiscoveryProbes(ip);
+          // Apply UDP / Industrial UDP results
+          if (udpPair) {
+            const [udpInfo, udpIndRecords] = udpPair;
             if (udpInfo.netbiosName || udpInfo.mdnsHostname || udpInfo.ssdpServer || udpInfo.mac) {
               alive = true;
               hostname = hostname || udpInfo.mdnsHostname || udpInfo.netbiosName;
+              domainWorkgroup = domainWorkgroup || udpInfo.netbiosWorkgroup;
               mac = mac || udpInfo.mac;
               role = role || udpInfo.roleHint;
               sources.push("udp-discovery");
+            }
+            if (udpIndRecords.length > 0) {
+              alive = true;
+              industrialRecords.push(...udpIndRecords);
+              for (const rec of udpIndRecords) {
+                manufacturer = manufacturer || rec.vendor;
+                model = model || rec.productName;
+                serialNumber = serialNumber || rec.serialNumber;
+                firmwareVersion = firmwareVersion || rec.firmwareVersion || rec.revision;
+                if (!role) {
+                  role = rec.protocol === "ethernetip" ? "plc" : rec.protocol === "ipmi" ? "bmc" : "iot";
+                }
+              }
+              sources.push("ot-udp");
+            }
+          }
+
+          // 3b. Read-only Industrial / OT / Redfish BMC TCP probes
+          if (openPorts.length > 0) {
+            const indTcp = await runIndustrialTcpProbes(ip, openPorts);
+            if (indTcp.records.length > 0) {
+              industrialRecords.push(...indTcp.records);
+              manufacturer = manufacturer || indTcp.manufacturer;
+              model = model || indTcp.model;
+              serialNumber = serialNumber || indTcp.serialNumber;
+              firmwareVersion = firmwareVersion || indTcp.firmwareVersion;
+              if (indTcp.inferredRole && (!role || role === "unknown")) {
+                role = indTcp.inferredRole;
+              }
+              extraHardware.push(...indTcp.hardware);
+              sources.push("ot-probe");
             }
           }
 
@@ -357,6 +407,14 @@ export class ScanCoordinator {
             if (snmpWalk.reachable) {
               alive = true;
               hostname = hostname || snmpWalk.system.sysName;
+              manufacturer = snmpWalk.manufacturer || manufacturer;
+              model = snmpWalk.model || model;
+              serialNumber = snmpWalk.serialNumber || serialNumber;
+              firmwareVersion = snmpWalk.firmwareVersion || firmwareVersion;
+              uptime = snmpWalk.system.sysUpTime || uptime;
+              if (snmpWalk.industrialRecords.length > 0) {
+                industrialRecords.push(...snmpWalk.industrialRecords);
+              }
               role = snmpWalk.inferredRole !== "unknown" ? snmpWalk.inferredRole : role;
               sources.push(useV3 ? "snmpv3" : "snmp");
             }
@@ -380,20 +438,24 @@ export class ScanCoordinator {
               role,
               os_family: snmpWalk?.osFamily,
               os_version: snmpWalk?.osVersion,
-              manufacturer: snmpWalk?.manufacturer,
-              model: snmpWalk?.model,
-              serial_number: snmpWalk?.serialNumber,
+              firmware_version: firmwareVersion,
+              domain_workgroup: domainWorkgroup,
+              uptime,
+              manufacturer,
+              model,
+              serial_number: serialNumber,
               state: "up",
               latency_ms: latencyMs,
               open_ports: openPorts,
+              industrial_info: industrialRecords,
               snmp: snmpWalk?.reachable ? snmpWalk.system : undefined,
               sourceMethod: sources.join("+") || "probe",
             });
 
             discoveredIps.add(ip);
 
-            // Persist SNMP network tables
-            const collectedHardware: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">> = [];
+            // Persist SNMP network tables & hardware/software
+            const collectedHardware: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">> = [...extraHardware];
             const collectedSoftware: Array<Omit<SoftwareItem, "id" | "asset_id" | "last_seen">> = [];
 
             if (snmpWalk?.reachable) {
@@ -409,12 +471,13 @@ export class ScanCoordinator {
               for (const sw of snmpWalk.installedSoftware) {
                 collectedSoftware.push({
                   name: sw.name,
-                  version: "",
+                  version: sw.version || "",
                   publisher: "",
                   install_date: sw.install_date,
                   source_type: "package",
                 });
               }
+              collectedHardware.push(...snmpWalk.entityComponents);
               if (snmpWalk.hostResources.memoryTotalBytes) {
                 collectedHardware.push({
                   component_type: "memory",
@@ -466,6 +529,11 @@ export class ScanCoordinator {
                 hostname: auditRes.hostname,
                 os_family: auditRes.osFamily,
                 os_version: auditRes.osVersion,
+                kernel_version: auditRes.kernelVersion,
+                architecture: auditRes.architecture,
+                firmware_version: auditRes.firmwareVersion,
+                domain_workgroup: auditRes.domainWorkgroup,
+                uptime: auditRes.uptime,
                 manufacturer: auditRes.manufacturer,
                 model: auditRes.model,
                 serial_number: auditRes.serialNumber,
@@ -474,6 +542,12 @@ export class ScanCoordinator {
               });
               collectedHardware.push(...auditRes.hardware);
               collectedSoftware.push(...auditRes.software);
+              if (auditRes.connections) {
+                this.auditRepo.replaceConnectionsForAsset(asset.id, auditRes.connections);
+              }
+              if (auditRes.artifacts) {
+                this.auditRepo.replaceArtifactsForAsset(asset.id, auditRes.artifacts);
+              }
             }
 
             if (collectedHardware.length > 0) {
@@ -547,6 +621,12 @@ export class ScanCoordinator {
 function inferRoleFromPorts(ports: OpenPort[], hostname?: string): DeviceRole {
   const portNums = new Set(ports.map((p) => p.port));
   const h = (hostname || "").toLowerCase();
+  if (h.includes("plc-") || h.includes("-plc") || portNums.has(502) || portNums.has(102) || portNums.has(44818)) return "plc";
+  if (h.includes("scada") || h.includes("hmi") || portNums.has(4840) || portNums.has(20000)) return "scada";
+  if (h.includes("idrac") || h.includes("ilo") || h.includes("ipmi") || portNums.has(623)) return "bmc";
+  if (h.includes("ups-") || h.includes("apc")) return "ups";
+  if (h.includes("cam") || h.includes("nvr") || portNums.has(554)) return "camera";
+  if (portNums.has(47808) || portNums.has(1883) || portNums.has(8883)) return "iot";
   if (h.includes("sw-") || h.includes("switch")) return "switch";
   if (h.includes("fw-") || h.includes("pfsense") || h.includes("opnsense")) return "firewall";
   if (h.includes("rt-") || h.includes("gw") || h.includes("router")) return "router";

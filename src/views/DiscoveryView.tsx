@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { CalendarClock, Play, Plus, Square, Trash2, UploadCloud } from "lucide-react";
+import { Play, RefreshCw, Square } from "lucide-react";
+import { apiFetch } from "../api/client";
+import { StatusLabel } from "../components/common/StatusLabel";
 import {
   CredentialSummary,
   LocalInterfaceInfo,
@@ -9,9 +11,9 @@ import {
   ScannerCapability,
   Subnet,
 } from "../types/netvolt";
-import { apiFetch, downloadTextFile } from "../api/client";
-import { StatusLabel } from "../components/common/StatusLabel";
-import { PYTHON_LOCAL_AGENT_SCRIPT } from "../../shared/agentScript";
+import { LocalAgentCard } from "./discovery/LocalAgentCard";
+import { SavedSubnetsPanel } from "./discovery/SavedSubnetsPanel";
+import { ScanSchedulesPanel } from "./discovery/ScanSchedulesPanel";
 
 interface DiscoveryViewProps {
   subnets: Subnet[];
@@ -20,10 +22,28 @@ interface DiscoveryViewProps {
   credentials: CredentialSummary[];
   schedules: ScanSchedule[];
   interfaces: LocalInterfaceInfo[];
+  suggestedTargets: string[];
   isCloudContainer: boolean;
   initialTarget?: string;
   onRefreshAll: () => Promise<void>;
 }
+
+const PORT_PRESETS = [
+  { label: "IT Core", ports: "22,80,443,161,445,3389,5985,8080" },
+  {
+    label: "Endpoints",
+    ports: "21,22,80,135,139,443,445,1433,3306,3389,5432,5900,5985,5986,8080",
+  },
+  {
+    label: "Industrial / OT",
+    ports: "22,80,102,161,443,502,554,623,1883,2222,4840,8883,20000,44818,47808",
+  },
+  {
+    label: "Full Suite",
+    ports:
+      "21,22,23,80,102,135,139,161,443,445,502,554,623,1433,1883,2222,3306,3389,4840,5432,5900,5985,5986,8080,8443,8883,9100,20000,44818,47808",
+  },
+];
 
 export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   subnets,
@@ -32,17 +52,34 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   credentials,
   schedules,
   interfaces,
+  suggestedTargets,
   isCloudContainer,
   initialTarget,
   onRefreshAll,
 }) => {
-  const defaultCidr =
-    initialTarget ||
-    subnets[0]?.cidr ||
-    interfaces.find((i) => !i.internal && i.cidr)?.cidr ||
-    "127.0.0.1";
+  const localLanInterfaces = interfaces.filter(
+    (i) => !i.internal && i.address && !i.address.startsWith("169.254.") && i.cidr
+  );
 
-  const [targetInput, setTargetInput] = useState(defaultCidr);
+  const computePreferredTarget = (
+    autoCidrs: string[],
+    ifaces: LocalInterfaceInfo[],
+    saved: Subnet[]
+  ): string => {
+    if (autoCidrs.length > 0) return autoCidrs.join(", ");
+    const firstLan = ifaces.find(
+      (i) => !i.internal && i.address && !i.address.startsWith("169.254.") && i.cidr
+    );
+    if (firstLan?.cidr) return firstLan.cidr;
+    if (saved[0]?.cidr) return saved[0].cidr;
+    return "127.0.0.1";
+  };
+
+  const [targetInput, setTargetInput] = useState(
+    () => initialTarget || computePreferredTarget(suggestedTargets, interfaces, subnets)
+  );
+  const [userEditedTarget, setUserEditedTarget] = useState(Boolean(initialTarget));
+  const [detectingNics, setDetectingNics] = useState(false);
   const [portsInput, setPortsInput] = useState("22,80,443,161,445,3389,5985,8080");
   const [snmpCommunity, setSnmpCommunity] = useState("public");
   const [selectedCredId, setSelectedCredId] = useState<string>("");
@@ -57,23 +94,34 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   const [largeScanCount, setLargeScanCount] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Subnet form
-  const [subnetName, setSubnetName] = useState("");
-  const [subnetCidr, setSubnetCidr] = useState("");
-  const [subnetVlan, setSubnetVlan] = useState("");
-
-  // Schedule form
-  const [schName, setSchName] = useState("");
-  const [schTarget, setSchTarget] = useState("");
-  const [schInterval, setSchInterval] = useState(60);
-
-  // Local LAN Agent bridge
-  const [agentStatus, setAgentStatus] = useState<any>(null);
-  const [agentScan, setAgentScan] = useState<any>(null);
+  useEffect(() => {
+    if (initialTarget) {
+      setTargetInput(initialTarget);
+      setUserEditedTarget(true);
+    }
+  }, [initialTarget]);
 
   useEffect(() => {
-    if (initialTarget) setTargetInput(initialTarget);
-  }, [initialTarget]);
+    if (userEditedTarget) return;
+    const preferred = computePreferredTarget(suggestedTargets, interfaces, subnets);
+    if (preferred && (targetInput === "127.0.0.1" || !targetInput.trim() || preferred !== "127.0.0.1")) {
+      setTargetInput(preferred);
+    }
+  }, [suggestedTargets, interfaces, subnets, userEditedTarget]);
+
+  const handleAutoDetectNics = async () => {
+    setDetectingNics(true);
+    try {
+      const ctx = await apiFetch("/api/network-context");
+      const freshTargets: string[] = ctx.suggestedTargets || [];
+      const freshIfaces: LocalInterfaceInfo[] = ctx.interfaces || [];
+      setTargetInput(computePreferredTarget(freshTargets, freshIfaces, subnets));
+      setUserEditedTarget(false);
+      await onRefreshAll();
+    } finally {
+      setDetectingNics(false);
+    }
+  };
 
   const activeScan = scans.find((s) => s.status === "running") || scans[0] || null;
 
@@ -88,10 +136,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     setLargeScanCount(null);
     setSubmitting(true);
     try {
-      const targets = targetInput
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const targets = targetInput.split(",").map((s) => s.trim()).filter(Boolean);
       await apiFetch("/api/scan", {
         method: "POST",
         body: JSON.stringify({
@@ -120,105 +165,11 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     await onRefreshAll();
   };
 
-  const handleCreateSubnet = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subnetName.trim() || !subnetCidr.trim()) return;
-    await apiFetch("/api/subnets", {
-      method: "POST",
-      body: JSON.stringify({
-        name: subnetName,
-        cidr: subnetCidr,
-        vlan_id: subnetVlan ? Number(subnetVlan) : null,
-      }),
-    });
-    setSubnetName("");
-    setSubnetCidr("");
-    setSubnetVlan("");
-    await onRefreshAll();
-  };
-
-  const handleDeleteSubnet = async (id: string) => {
-    await apiFetch(`/api/subnets/${id}`, { method: "DELETE" });
-    await onRefreshAll();
-  };
-
-  const handleCreateSchedule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!schName.trim() || !schTarget.trim()) return;
-    await apiFetch("/api/schedules", {
-      method: "POST",
-      body: JSON.stringify({
-        name: schName,
-        targets: schTarget.split(",").map((t) => t.trim()).filter(Boolean),
-        methods: selectedMethods,
-        ports: portsInput,
-        credential_profile_id: selectedCredId || null,
-        interval_minutes: Number(schInterval) || 60,
-        enabled: true,
-      }),
-    });
-    setSchName("");
-    setSchTarget("");
-    await onRefreshAll();
-  };
-
-  const handleDeleteSchedule = async (id: string) => {
-    await apiFetch(`/api/schedules/${id}`, { method: "DELETE" });
-    await onRefreshAll();
-  };
-
-  const checkLocalAgent = async () => {
-    try {
-      const r = await fetch("http://127.0.0.1:8765/health");
-      const d = await r.json();
-      setAgentStatus(d);
-      if (d.suggested_cidr) setTargetInput(d.suggested_cidr);
-    } catch {
-      setAgentStatus({ error: "Local Agent not detected at http://127.0.0.1:8765" });
-    }
-  };
-
-  const runLocalAgentScan = async () => {
-    setScanError(null);
-    try {
-      const targets = targetInput.split(",").map((s) => s.trim()).filter(Boolean);
-      const r = await fetch("http://127.0.0.1:8765/scan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targets,
-          methods: ["icmp", "ports", "snmp", "scapy"],
-          ports: portsInput,
-          snmp_community: snmpCommunity,
-        }),
-      });
-      const job = await r.json();
-      setAgentScan(job);
-      const timer = setInterval(async () => {
-        const sr = await fetch(`http://127.0.0.1:8765/scan/${job.id}`);
-        const sd = await sr.json();
-        setAgentScan(sd);
-        if (sd.status !== "running") {
-          clearInterval(timer);
-          if (Array.isArray(sd.devices) && sd.devices.length > 0) {
-            await apiFetch("/api/devices/import", {
-              method: "POST",
-              body: JSON.stringify({ devices: sd.devices, scan: sd }),
-            });
-            await onRefreshAll();
-          }
-        }
-      }, 900);
-    } catch (err: any) {
-      setScanError(err?.message || "Failed to contact Local Agent");
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-          Discovery & Scheduler
+          Discovery &amp; Scheduler
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
           Configure agentless protocol suites, credential bindings, and recurring network audits.
@@ -226,7 +177,6 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        {/* Scan Launcher */}
         <div className="xl:col-span-2 bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-6 space-y-5">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             On-Demand Network Scan
@@ -234,22 +184,73 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                Target IP / CIDR / Range
-              </label>
+              <div className="flex items-center justify-between mb-1.5 gap-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Target IP / CIDR / Range
+                </label>
+                <button
+                  type="button"
+                  disabled={detectingNics}
+                  onClick={() => void handleAutoDetectNics()}
+                  className="text-[11px] text-[#2563EB] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${detectingNics ? "animate-spin" : ""}`} />
+                  <span>Detect Local NICs</span>
+                </button>
+              </div>
               <input
                 type="text"
                 value={targetInput}
-                onChange={(e) => setTargetInput(e.target.value)}
-                placeholder="10.10.102.0/24 or 192.168.1.1-50"
+                onChange={(e) => {
+                  setTargetInput(e.target.value);
+                  setUserEditedTarget(true);
+                }}
+                placeholder="Auto-detected local subnet or e.g. 192.168.1.0/24"
                 className="w-full px-3 py-2 text-sm font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
               />
+              {localLanInterfaces.length > 0 && (
+                <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                  {localLanInterfaces.map((iface) => (
+                    <button
+                      key={`${iface.name}-${iface.address}`}
+                      type="button"
+                      onClick={() => {
+                        setTargetInput(iface.cidr || iface.address);
+                        setUserEditedTarget(true);
+                      }}
+                      className="px-2 py-0.5 text-[11px] font-mono border border-[#E2E8F0] dark:border-[#334155] rounded bg-slate-50 dark:bg-[#0F172A] text-slate-700 dark:text-slate-300 hover:border-[#2563EB] cursor-pointer"
+                      title={`Local NIC ${iface.name} (${iface.address}) MAC ${iface.mac}`}
+                    >
+                      {iface.name}: {iface.cidr}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                TCP Ports (Comma or Range)
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  TCP Ports (Comma or Range)
+                </label>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  {PORT_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setPortsInput(preset.ports);
+                        if (!selectedMethods.includes("ports")) {
+                          setSelectedMethods((prev) => [...prev, "ports"]);
+                        }
+                      }}
+                      className="text-[#2563EB] hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <input
                 type="text"
                 value={portsInput}
@@ -263,6 +264,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
                 Vault Credential Profile (SNMPv3 / SSH / WinRM)
               </label>
               <select
+                aria-label="Vault credential profile"
                 value={selectedCredId}
                 onChange={(e) => setSelectedCredId(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
@@ -291,7 +293,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
 
           <div>
             <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
-              Protocol & Collector Suite
+              Protocol &amp; Collector Suite
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {capabilities.map((cap) => {
@@ -375,7 +377,6 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
             )}
           </div>
 
-          {/* Live Scan Progress & Logs */}
           {activeScan && (
             <div className="pt-4 border-t border-[#E2E8F0] dark:border-[#334155] space-y-3">
               <div className="flex items-center justify-between text-xs">
@@ -407,199 +408,39 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
           )}
         </div>
 
-        {/* Right column: Local LAN Agent + Saved Subnets */}
         <div className="space-y-6">
           {isCloudContainer && (
-            <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Local LAN Agent Bridge
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Run `netvolt_agent.py` on your workstation to scan private RFC1918 LAN IPs and sync results here.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => downloadTextFile("netvolt_agent.py", PYTHON_LOCAL_AGENT_SCRIPT, "text/x-python")}
-                  className="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-[#334155] rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Download Agent (.py)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void checkLocalAgent()}
-                  className="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-[#334155] rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Check Agent
-                </button>
-                {agentStatus && !agentStatus.error && (
-                  <button
-                    type="button"
-                    onClick={() => void runLocalAgentScan()}
-                    className="px-3 py-1.5 text-xs font-medium bg-[#2563EB] text-white rounded-md cursor-pointer"
-                  >
-                    Run Via Agent
-                  </button>
-                )}
-              </div>
-              {agentStatus && (
-                <div className="text-xs font-mono text-slate-600 dark:text-slate-300">
-                  {agentStatus.error
-                    ? agentStatus.error
-                    : `Connected: ${agentStatus.local_ip} (${agentStatus.suggested_cidr})`}
-                </div>
-              )}
-              {agentScan && (
-                <div className="text-xs font-mono text-slate-600 dark:text-slate-300">
-                  Agent: {agentScan.progress}% — {agentScan.stage}
-                </div>
-              )}
-            </div>
+            <LocalAgentCard
+              targetInput={targetInput}
+              portsInput={portsInput}
+              snmpCommunity={snmpCommunity}
+              onSuggestedTarget={(cidr) => {
+                setTargetInput(cidr);
+                setUserEditedTarget(true);
+              }}
+              onError={setScanError}
+              onRefreshAll={onRefreshAll}
+            />
           )}
 
-          {/* Saved Subnets */}
-          <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5 space-y-4">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Saved Subnets & VLANs
-            </h3>
-            <form onSubmit={handleCreateSubnet} className="space-y-2.5">
-              <input
-                type="text"
-                placeholder="Subnet Name (e.g. Corp LAN)"
-                value={subnetName}
-                onChange={(e) => setSubnetName(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
-              />
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="10.10.102.0/24"
-                  value={subnetCidr}
-                  onChange={(e) => setSubnetCidr(e.target.value)}
-                  className="flex-1 px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
-                />
-                <input
-                  type="number"
-                  placeholder="VLAN"
-                  value={subnetVlan}
-                  onChange={(e) => setSubnetVlan(e.target.value)}
-                  className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full py-1.5 text-xs font-medium bg-slate-900 dark:bg-slate-700 text-white rounded-md inline-flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Subnet</span>
-              </button>
-            </form>
-
-            <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
-              {subnets.map((s) => (
-                <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setTargetInput(s.cidr)}
-                    className="text-left min-w-0 flex-1 cursor-pointer"
-                  >
-                    <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                      {s.name}
-                    </div>
-                    <div className="font-mono text-slate-500 dark:text-slate-400">
-                      {s.cidr} {s.vlan_id ? `· VLAN ${s.vlan_id}` : ""}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteSubnet(s.id)}
-                    aria-label="Delete subnet"
-                    className="p-1 text-slate-400 hover:text-[#DC2626] cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+          <SavedSubnetsPanel
+            subnets={subnets}
+            onSelectCidr={(cidr) => {
+              setTargetInput(cidr);
+              setUserEditedTarget(true);
+            }}
+            onRefreshAll={onRefreshAll}
+          />
         </div>
       </div>
 
-      {/* Task Scheduler */}
-      <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <CalendarClock className="w-4 h-4 text-[#2563EB]" />
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Recurring Task Scheduler
-          </h2>
-        </div>
-
-        <form onSubmit={handleCreateSchedule} className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <input
-            type="text"
-            placeholder="Schedule name (e.g. Hourly Core Poll)"
-            value={schName}
-            onChange={(e) => setSchName(e.target.value)}
-            className="px-3 py-2 text-xs bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
-          />
-          <input
-            type="text"
-            placeholder="Target CIDR (10.10.102.0/24)"
-            value={schTarget}
-            onChange={(e) => setSchTarget(e.target.value)}
-            className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
-          />
-          <input
-            type="number"
-            min={5}
-            value={schInterval}
-            onChange={(e) => setSchInterval(Number(e.target.value))}
-            placeholder="Interval (min)"
-            className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
-          />
-          <button
-            type="submit"
-            className="px-4 py-2 text-xs font-medium bg-[#2563EB] text-white rounded-md cursor-pointer"
-          >
-            Create Schedule
-          </button>
-        </form>
-
-        {schedules.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-t border-[#E2E8F0] dark:border-[#334155]">
-              <thead>
-                <tr className="text-slate-500 dark:text-slate-400 border-b border-[#E2E8F0] dark:border-[#334155]">
-                  <th className="py-2.5 pr-4">Name</th>
-                  <th className="py-2.5 pr-4">Targets</th>
-                  <th className="py-2.5 pr-4">Interval</th>
-                  <th className="py-2.5 pr-4">Next Run</th>
-                  <th className="py-2.5">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
-                {schedules.map((sch) => (
-                  <tr key={sch.id}>
-                    <td className="py-2.5 pr-4 font-medium">{sch.name}</td>
-                    <td className="py-2.5 pr-4 font-mono">{sch.targets.join(", ")}</td>
-                    <td className="py-2.5 pr-4 font-mono tabular-nums">{sch.interval_minutes} min</td>
-                    <td className="py-2.5 pr-4 font-mono">{new Date(sch.next_run_at).toLocaleString()}</td>
-                    <td className="py-2.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteSchedule(sch.id)}
-                        className="text-slate-400 hover:text-[#DC2626] cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <ScanSchedulesPanel
+        schedules={schedules}
+        selectedMethods={selectedMethods}
+        portsInput={portsInput}
+        selectedCredId={selectedCredId}
+        onRefreshAll={onRefreshAll}
+      />
     </div>
   );
 };

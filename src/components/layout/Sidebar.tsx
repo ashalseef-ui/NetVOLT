@@ -1,8 +1,8 @@
 import React from "react";
 import {
-  Activity,
   ChevronLeft,
   ChevronRight,
+  Cpu,
   Database,
   FileText,
   KeyRound,
@@ -12,7 +12,6 @@ import {
   Radar,
   Search,
   Server,
-  Terminal,
 } from "lucide-react";
 import { WorkspaceTab } from "../../types/netvolt";
 
@@ -33,10 +32,10 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: any }> = [
   { id: "topology", label: "Topology Map", icon: Network },
   { id: "tracer", label: "Port & MAC Tracer", icon: Search },
   { id: "assets", label: "Asset Inventory", icon: Server },
+  { id: "endpoints", label: "Endpoint Intel", icon: Cpu },
   { id: "software", label: "Software & Licenses", icon: Package },
   { id: "cmdb", label: "CMDB & Racks", icon: Database },
   { id: "discovery", label: "Discovery & Scheduler", icon: Radar },
-  { id: "automation", label: "Automation & CLI", icon: Terminal },
   { id: "credentials", label: "Credentials", icon: KeyRound },
   { id: "reports", label: "Reports & Backup", icon: FileText },
 ];

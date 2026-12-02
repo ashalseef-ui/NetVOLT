@@ -3,7 +3,7 @@ import os from "os";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { LocalInterfaceInfo } from "../types/domain.js";
-import { intToIp, ipToInt } from "../ipRange.js";
+import { intToIp, ipToInt, isPrivateRfc1918 } from "../ipRange.js";
 import { normalizeMacAddress } from "../security/inputSanitizer.js";
 
 const execFileAsync = promisify(execFile);
@@ -164,4 +164,44 @@ export function getLocalInterfaces(): LocalInterfaceInfo[] {
     }
   }
   return list;
+}
+
+/**
+ * Pure helper: derives scan-safe, deduplicated target CIDRs from local interface records.
+ * Skips loopback and APIPA (169.254.x.x), prioritizes RFC1918 LAN interfaces, and clamps
+ * ultra-wide masks (< /20, such as /16 or /8) to the host's /24 so auto-filled scans fit safely.
+ */
+export function computeScanSafeLocalCidrs(ifaces: LocalInterfaceInfo[]): string[] {
+  const candidates = ifaces
+    .filter((i) => !i.internal && i.address && !i.address.startsWith("169.254.") && i.cidr)
+    .sort((a, b) => {
+      const aPriv = isPrivateRfc1918(a.address) ? 0 : 1;
+      const bPriv = isPrivateRfc1918(b.address) ? 0 : 1;
+      return aPriv - bPriv;
+    });
+
+  const unique = new Set<string>();
+  for (const iface of candidates) {
+    const rawCidr = iface.cidr!;
+    const slashIdx = rawCidr.indexOf("/");
+    if (slashIdx === -1) continue;
+    const prefix = Number(rawCidr.slice(slashIdx + 1));
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) continue;
+
+    if (prefix < 20) {
+      // Clamp large /16 or /8 NIC masks to the local /24 around the adapter IP
+      const octets = iface.address.split(".");
+      if (octets.length === 4) {
+        unique.add(`${octets[0]}.${octets[1]}.${octets[2]}.0/24`);
+      }
+    } else {
+      unique.add(rawCidr);
+    }
+  }
+
+  return Array.from(unique);
+}
+
+export function getSuggestedLocalCidrs(): string[] {
+  return computeScanSafeLocalCidrs(getLocalInterfaces());
 }

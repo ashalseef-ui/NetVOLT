@@ -1,6 +1,8 @@
 import { Client } from "ssh2";
 import {
   CredentialProfileSecret,
+  EndpointArtifact,
+  EndpointConnection,
   HardwareComponent,
   SoftwareItem,
 } from "../types/domain.js";
@@ -12,28 +14,149 @@ export interface EndpointAuditResult {
   sshHostKey?: string;
   osFamily?: string;
   osVersion?: string;
+  kernelVersion?: string;
+  architecture?: string;
+  firmwareVersion?: string;
+  domainWorkgroup?: string;
+  uptime?: string;
   hostname?: string;
   manufacturer?: string;
   model?: string;
   serialNumber?: string;
   hardware: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">>;
   software: Array<Omit<SoftwareItem, "id" | "asset_id" | "last_seen">>;
+  connections?: Array<Omit<EndpointConnection, "id" | "asset_id" | "last_seen">>;
+  artifacts?: Array<Omit<EndpointArtifact, "id" | "asset_id" | "last_seen">>;
 }
 
 const LINUX_AUDIT_CMD = [
-  "echo '===HOSTNAME==='; hostname 2>/dev/null || true",
+  "echo '===HOSTNAME==='; hostname -f 2>/dev/null || hostname 2>/dev/null || true",
   "echo '===OS==='; cat /etc/os-release 2>/dev/null | grep -E '^(NAME|PRETTY_NAME|VERSION_ID)=' || uname -a",
-  "echo '===DMI==='; cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/product_serial /sys/class/dmi/id/bios_version 2>/dev/null || true",
+  "echo '===KERNEL==='; uname -r 2>/dev/null || true; uname -m 2>/dev/null || true; (uptime -p 2>/dev/null || uptime 2>/dev/null || true)",
+  "echo '===DMI==='; cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/product_serial /sys/class/dmi/id/bios_version /sys/class/dmi/id/board_vendor /sys/class/dmi/id/board_name 2>/dev/null || true",
   "echo '===CPU==='; grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string 2>/dev/null || true; nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || true",
   "echo '===MEM==='; free -b 2>/dev/null | awk '/^Mem:/{print $2}' || sysctl -n hw.memsize 2>/dev/null || true",
   "echo '===DISK==='; df -B1 -P -x tmpfs -x devtmpfs 2>/dev/null | tail -n +2 || true",
+  "echo '===NIC==='; for d in /sys/class/net/*; do n=$(basename \"$d\"); [ \"$n\" = \"lo\" ] && continue; echo \"$n|$(cat $d/address 2>/dev/null)|$(cat $d/operstate 2>/dev/null)|$(cat $d/speed 2>/dev/null)\"; done 2>/dev/null || true",
   "echo '===PKG==='; (dpkg-query -W -f='${Package}\\t${Version}\\t${Maintainer}\\n' 2>/dev/null || rpm -qa --qf '%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{VENDOR}\\n' 2>/dev/null || apk info -v 2>/dev/null || true) | head -n 400",
   "echo '===SVC==='; systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print $1}' | head -n 100 || true",
+  "echo '===SOCKETS==='; (ss -tunapH 2>/dev/null || ss -tunap 2>/dev/null | tail -n +2 || netstat -tunap 2>/dev/null | tail -n +3 || true) | head -n 150",
+  "echo '===TIMERS==='; (systemctl list-timers --all --no-pager --no-legend 2>/dev/null | head -n 40; for f in /etc/cron.d/* /etc/cron.daily/* /etc/cron.hourly/*; do [ -e \"$f\" ] && echo \"CRON|$f\"; done 2>/dev/null) || true",
+  "echo '===GHOST==='; for rt in python3 python java node go ruby php docker podman; do p=$(command -v $rt 2>/dev/null); if [ -n \"$p\" ]; then v=$($rt --version 2>&1 | head -n 1); [ -z \"$v\" ] && v=$($rt -version 2>&1 | head -n 1); [ -z \"$v\" ] && v=$($rt version 2>&1 | head -n 1); echo \"RT|$rt|$p|$v\"; fi; done; ps -eo pid,comm,args 2>/dev/null | awk '$3 ~ /^\\/(opt|tmp|home|var\\/tmp|srv)\\//{print \"PROC|\" $1 \"|\" $2 \"|\" $3}' | head -n 40; find /opt /usr/local/bin /srv -maxdepth 2 -type f -executable 2>/dev/null | head -n 50 | while read -r bin; do echo \"BIN|$bin\"; done || true",
 ].join("; ");
+
+function splitAddrPort(endpoint: string): { ip: string; port: number | null } {
+  const cleaned = endpoint.trim();
+  if (!cleaned || cleaned === "*" || cleaned === "*:*") return { ip: "", port: null };
+  // IPv6 bracket format [::1]:443
+  const bracketMatch = cleaned.match(/^\[([^\]]+)\]:(\d+|\*)$/);
+  if (bracketMatch) {
+    return {
+      ip: bracketMatch[1],
+      port: bracketMatch[2] === "*" ? null : Number(bracketMatch[2]),
+    };
+  }
+  const lastColon = cleaned.lastIndexOf(":");
+  if (lastColon > 0) {
+    const hostPart = cleaned.slice(0, lastColon).replace(/^::ffff:/, "");
+    const portPart = cleaned.slice(lastColon + 1);
+    const portNum = portPart === "*" ? null : Number(portPart);
+    return {
+      ip: hostPart === "*" ? "0.0.0.0" : hostPart,
+      port: Number.isFinite(portNum) ? portNum : null,
+    };
+  }
+  return { ip: cleaned, port: null };
+}
+
+function parseSocketLines(rawSockets: string): Array<Omit<EndpointConnection, "id" | "asset_id" | "last_seen">> {
+  const results: Array<Omit<EndpointConnection, "id" | "asset_id" | "last_seen">> = [];
+  for (const rawLine of rawSockets.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("Netid") || line.startsWith("Proto")) continue;
+    const cols = line.split(/\s+/);
+    if (cols.length < 5) continue;
+
+    const protoRaw = cols[0].toLowerCase();
+    const protocol: "tcp" | "udp" = protoRaw.startsWith("udp") ? "udp" : "tcp";
+
+    // Detect `ss` vs `netstat` format
+    let state = "OTHER";
+    let localStr = "";
+    let remoteStr = "";
+    let procChunk = "";
+
+    if (cols[1] && /^(LISTEN|ESTAB|ESTABLISHED|UNCONN|TIME-WAIT|SYN-|CLOSE)/i.test(cols[1])) {
+      // ss -tunapH: Netid State Recv-Q Send-Q Local Remote Process
+      state = cols[1].toUpperCase().startsWith("ESTAB")
+        ? "ESTABLISHED"
+        : cols[1].toUpperCase() === "UNCONN"
+        ? "LISTEN"
+        : cols[1].toUpperCase();
+      localStr = cols[4] || "";
+      remoteStr = cols[5] || "";
+      procChunk = cols.slice(6).join(" ");
+    } else if (cols.length >= 6) {
+      // netstat -tunap: Proto Recv-Q Send-Q Local Foreign State PID/Program
+      localStr = cols[3] || "";
+      remoteStr = cols[4] || "";
+      const maybeState = (cols[5] || "").toUpperCase();
+      state = maybeState.startsWith("ESTAB") ? "ESTABLISHED" : maybeState || "ESTABLISHED";
+      procChunk = cols.slice(6).join(" ");
+    } else {
+      continue;
+    }
+
+    const local = splitAddrPort(localStr);
+    const remote = splitAddrPort(remoteStr);
+    if (!local.port && !remote.port) continue;
+
+    let processName = "";
+    let pid: number | null = null;
+    const ssProc = procChunk.match(/\("([^"]+)",pid=(\d+)/);
+    if (ssProc) {
+      processName = sanitizeNetworkText(ssProc[1], 128);
+      pid = Number(ssProc[2]) || null;
+    } else {
+      const nsProc = procChunk.match(/(\d+)\/([^\s]+)/);
+      if (nsProc) {
+        pid = Number(nsProc[1]) || null;
+        processName = sanitizeNetworkText(nsProc[2], 128);
+      }
+    }
+
+    results.push({
+      protocol,
+      state,
+      local_ip: sanitizeNetworkText(local.ip, 64),
+      local_port: local.port ?? 0,
+      remote_ip: sanitizeNetworkText(remote.ip === "0.0.0.0" || remote.ip === "::" ? "" : remote.ip, 64),
+      remote_port: remote.port,
+      pid,
+      process_name: processName,
+      process_path: "",
+    });
+  }
+  return results;
+}
 
 export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAuditResult {
   const sections: Record<string, string> = {};
-  const markers = ["HOSTNAME", "OS", "DMI", "CPU", "MEM", "DISK", "PKG", "SVC"];
+  const markers = [
+    "HOSTNAME",
+    "OS",
+    "KERNEL",
+    "DMI",
+    "CPU",
+    "MEM",
+    "DISK",
+    "NIC",
+    "PKG",
+    "SVC",
+    "SOCKETS",
+    "TIMERS",
+    "GHOST",
+  ];
   for (let i = 0; i < markers.length; i++) {
     const cur = `===${markers[i]}===`;
     const start = raw.indexOf(cur);
@@ -49,9 +172,14 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     sections[markers[i]] = raw.slice(start + cur.length, end).trim();
   }
 
-  const hostname = sections.HOSTNAME
+  const hostnameRaw = sections.HOSTNAME
     ? sanitizeNetworkText(sections.HOSTNAME.split(/\r?\n/)[0], 128)
     : undefined;
+  const hostname = hostnameRaw ? hostnameRaw.split(".")[0] : undefined;
+  const domainWorkgroup =
+    hostnameRaw && hostnameRaw.includes(".")
+      ? sanitizeNetworkText(hostnameRaw.slice(hostnameRaw.indexOf(".") + 1), 128)
+      : undefined;
 
   let osVersion = "";
   let osFamily = "Linux";
@@ -66,11 +194,18 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     else if (osVersion.toLowerCase().includes("freebsd")) osFamily = "FreeBSD";
   }
 
+  const kernelLines = (sections.KERNEL || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const kernelVersion = kernelLines[0] ? sanitizeNetworkText(kernelLines[0], 128) : undefined;
+  const architecture = kernelLines[1] ? sanitizeNetworkText(kernelLines[1], 64) : undefined;
+  const uptime = kernelLines[2] ? sanitizeNetworkText(kernelLines[2], 128) : undefined;
+
   const dmiLines = (sections.DMI || "").split(/\r?\n/).map((l) => l.trim());
   const manufacturer = dmiLines[0] ? sanitizeNetworkText(dmiLines[0], 128) : undefined;
   const model = dmiLines[1] ? sanitizeNetworkText(dmiLines[1], 128) : undefined;
   const serialNumber = dmiLines[2] ? sanitizeNetworkText(dmiLines[2], 128) : undefined;
   const biosVersion = dmiLines[3] ? sanitizeNetworkText(dmiLines[3], 128) : undefined;
+  const boardVendor = dmiLines[4] ? sanitizeNetworkText(dmiLines[4], 128) : undefined;
+  const boardName = dmiLines[5] ? sanitizeNetworkText(dmiLines[5], 128) : undefined;
 
   const hardware: EndpointAuditResult["hardware"] = [];
 
@@ -86,6 +221,18 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     });
   }
 
+  if (boardName || boardVendor) {
+    hardware.push({
+      component_type: "chassis",
+      name: boardName || "System Baseboard",
+      manufacturer: boardVendor || manufacturer || "",
+      model: boardName || "",
+      serial_number: serialNumber || "",
+      capacity_bytes: null,
+      details: { architecture: architecture || null },
+    });
+  }
+
   if (sections.CPU) {
     const lines = sections.CPU.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const cpuModelLine = lines[0]?.replace(/^model name\s*:\s*/i, "") || "Processor";
@@ -97,7 +244,7 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
       model: sanitizeNetworkText(cpuModelLine, 128),
       serial_number: "",
       capacity_bytes: null,
-      details: { cores },
+      details: { cores, architecture: architecture || null },
     });
   }
 
@@ -120,6 +267,7 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
       if (parts.length >= 6) {
         const sizeBytes = Number(parts[1]);
         const usedBytes = Number(parts[2]);
+        const availBytes = Number(parts[3]);
         const mount = parts[5];
         if (Number.isFinite(sizeBytes) && sizeBytes > 0) {
           hardware.push({
@@ -132,10 +280,32 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
             details: {
               mount,
               used_bytes: Number.isFinite(usedBytes) ? usedBytes : null,
+              free_bytes: Number.isFinite(availBytes) ? availBytes : null,
             },
           });
         }
       }
+    }
+  }
+
+  if (sections.NIC) {
+    for (const line of sections.NIC.split(/\r?\n/)) {
+      const [ifName, ifMac, ifState, ifSpeed] = line.split("|").map((s) => s.trim());
+      if (!ifName) continue;
+      const speedNum = Number(ifSpeed);
+      hardware.push({
+        component_type: "nic",
+        name: sanitizeNetworkText(ifName, 64),
+        manufacturer: "",
+        model: ifState || "interface",
+        serial_number: sanitizeNetworkText(ifMac || "", 32),
+        capacity_bytes: null,
+        details: {
+          mac: ifMac || null,
+          oper_state: ifState || null,
+          speed_mbps: Number.isFinite(speedNum) && speedNum > 0 ? speedNum : null,
+        },
+      });
     }
   }
 
@@ -154,10 +324,10 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
           source_type: "package",
         });
       } else {
-        // apk single-column format (pkg-ver)
+        const apkMatch = trimmed.match(/^(.+?)-(\d[\w.\-~]*)$/);
         software.push({
-          name: sanitizeNetworkText(trimmed, 180),
-          version: "",
+          name: sanitizeNetworkText(apkMatch ? apkMatch[1] : trimmed, 180),
+          version: apkMatch ? sanitizeNetworkText(apkMatch[2], 128) : "",
           publisher: "",
           install_date: "",
           source_type: "package",
@@ -181,17 +351,133 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     }
   }
 
+  const connections = sections.SOCKETS ? parseSocketLines(sections.SOCKETS) : [];
+
+  const pkgNamesLower = software.map((s) => s.name.toLowerCase());
+  const artifacts: NonNullable<EndpointAuditResult["artifacts"]> = [];
+
+  if (sections.TIMERS) {
+    for (const rawLine of sections.TIMERS.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith("CRON|")) {
+        const cronPath = line.slice(5).trim();
+        const cronName = cronPath.split("/").pop() || cronPath;
+        artifacts.push({
+          artifact_kind: "scheduled_task",
+          name: sanitizeNetworkText(cronName, 180),
+          version: "",
+          path: sanitizeNetworkText(cronPath, 320),
+          publisher: "cron",
+          trigger_schedule: cronPath.includes("daily")
+            ? "daily"
+            : cronPath.includes("hourly")
+            ? "hourly"
+            : "cron.d",
+          is_unmanaged: !cronPath.startsWith("/etc/cron."),
+          details: {},
+        });
+      } else {
+        // systemctl list-timers line usually ends with `<UNIT>.timer <ACTIVATES>.service`
+        const tokens = line.split(/\s+/);
+        const timerUnit = tokens.find((t) => t.endsWith(".timer"));
+        if (timerUnit) {
+          artifacts.push({
+            artifact_kind: "systemd_timer",
+            name: sanitizeNetworkText(timerUnit, 180),
+            version: "",
+            path: `/etc/systemd/system/${sanitizeNetworkText(timerUnit, 140)}`,
+            publisher: "systemd",
+            trigger_schedule: sanitizeNetworkText(tokens.slice(0, 3).join(" "), 128),
+            is_unmanaged: false,
+            details: {},
+          });
+        }
+      }
+    }
+  }
+
+  if (sections.GHOST) {
+    const seenPaths = new Set<string>();
+    for (const rawLine of sections.GHOST.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith("RT|")) {
+        const [, rtName, rtPath, rtVer] = line.split("|");
+        if (!rtName || !rtPath) continue;
+        seenPaths.add(rtPath);
+        const nonStdPath =
+          rtPath.startsWith("/opt/") ||
+          rtPath.startsWith("/usr/local/") ||
+          rtPath.startsWith("/home/") ||
+          rtPath.startsWith("/srv/") ||
+          rtPath.includes("/.nvm/") ||
+          rtPath.includes("/.pyenv/");
+        const hasPkg = pkgNamesLower.some(
+          (p) => p === rtName.toLowerCase() || p.includes(rtName.toLowerCase())
+        );
+        artifacts.push({
+          artifact_kind: "runtime",
+          name: sanitizeNetworkText(rtName, 128),
+          version: sanitizeNetworkText(rtVer || "", 128),
+          path: sanitizeNetworkText(rtPath, 320),
+          publisher: nonStdPath ? "Unmanaged / Custom Path" : "System Runtime",
+          trigger_schedule: "",
+          is_unmanaged: nonStdPath || !hasPkg,
+          details: { non_standard_path: nonStdPath },
+        });
+      } else if (line.startsWith("PROC|")) {
+        const [, pidStr, comm, fullPath] = line.split("|");
+        if (!fullPath || seenPaths.has(fullPath)) continue;
+        seenPaths.add(fullPath);
+        artifacts.push({
+          artifact_kind: "portable_binary",
+          name: sanitizeNetworkText(comm || fullPath.split("/").pop() || "process", 180),
+          version: "",
+          path: sanitizeNetworkText(fullPath, 320),
+          publisher: "Running Non-Package Process",
+          trigger_schedule: pidStr ? `PID ${pidStr}` : "",
+          is_unmanaged: true,
+          details: { pid: Number(pidStr) || null, active_process: true },
+        });
+      } else if (line.startsWith("BIN|")) {
+        const binPath = line.slice(4).trim();
+        if (!binPath || seenPaths.has(binPath)) continue;
+        seenPaths.add(binPath);
+        const binName = binPath.split("/").pop() || binPath;
+        const hasPkg = pkgNamesLower.some((p) => p === binName.toLowerCase());
+        artifacts.push({
+          artifact_kind: "portable_binary",
+          name: sanitizeNetworkText(binName, 180),
+          version: "",
+          path: sanitizeNetworkText(binPath, 320),
+          publisher: "Standalone Executable",
+          trigger_schedule: "",
+          is_unmanaged: !hasPkg,
+          details: {},
+        });
+      }
+    }
+  }
+
   return {
     success: true,
     sshHostKey: hostKey,
     osFamily,
     osVersion,
-    hostname,
+    kernelVersion,
+    architecture,
+    firmwareVersion: biosVersion,
+    domainWorkgroup,
+    uptime,
+    hostname: hostnameRaw || hostname,
     manufacturer,
     model,
     serialNumber,
     hardware,
     software,
+    connections,
+    artifacts,
   };
 }
 

@@ -34,6 +34,8 @@ export function createInventoryRouter(
       interfaces: networkRepo.listInterfaces(asset.id),
       hardware: auditRepo.listHardware(asset.id),
       software: auditRepo.listSoftware(asset.id),
+      connections: auditRepo.listConnections(asset.id),
+      artifacts: auditRepo.listArtifacts(asset.id),
       snapshots: auditRepo.listSnapshots(asset.id),
       changes: auditRepo.listChangeEvents(asset.id, 100),
       fdb: networkRepo.listFdbEntries(asset.id),

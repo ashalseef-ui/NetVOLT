@@ -356,6 +356,128 @@ export const MIGRATIONS: SqlMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_config_backups_asset ON config_backups(asset_id, created_at DESC);
     `,
   },
+  {
+    version: 8,
+    name: "enterprise_nms_ipam_routing_syslog_compliance",
+    sql: `
+      CREATE TABLE IF NOT EXISTS ipam_allocations (
+        id TEXT PRIMARY KEY,
+        subnet_id TEXT NOT NULL,
+        ip_address TEXT NOT NULL UNIQUE,
+        hostname TEXT NOT NULL DEFAULT '',
+        mac TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        assigned_to TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS routing_adjacencies (
+        id TEXT PRIMARY KEY,
+        router_asset_id TEXT NOT NULL,
+        protocol TEXT NOT NULL,
+        neighbor_ip TEXT NOT NULL,
+        neighbor_id TEXT NOT NULL DEFAULT '',
+        remote_as INTEGER,
+        state TEXT NOT NULL,
+        interface_name TEXT NOT NULL DEFAULT '',
+        last_seen TEXT NOT NULL,
+        FOREIGN KEY (router_asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS syslog_events (
+        id TEXT PRIMARY KEY,
+        source_ip TEXT NOT NULL,
+        facility TEXT NOT NULL DEFAULT 'local0',
+        severity TEXT NOT NULL DEFAULT 'info',
+        message TEXT NOT NULL,
+        timestamp TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS interface_traffic_samples (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        interface_name TEXT NOT NULL,
+        in_bps REAL NOT NULL DEFAULT 0,
+        out_bps REAL NOT NULL DEFAULT 0,
+        timestamp TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS compliance_audit_results (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        rule_name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '',
+        checked_at TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_syslog_ts ON syslog_events(timestamp DESC);
+      CREATE INDEX IF NOT EXISTS idx_traffic_asset ON interface_traffic_samples(asset_id, timestamp DESC);
+    `,
+  },
+  {
+    version: 9,
+    name: "os_firmware_industrial_metadata",
+    sql: `
+      ALTER TABLE assets ADD COLUMN kernel_version TEXT NOT NULL DEFAULT '';
+      ALTER TABLE assets ADD COLUMN architecture TEXT NOT NULL DEFAULT '';
+      ALTER TABLE assets ADD COLUMN firmware_version TEXT NOT NULL DEFAULT '';
+      ALTER TABLE assets ADD COLUMN domain_workgroup TEXT NOT NULL DEFAULT '';
+      ALTER TABLE assets ADD COLUMN uptime TEXT NOT NULL DEFAULT '';
+      ALTER TABLE assets ADD COLUMN industrial_json TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
+  {
+    version: 10,
+    name: "endpoint_intelligence_sockets_ghost_artifacts_golden_twins",
+    sql: `
+      CREATE TABLE IF NOT EXISTS endpoint_connections (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        protocol TEXT NOT NULL DEFAULT 'tcp',
+        state TEXT NOT NULL DEFAULT 'ESTABLISHED',
+        local_ip TEXT NOT NULL DEFAULT '',
+        local_port INTEGER NOT NULL DEFAULT 0,
+        remote_ip TEXT NOT NULL DEFAULT '',
+        remote_port INTEGER,
+        pid INTEGER,
+        process_name TEXT NOT NULL DEFAULT '',
+        process_path TEXT NOT NULL DEFAULT '',
+        last_seen TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS endpoint_artifacts (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        artifact_kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '',
+        path TEXT NOT NULL DEFAULT '',
+        publisher TEXT NOT NULL DEFAULT '',
+        trigger_schedule TEXT NOT NULL DEFAULT '',
+        is_unmanaged INTEGER NOT NULL DEFAULT 1,
+        details_json TEXT NOT NULL DEFAULT '{}',
+        last_seen TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS golden_baselines (
+        cohort_key TEXT PRIMARY KEY,
+        golden_asset_id TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (golden_asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_ep_conn_asset ON endpoint_connections(asset_id);
+      CREATE INDEX IF NOT EXISTS idx_ep_conn_remote ON endpoint_connections(remote_ip);
+      CREATE INDEX IF NOT EXISTS idx_ep_art_asset ON endpoint_artifacts(asset_id);
+    `,
+  },
 ];
 
 export function runMigrations(db: SqliteDriver): { applied: number[] } {

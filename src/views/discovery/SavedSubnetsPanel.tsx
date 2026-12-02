@@ -1,0 +1,109 @@
+import React, { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { apiFetch } from "../../api/client";
+import { Subnet } from "../../types/netvolt";
+
+interface SavedSubnetsPanelProps {
+  subnets: Subnet[];
+  onSelectCidr: (cidr: string) => void;
+  onRefreshAll: () => Promise<void>;
+}
+
+export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
+  subnets,
+  onSelectCidr,
+  onRefreshAll,
+}) => {
+  const [subnetName, setSubnetName] = useState("");
+  const [subnetCidr, setSubnetCidr] = useState("");
+  const [subnetVlan, setSubnetVlan] = useState("");
+
+  const handleCreateSubnet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subnetName.trim() || !subnetCidr.trim()) return;
+    await apiFetch("/api/subnets", {
+      method: "POST",
+      body: JSON.stringify({
+        name: subnetName,
+        cidr: subnetCidr,
+        vlan_id: subnetVlan ? Number(subnetVlan) : null,
+      }),
+    });
+    setSubnetName("");
+    setSubnetCidr("");
+    setSubnetVlan("");
+    await onRefreshAll();
+  };
+
+  const handleDeleteSubnet = async (id: string) => {
+    await apiFetch(`/api/subnets/${id}`, { method: "DELETE" });
+    await onRefreshAll();
+  };
+
+  return (
+    <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5 space-y-4">
+      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+        Saved Subnets &amp; VLANs
+      </h3>
+      <form onSubmit={handleCreateSubnet} className="space-y-2.5">
+        <input
+          type="text"
+          placeholder="Subnet Name (e.g. Corp LAN)"
+          value={subnetName}
+          onChange={(e) => setSubnetName(e.target.value)}
+          className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+        />
+        <div className="flex gap-2">
+          <input
+            type="text"
+            placeholder="10.10.102.0/24"
+            value={subnetCidr}
+            onChange={(e) => setSubnetCidr(e.target.value)}
+            className="flex-1 px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+          />
+          <input
+            type="number"
+            placeholder="VLAN"
+            value={subnetVlan}
+            onChange={(e) => setSubnetVlan(e.target.value)}
+            className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+          />
+        </div>
+        <button
+          type="submit"
+          className="w-full py-1.5 text-xs font-medium bg-slate-900 dark:bg-slate-700 text-white rounded-md inline-flex items-center justify-center gap-1 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Add Subnet</span>
+        </button>
+      </form>
+
+      <div className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+        {subnets.map((s) => (
+          <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => onSelectCidr(s.cidr)}
+              className="text-left min-w-0 flex-1 cursor-pointer"
+            >
+              <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                {s.name}
+              </div>
+              <div className="font-mono text-slate-500 dark:text-slate-400">
+                {s.cidr} {s.vlan_id ? `· VLAN ${s.vlan_id}` : ""}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDeleteSubnet(s.id)}
+              aria-label="Delete subnet"
+              className="p-1 text-slate-400 hover:text-[#DC2626] cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};

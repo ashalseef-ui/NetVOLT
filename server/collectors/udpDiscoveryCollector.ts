@@ -8,7 +8,7 @@ export interface UdpDiscoveryInfo {
   ssdpServer?: string;
   ssdpLocation?: string;
   mdnsHostname?: string;
-  roleHint?: "printer" | "ap" | "storage" | "workstation" | "router";
+  roleHint?: "printer" | "ap" | "storage" | "workstation" | "router" | "camera" | "plc" | "iot" | "bmc";
 }
 
 /**
@@ -150,6 +150,9 @@ export async function probeSsdp(ip: string, timeoutMs = 650): Promise<UdpDiscove
       if (low.includes("printer")) roleHint = "printer";
       else if (low.includes("router") || low.includes("igd")) roleHint = "router";
       else if (low.includes("synology") || low.includes("qnap") || low.includes("nas")) roleHint = "storage";
+      else if (low.includes("axis") || low.includes("hikvision") || low.includes("dahua") || low.includes("camera") || low.includes("onvif")) roleHint = "camera";
+      else if (low.includes("idrac") || low.includes("ilo") || low.includes("bmc")) roleHint = "bmc";
+      else if (low.includes("siemens") || low.includes("rockwell") || low.includes("schneider")) roleHint = "plc";
 
       resolve(ssdpServer || ssdpLocation ? { ssdpServer, ssdpLocation, roleHint } : null);
     });

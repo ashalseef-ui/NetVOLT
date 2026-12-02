@@ -54,6 +54,24 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
     res.json({ success: true });
   });
 
+  router.post("/change-password", (req, res) => {
+    const status = authService.getStatus(extractBearerToken(req));
+    if (!status.authenticated || !status.user) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+    try {
+      const { currentPassword, newPassword } = req.body || {};
+      const result = authService.changePassword(
+        status.user.id,
+        String(currentPassword || ""),
+        String(newPassword || "")
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to update password" });
+    }
+  });
+
   router.post("/require-auth", (req, res) => {
     const status = authService.getStatus(extractBearerToken(req));
     if (status.requires_auth && !status.authenticated) {
@@ -63,11 +81,18 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
       return res.status(400).json({ error: "Create an admin account first before enforcing login." });
     }
     const enabled = Boolean(req.body?.enabled);
+    if (!enabled && authService.isRemoteBindActive()) {
+      return res.status(400).json({ error: "Login cannot be disabled when bound to a non-loopback address." });
+    }
     opsRepo.setSetting("require_auth", enabled ? "true" : "false");
     res.json({ requires_auth: authService.isAuthRequired() });
   });
 
-  router.get("/vault-status", (_req, res) => {
+  router.get("/vault-status", (req, res) => {
+    const status = authService.getStatus(extractBearerToken(req));
+    if (status.requires_auth && !status.authenticated) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
     res.json(getVaultStatus());
   });
 

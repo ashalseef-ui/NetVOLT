@@ -1,6 +1,6 @@
 # NetVOLT
 
-Self-hosted Network Discovery, L2/L3 Topology Mapping, Switchport/MAC Tracing, Endpoint Hardware/Software Auditing & Licensing, and CMDB for Windows and Linux.
+Self-hosted Network Discovery, L2/L3 Topology Mapping, Switchport/MAC Tracing, Endpoint Hardware/Software Auditing & Licensing, Endpoint Intelligence, and CMDB for Windows and Linux.
 
 All records come exclusively from live network/endpoint scans or explicit user entry. NetVOLT ships with zero mock or sample inventory data and operates 100% offline.
 
@@ -13,10 +13,10 @@ All records come exclusively from live network/endpoint scans or explicit user e
 3. Run the launcher for your platform:
    - **Windows**: Double-click `start-windows.bat` (or run `npm install` then `set NETVOLT_LOCAL=1 && npm run dev`)
    - **Linux / macOS**: `chmod +x start.sh && ./start.sh`
-4. Open **http://127.0.0.1:3000** in your browser.
-5. Select your detected LAN subnet on the **Overview** or **Discovery** workspace and run a scan.
+4. Open **http://127.0.0.1:3000** in your browser and sign in (default credentials: **`admin` / `admin`** — change the password inside **Vault & Ops** after first login).
+5. NetVOLT automatically detects active local network interfaces and pre-fills your LAN target subnet on **Discovery**; click **Start Host Discovery** to launch an unthrottled concurrent scan.
 
-> **External Data Persistence:** Standalone launchers set `NETVOLT_LOCAL=1` and store the SQLite database (`netvolt.db`) and logs outside the extracted app directory:
+> **External Data Persistence:** Standalone launchers set `NETVOLT_LOCAL=1` and store the SQLite database (`netvolt.db`), vault sealing key (`.vault.key`), and logs outside the extracted app directory:
 > - Windows: `%LOCALAPPDATA%\NetVOLT\data`
 > - Linux / macOS: `~/.netvolt/data`
 >
@@ -26,12 +26,24 @@ All records come exclusively from live network/endpoint scans or explicit user e
 
 ## Security & Access Control
 
-- **Loopback Default:** Standalone mode binds strictly to `127.0.0.1:3000`.
-- **Remote Interface Binding:** To expose NetVOLT on a LAN interface (e.g. `NETVOLT_BIND=0.0.0.0`), NetVOLT automatically enforces scrypt-hashed account authentication and Bearer session tokens (configure your first-run admin account on launch).
-- **Credential Vault (`AES-256-GCM`):**
-  - Set `NETVOLT_VAULT_PASSPHRASE` before launching (or unlock/set a passphrase inside **Vault & Ops**) for real AES-256-GCM encryption at rest.
-  - If no master passphrase is active, NetVOLT clearly reports **Obfuscated Mode** in the UI.
+- **Master Application Login (`admin` / `admin` default):**
+  - Every API route (`/api/*`, except `/api/auth/status`, `/api/auth/login`, `/api/health`) is protected by scrypt-hashed password authentication (`scrypt` + per-user salt + `crypto.timingSafeEqual`) and cryptographic Bearer session tokens held in memory.
+  - Default account `admin` / `admin` is bootstrapped automatically on first startup when no users exist, and you can rotate credentials anytime in **Vault & Ops**.
+- **Credential Vault (`AES-256-GCM` Cipher):**
+  - Credentials (SNMPv3 auth/priv keys, SSH passwords/private keys, WinRM secrets) are always encrypted at rest using **AES-256-GCM** authenticated encryption (`device_cipher` sealed 256-bit key stored outside SQLite with `0600` permissions, or upgraded to RAM-only `master_key` when `NETVOLT_VAULT_PASSPHRASE` or a vault Master Passphrase is active).
   - Raw passwords, SNMP community strings, and SSH private keys are never returned by API endpoints or included in exports.
+- **Loopback & LAN Binding:** Standalone mode binds to `127.0.0.1:3000` by default, and supports `NETVOLT_BIND=0.0.0.0` for remote LAN access behind authentication.
+
+---
+
+## Endpoint Intelligence Capabilities
+
+Open **Endpoint Intel** in the sidebar to inspect cross-fleet endpoint telemetry collected read-only over SSH (`ss`, `netstat`, `systemctl list-timers`, non-package runtime checks) and WinRM/CIM (`Get-NetTCPConnection`, `Get-ScheduledTask`, portable binary checks):
+
+1. **Fleet Golden-Twin Drift & Outlier Radar:** Clusters peer hosts by hardware model or role/OS family, computes the consensus Golden Baseline (or lets you pin a custom Golden Master endpoint), and pinpoints firmware, OS, kernel, package version, and outlier open-port drift.
+2. **Process-to-Peer Live App Dependency Map:** Maps which endpoint processes and PIDs maintain active TCP/UDP connections to discovered peers (`asset_id`, databases, PLCs, servers) and tallies inbound dependents on listening ports.
+3. **Pre-Patch Upgrade & Compatibility Blast Simulator:** Simulates Windows/Linux OS upgrades, kernel rollouts, and prerequisite/conflicting packages against live SQLite hardware specs, free disk, ghost runtimes, and inbound app blast radius without touching any target host.
+4. **Shadow-Runtime & Non-Installer Ghost Software Hunter:** Surfaces standalone Java/Python/Node/Go runtimes outside OS package managers, portable executables running from `/opt`, `/tmp`, or user directories, and non-OS scheduled tasks/timers.
 
 ---
 
@@ -40,17 +52,51 @@ All records come exclusively from live network/endpoint scans or explicit user e
 | Protocol / Capability | Windows Host | Linux / macOS Host | Notes |
 |---|---|---|---|
 | **ICMP Ping / OS ARP** | Argument-array `ping` + `arp -a` | Argument-array `ping` + `ip neigh` / `arp -a` | Falls back gracefully to TCP connect probes if ICMP is blocked |
-| **TCP Banners & TLS X.509** | Built-in Node sockets | Built-in Node sockets | Extracts SSH/HTTP/SMTP banners & TLS certificate CN/issuer/expiry |
-| **UDP Discovery** | NetBIOS (137), SSDP (1900), mDNS (5353) | NetBIOS (137), SSDP (1900), mDNS (5353) | Multi-protocol name & device fingerprinting |
-| **SNMP v1 / v2c / v3** | Pure-JS `net-snmp` | Pure-JS `net-snmp` | MIB-II, IF-MIB, IP-MIB ARP, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY, HOST-RESOURCES |
-| **Linux / Network SSHv2** | Pure-JS `ssh2` | Pure-JS `ssh2` | TOFU SHA-256 host-key pinning; gathers DMI, CPU, RAM, disks, `dpkg`/`rpm`/`apk`, `systemd` |
-| **Windows CIM / WinRM** | PowerShell `New-CimSession` (`-EncodedCommand`, Negotiate/NTLM/Kerberos) + HTTP(S) WinRM SOAP | Pure-Node WinRM HTTP/HTTPS SOAP (`5985`/`5986`, Basic/NTLM over TLS) | Kerberos/DCOM requires running NetVOLT on Windows; enable WinRM on targets via `winrm quickconfig` |
+| **TCP Banners & TLS X.509** | Built-in Node sockets | Built-in Node sockets | Extracts SSH/HTTP/RTSP/SMTP banners & TLS certificate CN/issuer/expiry |
+| **Industrial / OT & BMC** | Pure-Node `net` / `dgram` / `https` | Pure-Node `net` / `dgram` / `https` | Modbus/TCP (502), EtherNet/IP CIP (44818), S7comm (102), OPC-UA (4840), BACnet/IP (47808), DNP3 (20000), MQTT (1883/8883), IPMI (623), Redfish BMC (`/redfish/v1`), RTSP (554) |
+| **UDP Host Discovery** | NetBIOS (137), SSDP (1900), mDNS (5353) | NetBIOS (137), SSDP (1900), mDNS (5353) | Hostname, workgroup/domain, MAC, and device role fingerprinting |
+| **SNMP v1 / v2c / v3** | Pure-JS `net-snmp` | Pure-JS `net-snmp` | MIB-II, IF-MIB, IP-MIB ARP, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY (hardware/firmware/serials), UPS-MIB, HOST-RESOURCES |
+| **Linux / Network SSHv2** | Pure-JS `ssh2` | Pure-JS `ssh2` | TOFU SHA-256 host-key pinning; gathers OS, kernel, architecture, uptime, DMI, BIOS, CPU, RAM, disks, NICs, `dpkg`/`rpm`/`apk`, `systemd`, live sockets & ghost runtimes |
+| **Windows CIM / WinRM** | PowerShell `New-CimSession` (`-EncodedCommand`) + HTTP(S) WinRM SOAP | Pure-Node WinRM HTTP/HTTPS SOAP (`5985`/`5986`) | OS caption/build/arch, domain, uptime, baseboard, CPU, RAM, disks, NICs, software/hotfixes/services, `Get-NetTCPConnection`, `Get-ScheduledTask`, ghost runtimes |
 | **Optional Nmap Import** | Auto-detected if `nmap` is in `PATH` | Auto-detected if `nmap` is in `PATH` | Optional; NetVOLT works fully without Nmap |
+
+---
+
+## Modular Codebase Architecture
+
+```text
+server/
+  collectors/
+    industrial/          # Pure OT binary decoders & TCP/UDP/Redfish probes
+    arpCollector.ts, icmpCollector.ts, nmapCollector.ts, snmpCollector.ts,
+    sshCollector.ts, tcpTlsCollector.ts, udpDiscoveryCollector.ts, winrmCollector.ts
+  config/                # Runtime paths, bind address, and environment config
+  db/
+    migrations/          # Versioned SQLite schema migrations (v1..v10)
+    repositories/        # Parameterized SQLite repos (assets, audit, cmdb, network, ops)
+  engines/
+    endpointIntel/       # Golden-Twin, Dependency Map, Patch Simulator, Ghost Hunter
+    cmdbImpactEngine.ts, diffEngine.ts, endpointIntelEngine.ts, licenseEngine.ts, topologyStitcher.ts
+  routes/                # Express routers (auth, discovery, inventory, endpoints, cmdb, ops)
+  security/              # scrypt authService, AES-256-GCM vaultCrypto, inputSanitizer
+  services/              # scanCoordinator, schedulerService, bundleService, exportService, aiService
+src/
+  api/                   # Memory-token Bearer HTTP client
+  components/            # Layout chrome, login modal, topology canvas, common UI
+  hooks/                 # Polling/SSE workspace state hook
+  views/
+    assets/              # AssetDossierPanel
+    discovery/           # LocalAgentCard, SavedSubnetsPanel, ScanSchedulesPanel
+    endpointIntel/       # GoldenTwinDriftPanel, AppDependencyPanel, PatchSimulatorPanel, GhostSoftwarePanel
+    OverviewView.tsx, DiscoveryView.tsx, TopologyView.tsx, TraceView.tsx,
+    AssetsView.tsx, EndpointIntelView.tsx, SoftwareLicensesView.tsx, CmdbView.tsx,
+    CredentialsView.tsx, ReportsView.tsx
+```
 
 ---
 
 ## Optional AI Infrastructure Advisor
 
-All discovery, topology, switchport tracing, endpoint auditing, license compliance, scheduling, CMDB impact analysis, and CSV/JSON/GraphML/HTML exports run **100% offline**.
+All discovery, topology, switchport tracing, endpoint intelligence, endpoint auditing, license compliance, scheduling, CMDB impact analysis, and CSV/JSON/GraphML/HTML exports run **100% offline**.
 
 To enable optional Gemini security recommendations in **Reports & Ops**, set `GEMINI_API_KEY` (and optionally `NETVOLT_AI_MODEL`) in `.env`. Never commit `.env` files.

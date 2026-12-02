@@ -3,6 +3,8 @@ import {
   AssetInterface,
   CredentialProfileSecret,
   DeviceRole,
+  HardwareComponent,
+  IndustrialProtocolRecord,
   SnmpInfo,
 } from "../types/domain.js";
 import { normalizeMacAddress, sanitizeNetworkText } from "../security/inputSanitizer.js";
@@ -36,6 +38,7 @@ export interface SnmpWalkResult {
   serialNumber?: string;
   model?: string;
   manufacturer?: string;
+  firmwareVersion?: string;
   osFamily?: string;
   osVersion?: string;
   interfaces: Array<Omit<AssetInterface, "id" | "asset_id" | "last_seen">>;
@@ -48,7 +51,9 @@ export interface SnmpWalkResult {
   }>;
   lldpNeighbors: SnmpLldpNeighbor[];
   cdpNeighbors: SnmpCdpNeighbor[];
-  installedSoftware: Array<{ name: string; install_date: string }>;
+  installedSoftware: Array<{ name: string; version: string; install_date: string }>;
+  entityComponents: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">>;
+  industrialRecords: IndustrialProtocolRecord[];
   hostResources: {
     cpuLoads: number[];
     memoryTotalBytes?: number;
@@ -221,13 +226,32 @@ export function parseSnmpWalkFixture(varbinds: SnmpWalkVarbind[]): SnmpWalkResul
   const fdbRaw: Array<{ bp: number; mac: string; vlan: number | null }> = [];
   const lldpMap = new Map<string, Partial<SnmpLldpNeighbor>>();
   const cdpMap = new Map<string, Partial<SnmpCdpNeighbor>>();
-  const installedSoftware: SnmpWalkResult["installedSoftware"] = [];
+  const swRows = new Map<number, { name?: string; date?: string }>();
   const cpuLoads: number[] = [];
   const storageRows = new Map<number, { type?: string; descr?: string; unit?: number; size?: number; used?: number }>();
+  const entityRows = new Map<
+    number,
+    {
+      descr?: string;
+      entClass?: number;
+      name?: string;
+      hwRev?: string;
+      fwRev?: string;
+      swRev?: string;
+      serial?: string;
+      mfg?: string;
+      model?: string;
+    }
+  >();
 
   let serialNumber: string | undefined;
   let model: string | undefined;
   let manufacturer: string | undefined;
+  let firmwareVersion: string | undefined;
+  let upsMfg: string | undefined;
+  let upsModel: string | undefined;
+  let upsSwVer: string | undefined;
+  let upsAgentVer: string | undefined;
 
   for (const vb of varbinds) {
     const oid = vb.oid;
@@ -352,21 +376,52 @@ export function parseSnmpWalkFixture(varbinds: SnmpWalkVarbind[]): SnmpWalkResul
           entry.remoteIp = Array.from(vb.value).join(".");
         }
       }
-    } else if (oid.startsWith("1.3.6.1.2.1.47.1.1.1.1.11.1")) {
-      const s = strVal(vb.value);
-      if (s) serialNumber = s;
-    } else if (oid.startsWith("1.3.6.1.2.1.47.1.1.1.1.13.1")) {
-      const m = strVal(vb.value);
-      if (m) model = m;
-    } else if (oid.startsWith("1.3.6.1.2.1.47.1.1.1.1.12.1")) {
-      const mfg = strVal(vb.value);
-      if (mfg) manufacturer = mfg;
+    } else if (oid.startsWith("1.3.6.1.2.1.47.1.1.1.1.")) {
+      // ENTITY-MIB entPhysicalTable.<col>.<idx>
+      const parts = oid.slice("1.3.6.1.2.1.47.1.1.1.1.".length).split(".");
+      if (parts.length === 2) {
+        const col = parts[0];
+        const idx = Number(parts[1]);
+        if (Number.isInteger(idx)) {
+          if (!entityRows.has(idx)) entityRows.set(idx, {});
+          const ent = entityRows.get(idx)!;
+          if (col === "2") ent.descr = strVal(vb.value);
+          else if (col === "5") ent.entClass = Number(vb.value);
+          else if (col === "7") ent.name = strVal(vb.value);
+          else if (col === "8") ent.hwRev = strVal(vb.value);
+          else if (col === "9") ent.fwRev = strVal(vb.value);
+          else if (col === "10") ent.swRev = strVal(vb.value);
+          else if (col === "11") ent.serial = strVal(vb.value);
+          else if (col === "12") ent.mfg = strVal(vb.value);
+          else if (col === "13") ent.model = strVal(vb.value);
+        }
+      }
+    } else if (oid === "1.3.6.1.2.1.33.1.1.1.0") {
+      upsMfg = strVal(vb.value);
+    } else if (oid === "1.3.6.1.2.1.33.1.1.2.0") {
+      upsModel = strVal(vb.value);
+    } else if (oid === "1.3.6.1.2.1.33.1.1.3.0") {
+      upsSwVer = strVal(vb.value);
+    } else if (oid === "1.3.6.1.2.1.33.1.1.4.0") {
+      upsAgentVer = strVal(vb.value);
     } else if (oid.startsWith("1.3.6.1.2.1.25.3.3.1.2.")) {
       const load = Number(vb.value);
       if (Number.isFinite(load)) cpuLoads.push(load);
     } else if (oid.startsWith("1.3.6.1.2.1.25.6.3.1.2.")) {
+      const idx = Number(oid.slice("1.3.6.1.2.1.25.6.3.1.2.".length));
       const swName = strVal(vb.value);
-      if (swName) installedSoftware.push({ name: swName, install_date: "" });
+      if (Number.isInteger(idx) && swName) {
+        if (!swRows.has(idx)) swRows.set(idx, {});
+        swRows.get(idx)!.name = swName;
+      }
+    } else if (oid.startsWith("1.3.6.1.2.1.25.6.3.1.5.")) {
+      const idx = Number(oid.slice("1.3.6.1.2.1.25.6.3.1.5.".length));
+      if (Number.isInteger(idx)) {
+        if (!swRows.has(idx)) swRows.set(idx, {});
+        swRows.get(idx)!.date = Buffer.isBuffer(vb.value) && vb.value.length >= 4
+          ? `${vb.value.readUInt16BE(0)}-${String(vb.value[2]).padStart(2, "0")}-${String(vb.value[3]).padStart(2, "0")}`
+          : strVal(vb.value);
+      }
     } else if (oid.startsWith("1.3.6.1.2.1.25.2.3.1.")) {
       const parts = oid.slice("1.3.6.1.2.1.25.2.3.1.".length).split(".");
       if (parts.length === 2) {
@@ -381,6 +436,73 @@ export function parseSnmpWalkFixture(varbinds: SnmpWalkVarbind[]): SnmpWalkResul
         else if (col === "6") st.used = Number(vb.value);
       }
     }
+  }
+
+  // Synthesize ENTITY-MIB hardware inventory and root chassis identifiers
+  const entityComponents: SnmpWalkResult["entityComponents"] = [];
+  for (const ent of Array.from(entityRows.entries()).sort((a, b) => a[0] - b[0]).map(([, v]) => v)) {
+    if (ent.serial && !serialNumber) serialNumber = ent.serial;
+    if (ent.model && !model) model = ent.model;
+    if (ent.mfg && !manufacturer) manufacturer = ent.mfg;
+    if ((ent.fwRev || ent.swRev) && !firmwareVersion) firmwareVersion = ent.fwRev || ent.swRev;
+
+    // Only keep non-port physical modules (3=chassis, 5=container, 6=psu, 7=fan, 8=sensor, 9=module, 11=stack)
+    if (ent.entClass === 10) continue;
+    if (ent.descr || ent.model || ent.serial) {
+      const cType =
+        ent.entClass === 3
+          ? "chassis"
+          : ent.entClass === 6
+          ? "psu"
+          : ent.entClass === 8
+          ? "sensor"
+          : "controller";
+      entityComponents.push({
+        component_type: cType,
+        name: ent.name || ent.descr || ent.model || "Physical Module",
+        manufacturer: ent.mfg || "",
+        model: ent.model || ent.descr || "",
+        serial_number: ent.serial || "",
+        capacity_bytes: null,
+        details: {
+          hw_rev: ent.hwRev || null,
+          fw_rev: ent.fwRev || null,
+          sw_rev: ent.swRev || null,
+        },
+      });
+    }
+  }
+
+  const installedSoftware: SnmpWalkResult["installedSoftware"] = [];
+  for (const sw of swRows.values()) {
+    if (!sw.name) continue;
+    // Try extracting trailing version token when hrSWInstalledName embeds "name-1.2.3"
+    const verMatch = sw.name.match(/^(.+?)[-\s]+(\d+\.\d+[\w.\-~]*)$/);
+    installedSoftware.push({
+      name: verMatch ? verMatch[1] : sw.name,
+      version: verMatch ? verMatch[2] : "",
+      install_date: sw.date || "",
+    });
+  }
+
+  const industrialRecords: IndustrialProtocolRecord[] = [];
+  if (upsMfg || upsModel || upsSwVer) {
+    manufacturer = manufacturer || upsMfg;
+    model = model || upsModel;
+    firmwareVersion = firmwareVersion || upsAgentVer || upsSwVer;
+    industrialRecords.push({
+      protocol: "ups-mib",
+      port: 161,
+      transport: "snmp",
+      vendor: upsMfg,
+      productName: upsModel,
+      firmwareVersion: upsAgentVer || upsSwVer,
+      deviceType: "SNMP UPS Power Controller",
+      details: {
+        ups_firmware: upsSwVer || null,
+        agent_firmware: upsAgentVer || null,
+      },
+    });
   }
 
   // Apply bridge PVID to interfaces
@@ -456,8 +578,16 @@ export function parseSnmpWalkFixture(varbinds: SnmpWalkVarbind[]): SnmpWalkResul
   // Infer device role
   const descLow = (sysDescr || "").toLowerCase();
   let inferredRole: DeviceRole = "unknown";
-  if (descLow.includes("switch") || descLow.includes("catalyst") || descLow.includes("procurve") || fdbTable.length > 2) {
+  if (upsMfg || upsModel || descLow.includes("smart-ups") || descLow.includes("apc ") || descLow.includes("eaton") || descLow.includes("ups ")) {
+    inferredRole = "ups";
+  } else if (descLow.includes("scalance") || descLow.includes("stratix") || descLow.includes("hirschmann") || descLow.includes("switch") || descLow.includes("catalyst") || descLow.includes("procurve") || fdbTable.length > 2) {
     inferredRole = "switch";
+  } else if (descLow.includes("simatic") || descLow.includes("s7-") || descLow.includes("controllogix") || descLow.includes("compactlogix") || descLow.includes("modicon") || descLow.includes("moxa") || descLow.includes("plc")) {
+    inferredRole = "plc";
+  } else if (descLow.includes("idrac") || descLow.includes("ilo") || descLow.includes("imm") || descLow.includes("ipmi") || descLow.includes("bmc")) {
+    inferredRole = "bmc";
+  } else if (descLow.includes("axis") || descLow.includes("hikvision") || descLow.includes("dahua") || descLow.includes("camera")) {
+    inferredRole = "camera";
   } else if (descLow.includes("router") || descLow.includes("mikrotik") || descLow.includes("edgeos") || descLow.includes("routeros") || arpTable.length > 4) {
     inferredRole = "router";
   } else if (descLow.includes("fortigate") || descLow.includes("pfsense") || descLow.includes("opnsense") || descLow.includes("firewall") || descLow.includes("palo alto")) {
@@ -491,12 +621,13 @@ export function parseSnmpWalkFixture(varbinds: SnmpWalkVarbind[]): SnmpWalkResul
     }));
 
   return {
-    reachable: Boolean(sysDescr || sysName || interfaces.length > 0),
+    reachable: Boolean(sysDescr || sysName || interfaces.length > 0 || upsModel),
     system: { sysDescr, sysObjectId, sysUpTime, sysContact, sysName, sysLocation },
     inferredRole,
     serialNumber,
     model,
     manufacturer,
+    firmwareVersion,
     osFamily: descLow.includes("windows") ? "Windows" : descLow.includes("linux") ? "Linux" : undefined,
     osVersion: sysDescr ? sysDescr.slice(0, 128) : undefined,
     interfaces,
@@ -505,6 +636,8 @@ export function parseSnmpWalkFixture(varbinds: SnmpWalkVarbind[]): SnmpWalkResul
     lldpNeighbors,
     cdpNeighbors,
     installedSoftware,
+    entityComponents,
+    industrialRecords,
     hostResources: { cpuLoads, memoryTotalBytes, memoryUsedBytes, disks },
   };
 }
@@ -541,23 +674,24 @@ export async function walkSnmpDevice(
       return parseSnmpWalkFixture(sysVarbinds);
     }
 
-    // Walk IF-MIB, IP-MIB ARP, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY, HOST-RESOURCES
+    // Walk IF-MIB, IP-MIB ARP, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY, UPS-MIB, HOST-RESOURCES
     const subtrees = [
-      "1.3.6.1.2.1.2.2.1",        // ifTable
-      "1.3.6.1.2.1.31.1.1.1",     // ifXTable
-      "1.3.6.1.2.1.4.20.1.2",     // ipAdEntIfIndex
-      "1.3.6.1.2.1.4.22.1.2",     // ipNetToMediaPhysAddress
-      "1.3.6.1.2.1.17.1.4.1.2",   // dot1dBasePortIfIndex
-      "1.3.6.1.2.1.17.4.3.1.2",   // dot1dTpFdbPort
+      "1.3.6.1.2.1.2.2.1",          // ifTable
+      "1.3.6.1.2.1.31.1.1.1",       // ifXTable
+      "1.3.6.1.2.1.4.20.1.2",       // ipAdEntIfIndex
+      "1.3.6.1.2.1.4.22.1.2",       // ipNetToMediaPhysAddress
+      "1.3.6.1.2.1.17.1.4.1.2",     // dot1dBasePortIfIndex
+      "1.3.6.1.2.1.17.4.3.1.2",     // dot1dTpFdbPort
       "1.3.6.1.2.1.17.7.1.2.2.1.2", // dot1qTpFdbPort
       "1.3.6.1.2.1.17.7.1.4.5.1.1", // dot1qPvid
-      "1.0.8802.1.1.2.1.4.1.1",   // lldpRemTable
-      "1.0.8802.1.1.2.1.4.2.1.3", // lldpRemManAddrIfId
+      "1.0.8802.1.1.2.1.4.1.1",     // lldpRemTable
+      "1.0.8802.1.1.2.1.4.2.1.3",   // lldpRemManAddrIfId
       "1.3.6.1.4.1.9.9.23.1.2.1.1", // cdpCacheTable
-      "1.3.6.1.2.1.47.1.1.1.1",   // entPhysicalTable
-      "1.3.6.1.2.1.25.2.3.1",     // hrStorageTable
-      "1.3.6.1.2.1.25.3.3.1.2",   // hrProcessorLoad
-      "1.3.6.1.2.1.25.6.3.1.2",   // hrSWInstalledName
+      "1.3.6.1.2.1.47.1.1.1.1",     // entPhysicalTable
+      "1.3.6.1.2.1.33.1.1",         // upsIdent (UPS-MIB)
+      "1.3.6.1.2.1.25.2.3.1",       // hrStorageTable
+      "1.3.6.1.2.1.25.3.3.1.2",     // hrProcessorLoad
+      "1.3.6.1.2.1.25.6.3.1",       // hrSWInstalledTable (Name + Date)
     ];
 
     const walked: SnmpWalkVarbind[] = [...sysVarbinds];
