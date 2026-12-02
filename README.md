@@ -1,11 +1,24 @@
-<div align="center">
+# NetVOLT
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Cross-platform Network Device Discovery & Management Tool with real ICMP, TCP port + banner, SNMP v1/v2c, OS ARP, and optional Nmap scanning.
 
-  <h1>Built with AI Studio</h2>
+## Running Locally (Recommended for LAN Scanning)
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+1. Install **Node.js 20+** (and optionally `nmap` if you want Nmap XML scanning).
+2. Extract `netvolt-local.zip` and open the `NetVOLT` folder.
+3. **Windows**: Double-click `start-windows.bat`, or run in PowerShell/CMD:
+   ```cmd
+   npm install
+   npm run dev
+   ```
+   **macOS / Linux**:
+   ```bash
+   chmod +x start.sh && ./start.sh
+   ```
+   (or `npm install && npm run dev`)
+4. Open **http://localhost:3000** in your browser.
+5. Select **Server Host** — NetVOLT will automatically detect your local network interface CIDRs (e.g., `10.10.102.0/24` or `192.168.1.0/24`) for one-click LAN scanning.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Optional: AI Security Advisor
 
-</div>
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY` if you want to use the Security Advisor tab. All network scanning, subnet management, and CSV/JSON exports work offline without an API key.

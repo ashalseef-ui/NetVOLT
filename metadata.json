@@ -1,0 +1,6 @@
+{
+  "name": "NetVOLT",
+  "description": "Network Device Management & Discovery Tool",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
