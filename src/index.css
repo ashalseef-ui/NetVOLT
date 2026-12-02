@@ -1,15 +1,53 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --nv-canvas: #F8FAFC;
+  --nv-surface: #FFFFFF;
+  --nv-surface-muted: #F1F5F9;
+  --nv-border: #E2E8F0;
+  --nv-text: #0F172A;
+  --nv-text-muted: #475569;
+  --nv-accent: #2563EB;
+}
+
+.dark {
+  --nv-canvas: #0F172A;
+  --nv-surface: #1E293B;
+  --nv-surface-muted: #0F172A;
+  --nv-border: #334155;
+  --nv-text: #F1F5F9;
+  --nv-text-muted: #94A3B8;
+  --nv-accent: #2563EB;
+}
+
 @layer base {
+  html,
   body {
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-    background-color: #020617;
-    color: #f1f5f9;
+    background-color: var(--nv-canvas);
+    color: var(--nv-text);
   }
 
-  code, pre, .font-mono {
+  code,
+  pre,
+  .font-mono {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

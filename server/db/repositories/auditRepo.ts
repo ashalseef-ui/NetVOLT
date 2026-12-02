@@ -1,0 +1,245 @@
+import crypto from "crypto";
+import { SqliteDriver } from "../sqliteDriver.js";
+import {
+  AssetSnapshot,
+  ChangeEvent,
+  HardwareComponent,
+  LicensePool,
+  SoftwareItem,
+} from "../../types/domain.js";
+import { sanitizeNetworkText } from "../../security/inputSanitizer.js";
+
+export class AuditRepo {
+  constructor(private db: SqliteDriver) {}
+
+  listHardware(assetId?: string): HardwareComponent[] {
+    const sql = assetId
+      ? "SELECT * FROM hardware_components WHERE asset_id = ? ORDER BY component_type, name"
+      : "SELECT * FROM hardware_components ORDER BY asset_id, component_type";
+    const rows = assetId
+      ? this.db.prepare(sql).all<any>(assetId)
+      : this.db.prepare(sql).all<any>();
+    return rows.map((r) => ({
+      ...r,
+      details: safeJson(r.details_json, {}),
+    }));
+  }
+
+  replaceHardwareForAsset(
+    assetId: string,
+    items: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">>
+  ): void {
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM hardware_components WHERE asset_id = ?").run(assetId);
+      const stmt = this.db.prepare(`
+        INSERT INTO hardware_components (
+          id, asset_id, component_type, name, manufacturer, model, serial_number,
+          capacity_bytes, details_json, last_seen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of items) {
+        const id = `hw-${crypto.randomBytes(6).toString("hex")}`;
+        stmt.run(
+          id,
+          assetId,
+          item.component_type,
+          sanitizeNetworkText(item.name, 256),
+          sanitizeNetworkText(item.manufacturer || "", 128),
+          sanitizeNetworkText(item.model || "", 128),
+          sanitizeNetworkText(item.serial_number || "", 128),
+          item.capacity_bytes ?? null,
+          JSON.stringify(item.details || {}),
+          now
+        );
+      }
+    });
+  }
+
+  listSoftware(assetId?: string): SoftwareItem[] {
+    const sql = assetId
+      ? "SELECT * FROM software_items WHERE asset_id = ? ORDER BY name ASC"
+      : "SELECT * FROM software_items ORDER BY name ASC, version ASC";
+    return assetId
+      ? this.db.prepare(sql).all<SoftwareItem>(assetId)
+      : this.db.prepare(sql).all<SoftwareItem>();
+  }
+
+  replaceSoftwareForAsset(
+    assetId: string,
+    items: Array<Omit<SoftwareItem, "id" | "asset_id" | "last_seen">>
+  ): void {
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM software_items WHERE asset_id = ?").run(assetId);
+      const stmt = this.db.prepare(`
+        INSERT OR IGNORE INTO software_items (
+          id, asset_id, name, version, publisher, install_date, source_type, last_seen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of items) {
+        const id = `sw-${crypto.randomBytes(6).toString("hex")}`;
+        stmt.run(
+          id,
+          assetId,
+          sanitizeNetworkText(item.name, 256),
+          sanitizeNetworkText(item.version || "", 128),
+          sanitizeNetworkText(item.publisher || "", 128),
+          sanitizeNetworkText(item.install_date || "", 64),
+          item.source_type || "package",
+          now
+        );
+      }
+    });
+  }
+
+  listSnapshots(assetId: string): AssetSnapshot[] {
+    return this.db
+      .prepare("SELECT * FROM asset_snapshots WHERE asset_id = ? ORDER BY created_at DESC")
+      .all<AssetSnapshot>(assetId);
+  }
+
+  getLatestSnapshot(assetId: string): AssetSnapshot | null {
+    return (
+      this.db
+        .prepare("SELECT * FROM asset_snapshots WHERE asset_id = ? ORDER BY created_at DESC LIMIT 1")
+        .get<AssetSnapshot>(assetId) || null
+    );
+  }
+
+  saveSnapshot(
+    snapshot: Omit<AssetSnapshot, "id" | "created_at">,
+    retentionLimit = 10
+  ): AssetSnapshot {
+    const id = `snp-${crypto.randomBytes(6).toString("hex")}`;
+    const created_at = new Date().toISOString();
+
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO asset_snapshots (
+            id, asset_id, scan_id, hardware_hash, software_hash, ports_hash, snapshot_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          id,
+          snapshot.asset_id,
+          snapshot.scan_id ?? null,
+          snapshot.hardware_hash,
+          snapshot.software_hash,
+          snapshot.ports_hash,
+          snapshot.snapshot_json,
+          created_at
+        );
+
+      // Retain only the last N snapshots per asset
+      const all = this.db
+        .prepare("SELECT id FROM asset_snapshots WHERE asset_id = ? ORDER BY created_at DESC")
+        .all<{ id: string }>(snapshot.asset_id);
+      if (all.length > retentionLimit) {
+        const delStmt = this.db.prepare("DELETE FROM asset_snapshots WHERE id = ?");
+        for (const old of all.slice(retentionLimit)) {
+          delStmt.run(old.id);
+        }
+      }
+    });
+
+    return { id, created_at, ...snapshot };
+  }
+
+  listChangeEvents(assetId?: string, limit = 200): ChangeEvent[] {
+    const sql = assetId
+      ? "SELECT * FROM change_events WHERE asset_id = ? ORDER BY created_at DESC LIMIT ?"
+      : "SELECT * FROM change_events ORDER BY created_at DESC LIMIT ?";
+    return assetId
+      ? this.db.prepare(sql).all<ChangeEvent>(assetId, limit)
+      : this.db.prepare(sql).all<ChangeEvent>(limit);
+  }
+
+  recordChangeEvents(events: Array<Omit<ChangeEvent, "id" | "created_at">>): ChangeEvent[] {
+    if (events.length === 0) return [];
+    const now = new Date().toISOString();
+    const saved: ChangeEvent[] = [];
+
+    this.db.transaction(() => {
+      const stmt = this.db.prepare(`
+        INSERT INTO change_events (
+          id, asset_id, asset_ip, asset_hostname, event_type, severity,
+          summary, details_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const e of events) {
+        const id = `chg-${crypto.randomBytes(6).toString("hex")}`;
+        stmt.run(
+          id,
+          e.asset_id,
+          e.asset_ip,
+          sanitizeNetworkText(e.asset_hostname, 128),
+          e.event_type,
+          e.severity,
+          sanitizeNetworkText(e.summary, 512),
+          e.details_json || "{}",
+          now
+        );
+        saved.push({ id, created_at: now, ...e });
+      }
+    });
+
+    return saved;
+  }
+
+  listLicensePools(): LicensePool[] {
+    return this.db
+      .prepare("SELECT * FROM license_pools ORDER BY software_pattern ASC")
+      .all<LicensePool>();
+  }
+
+  upsertLicensePool(pool: {
+    id?: string;
+    software_pattern: string;
+    vendor: string;
+    purchased_seats: number;
+    license_key_masked: string;
+    notes: string;
+  }): LicensePool {
+    const id = pool.id || `lic-${crypto.randomBytes(6).toString("hex")}`;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO license_pools (
+          id, software_pattern, vendor, purchased_seats, license_key_masked, notes, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET
+          software_pattern = excluded.software_pattern,
+          vendor = excluded.vendor,
+          purchased_seats = excluded.purchased_seats,
+          license_key_masked = excluded.license_key_masked,
+          notes = excluded.notes,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        id,
+        sanitizeNetworkText(pool.software_pattern, 256),
+        sanitizeNetworkText(pool.vendor, 128),
+        Math.max(0, Number(pool.purchased_seats) || 0),
+        sanitizeNetworkText(pool.license_key_masked, 128),
+        sanitizeNetworkText(pool.notes, 1024),
+        now
+      );
+    return this.db
+      .prepare("SELECT * FROM license_pools WHERE id = ?")
+      .get<LicensePool>(id)!;
+  }
+
+  deleteLicensePool(id: string): boolean {
+    return this.db.prepare("DELETE FROM license_pools WHERE id = ?").run(id).changes > 0;
+  }
+}
+
+function safeJson<T>(str: string, fallback: T): T {
+  try {
+    return JSON.parse(str) as T;
+  } catch {
+    return fallback;
+  }
+}

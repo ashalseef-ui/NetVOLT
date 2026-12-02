@@ -1,6 +1,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { OpenPort } from "../types.js";
+import { OpenPort } from "../types/domain.js";
+import { normalizeMacAddress, sanitizeNetworkText } from "../security/inputSanitizer.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -31,8 +32,7 @@ export async function checkNmapAvailable(): Promise<{
   } catch {
     return {
       available: false,
-      reason:
-        "nmap binary is not installed in this environment. Use TCP Port + ICMP + SNMP scanners or install nmap.",
+      reason: "Optional nmap binary not installed; pure-Node TCP/SNMP/UDP scanners handle discovery.",
     };
   }
 }
@@ -63,7 +63,7 @@ export async function runNmapScan(
   }
 }
 
-function parseNmapXml(xml: string): NmapHostResult[] {
+export function parseNmapXml(xml: string): NmapHostResult[] {
   const hosts: NmapHostResult[] = [];
   const hostBlocks = xml.match(/<host\b[\s\S]*?<\/host>/g) || [];
 
@@ -72,20 +72,18 @@ function parseNmapXml(xml: string): NmapHostResult[] {
     const state = statusMatch?.[1] === "up" ? "up" : "down";
     if (state !== "up") continue;
 
-    const ipv4Match = block.match(
-      /<address\s+addr="([^"]+)"\s+addrtype="ipv4"/
-    );
+    const ipv4Match = block.match(/<address\s+addr="([^"]+)"\s+addrtype="ipv4"/);
     if (!ipv4Match) continue;
     const ip = ipv4Match[1];
 
     const macMatch = block.match(
       /<address\s+addr="([^"]+)"\s+addrtype="mac"(?:\s+vendor="([^"]*)")?/
     );
-    const mac = macMatch?.[1]?.toUpperCase();
-    const vendor = macMatch?.[2];
+    const mac = macMatch?.[1] ? normalizeMacAddress(macMatch[1]) : undefined;
+    const vendor = macMatch?.[2] ? sanitizeNetworkText(macMatch[2], 128) : undefined;
 
     const hostnameMatch = block.match(/<hostname\s+name="([^"]+)"/);
-    const hostname = hostnameMatch?.[1];
+    const hostname = hostnameMatch?.[1] ? sanitizeNetworkText(hostnameMatch[1], 128) : undefined;
 
     const open_ports: OpenPort[] = [];
     const portBlocks = block.match(/<port\s+[\s\S]*?<\/port>/g) || [];
@@ -100,9 +98,12 @@ function parseNmapXml(xml: string): NmapHostResult[] {
         const nameAttr = svcMatch[1].match(/name="([^"]+)"/);
         const prodAttr = svcMatch[1].match(/product="([^"]+)"/);
         const verAttr = svcMatch[1].match(/version="([^"]+)"/);
-        if (nameAttr) name = nameAttr[1];
+        if (nameAttr) name = sanitizeNetworkText(nameAttr[1], 64);
         if (prodAttr) {
-          product = verAttr ? `${prodAttr[1]} ${verAttr[1]}` : prodAttr[1];
+          product = sanitizeNetworkText(
+            verAttr ? `${prodAttr[1]} ${verAttr[1]}` : prodAttr[1],
+            128
+          );
         }
       }
       open_ports.push({

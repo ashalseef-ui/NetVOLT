@@ -2,63 +2,70 @@ import fs from "fs/promises";
 import os from "os";
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { LocalInterfaceInfo } from "../types.js";
+import { LocalInterfaceInfo } from "../types/domain.js";
 import { intToIp, ipToInt } from "../ipRange.js";
+import { normalizeMacAddress } from "../security/inputSanitizer.js";
 
 const execFileAsync = promisify(execFile);
 
-export interface ArpEntry {
+export interface KernelArpEntry {
   ip: string;
   mac: string;
   device: string;
 }
 
-export async function checkScapyAvailable(): Promise<{
+export async function checkArpCapability(): Promise<{
   available: boolean;
-  reason: string;
+  requiresElevation: boolean;
+  details: string;
 }> {
-  const pyBin = os.platform() === "win32" ? "python" : "python3";
-  try {
-    await execFileAsync(pyBin, ["-c", "import scapy.all"], {
-      timeout: 2000,
-    });
-    const uid = process.getuid ? process.getuid() : 0;
-    if (os.platform() !== "win32" && uid !== 0) {
+  const plat = os.platform();
+  if (plat === "linux") {
+    try {
+      await execFileAsync("ip", ["neigh", "show"], { timeout: 2000 });
       return {
-        available: false,
-        reason:
-          "Scapy installed, but raw L2 ARP sockets require root/CAP_NET_RAW. Reading OS ARP neighbor cache.",
+        available: true,
+        requiresElevation: false,
+        details: "Reading Linux kernel neighbor cache (/proc/net/arp + ip neigh)",
+      };
+    } catch {
+      return {
+        available: true,
+        requiresElevation: false,
+        details: "Reading /proc/net/arp and local interface tables",
       };
     }
-    return { available: true, reason: "Scapy Layer-2 ARP ready" };
+  }
+  try {
+    await execFileAsync("arp", ["-a"], { timeout: 2000 });
+    return {
+      available: true,
+      requiresElevation: false,
+      details: "Reading OS ARP neighbor cache (arp -a)",
+    };
   } catch {
     return {
       available: false,
-      reason: "Reading OS ARP neighbor table & local network interfaces.",
+      requiresElevation: false,
+      details: "OS arp command unavailable; relying on SNMP IP-MIB & local NICs.",
     };
   }
 }
 
-export async function readKernelArpTable(): Promise<Map<string, ArpEntry>> {
-  const entries = new Map<string, ArpEntry>();
+export async function readKernelArpTable(): Promise<Map<string, KernelArpEntry>> {
+  const entries = new Map<string, KernelArpEntry>();
 
-  // 1. Read /proc/net/arp on Linux
   if (os.platform() === "linux") {
     try {
       const content = await fs.readFile("/proc/net/arp", "utf8");
-      const lines = content.split("\n").slice(1);
-      for (const line of lines) {
+      for (const line of content.split("\n").slice(1)) {
         const parts = line.trim().split(/\s+/);
         if (parts.length >= 6) {
           const ip = parts[0];
           const flags = parts[2];
-          const mac = parts[3].toUpperCase();
+          const mac = normalizeMacAddress(parts[3]);
           const device = parts[5];
-          if (
-            flags !== "0x0" &&
-            mac !== "00:00:00:00:00:00" &&
-            /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)
-          ) {
+          if (flags !== "0x0" && mac !== "00:00:00:00:00:00" && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) {
             entries.set(ip, { ip, mac, device });
           }
         }
@@ -66,32 +73,39 @@ export async function readKernelArpTable(): Promise<Map<string, ArpEntry>> {
     } catch {
       // ignore
     }
+
+    try {
+      const { stdout } = await execFileAsync("ip", ["neigh", "show"], { timeout: 2500 });
+      for (const line of stdout.split(/\r?\n/)) {
+        const m = line.match(/^(\d+\.\d+\.\d+\.\d+)\s+dev\s+(\S+)\s+lladdr\s+([0-9a-fA-F:]{17})\s+(\S+)/);
+        if (m && m[4] !== "FAILED") {
+          const mac = normalizeMacAddress(m[3]);
+          if (mac !== "00:00:00:00:00:00") {
+            entries.set(m[1], { ip: m[1], mac, device: m[2] });
+          }
+        }
+      }
+    } catch {
+      // ip neigh optional
+    }
   }
 
-  // 2. Query `arp -a` cross-platform (Windows, macOS, Linux)
   try {
     const { stdout } = await execFileAsync("arp", ["-a"], { timeout: 3000 });
     for (const line of stdout.split(/\r?\n/)) {
       const ipMatch = line.match(/(\d+\.\d+\.\d+\.\d+)/);
       const macMatch = line.match(/([0-9a-fA-F]{1,2}[:-]){5}[0-9a-fA-F]{1,2}/);
       if (ipMatch && macMatch) {
-        const ip = ipMatch[1];
-        const normMac = macMatch[0]
-          .replace(/-/g, ":")
-          .toUpperCase()
-          .split(":")
-          .map((o) => o.padStart(2, "0"))
-          .join(":");
+        const normMac = normalizeMacAddress(macMatch[0]);
         if (normMac !== "00:00:00:00:00:00" && normMac !== "FF:FF:FF:FF:FF:FF") {
-          entries.set(ip, { ip, mac: normMac, device: "arp" });
+          entries.set(ipMatch[1], { ip: ipMatch[1], mac: normMac, device: "arp" });
         }
       }
     }
   } catch {
-    // arp command unavailable
+    // ignore
   }
 
-  // 3. Include local host interface MACs
   const ifaces = os.networkInterfaces();
   for (const [name, addrs] of Object.entries(ifaces)) {
     if (!addrs) continue;
@@ -99,7 +113,7 @@ export async function readKernelArpTable(): Promise<Map<string, ArpEntry>> {
       if (addr.family === "IPv4" && addr.mac && addr.mac !== "00:00:00:00:00:00") {
         entries.set(addr.address, {
           ip: addr.address,
-          mac: addr.mac.toUpperCase(),
+          mac: normalizeMacAddress(addr.mac),
           device: name,
         });
       }
@@ -143,39 +157,11 @@ export function getLocalInterfaces(): LocalInterfaceInfo[] {
           address: addr.address,
           netmask: addr.netmask,
           cidr: networkCidr,
-          mac: addr.mac ? addr.mac.toUpperCase() : "00:00:00:00:00:00",
+          mac: addr.mac ? normalizeMacAddress(addr.mac) : "00:00:00:00:00:00",
           internal: addr.internal,
         });
       }
     }
   }
   return list;
-}
-
-export async function runScapyArpScan(
-  targets: string[]
-): Promise<{ entries: ArpEntry[]; error?: string }> {
-  const pyBin = os.platform() === "win32" ? "python" : "python3";
-  const script = `
-import json, sys
-from scapy.all import ARP, Ether, srp
-results = []
-for t in sys.argv[1:]:
-    ans, _ = srp(Ether(dst="ff:ff:ff:ff:ff:ff")/ARP(pdst=t), timeout=2, verbose=0)
-    for _, rcv in ans:
-        results.append({"ip": rcv.psrc, "mac": rcv.hwsrc.upper(), "device": "scapy"})
-print(json.dumps(results))
-`;
-  try {
-    const { stdout } = await execFileAsync(pyBin, ["-c", script, ...targets], {
-      timeout: 15000,
-    });
-    const parsed = JSON.parse(stdout) as ArpEntry[];
-    return { entries: parsed };
-  } catch (err: any) {
-    return {
-      entries: [],
-      error: err?.message || "Scapy Layer-2 ARP scan failed or lacked permissions",
-    };
-  }
 }

@@ -2,6 +2,7 @@ import { execFile } from "child_process";
 import dns from "dns/promises";
 import os from "os";
 import { promisify } from "util";
+import { sanitizeNetworkText } from "../security/inputSanitizer.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -10,17 +11,41 @@ export interface IcmpProbeResult {
   alive: boolean;
   latencyMs?: number;
   hostname?: string;
+  fallbackUsed?: boolean;
 }
 
-export async function checkPingAvailable(): Promise<boolean> {
-  if (os.platform() === "win32") {
-    return true; // Windows always ships ping.exe in System32
+export async function checkPingCapability(): Promise<{
+  available: boolean;
+  requiresElevation: boolean;
+  details: string;
+}> {
+  const plat = os.platform();
+  if (plat === "win32") {
+    return {
+      available: true,
+      requiresElevation: false,
+      details: "Windows System32 ping.exe ready (unprivileged)",
+    };
   }
   try {
-    await execFileAsync("which", ["ping"]);
-    return true;
-  } catch {
-    return false;
+    await execFileAsync("ping", ["-c", "1", "-W", "1", "127.0.0.1"], {
+      timeout: 2000,
+    });
+    return {
+      available: true,
+      requiresElevation: false,
+      details: "OS ping binary working cleanly",
+    };
+  } catch (err: any) {
+    const msg = String(err?.stderr || err?.message || "").toLowerCase();
+    const needsPriv = msg.includes("operation not permitted") || msg.includes("socket");
+    return {
+      available: false,
+      requiresElevation: needsPriv,
+      details: needsPriv
+        ? "Raw ICMP socket blocked without CAP_NET_RAW/root; automatically falls back to TCP-connect probes."
+        : "OS ping binary unavailable; falling back to TCP-connect probes.",
+    };
   }
 }
 
@@ -32,7 +57,7 @@ export async function reverseLookupIp(ip: string): Promise<string | undefined> {
         setTimeout(() => reject(new Error("DNS timeout")), 800)
       ),
     ]);
-    return names[0];
+    return names[0] ? sanitizeNetworkText(names[0], 128) : undefined;
   } catch {
     return undefined;
   }
@@ -58,16 +83,8 @@ export async function pingHost(ip: string, timeoutSec = 1): Promise<IcmpProbeRes
     const timeMatch = stdout.match(/time[=<]\s*([\d.]+)\s*ms/i);
     const latencyMs = timeMatch ? parseFloat(timeMatch[1]) : undefined;
     const hostname = await reverseLookupIp(ip);
-    return {
-      ip,
-      alive: true,
-      latencyMs,
-      hostname,
-    };
+    return { ip, alive: true, latencyMs, hostname };
   } catch {
-    return {
-      ip,
-      alive: false,
-    };
+    return { ip, alive: false };
   }
 }

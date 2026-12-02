@@ -1,8 +1,5 @@
 import dns from "dns/promises";
 
-const MAX_HOSTS_PER_TARGET = 1024;
-const MAX_TOTAL_HOSTS = 2048;
-
 export function isValidIPv4(ip: string): boolean {
   const parts = ip.split(".");
   if (parts.length !== 4) return false;
@@ -42,16 +39,14 @@ export function intToIp(num: number): string {
   ].join(".");
 }
 
-export function expandTarget(target: string): string[] {
+export function expandTarget(target: string, maxHosts = 4096): string[] {
   const trimmed = target.trim();
   if (!trimmed) return [];
 
-  // 1. Single IPv4
   if (isValidIPv4(trimmed)) {
     return [trimmed];
   }
 
-  // 2. CIDR notation (e.g., 192.168.1.0/24)
   if (trimmed.includes("/")) {
     const [baseIp, prefixStr] = trimmed.split("/");
     if (!isValidIPv4(baseIp) || !/^\d{1,2}$/.test(prefixStr)) {
@@ -61,9 +56,11 @@ export function expandTarget(target: string): string[] {
     if (prefix < 0 || prefix > 32) {
       throw new Error(`Invalid CIDR prefix length /${prefix} in "${trimmed}"`);
     }
-    if (prefix < 22) {
+
+    const totalAddresses = prefix === 32 ? 1 : Math.pow(2, 32 - prefix);
+    if (totalAddresses > maxHosts) {
       throw new Error(
-        `CIDR "${trimmed}" exceeds maximum scan block size (/22 = 1024 hosts). Split into smaller subnets.`
+        `CIDR "${trimmed}" expands to ${totalAddresses} addresses, exceeding cap (${maxHosts}). Split into smaller subnets or increase limit in Settings.`
       );
     }
 
@@ -72,12 +69,8 @@ export function expandTarget(target: string): string[] {
     const networkInt = (baseInt & mask) >>> 0;
     const broadcastInt = (networkInt | (~mask >>> 0)) >>> 0;
 
-    if (prefix === 32) {
-      return [intToIp(networkInt)];
-    }
-    if (prefix === 31) {
-      return [intToIp(networkInt), intToIp(broadcastInt)];
-    }
+    if (prefix === 32) return [intToIp(networkInt)];
+    if (prefix === 31) return [intToIp(networkInt), intToIp(broadcastInt)];
 
     const ips: string[] = [];
     for (let addr = networkInt + 1; addr < broadcastInt; addr++) {
@@ -86,7 +79,6 @@ export function expandTarget(target: string): string[] {
     return ips;
   }
 
-  // 3. IP Range (e.g., 10.0.0.1-10.0.0.50 or 10.0.0.1-50)
   if (trimmed.includes("-")) {
     const [startRaw, endRaw] = trimmed.split("-").map((s) => s.trim());
     if (!isValidIPv4(startRaw)) {
@@ -109,9 +101,9 @@ export function expandTarget(target: string): string[] {
       throw new Error(`Range end precedes start in "${trimmed}"`);
     }
     const count = endInt - startInt + 1;
-    if (count > MAX_HOSTS_PER_TARGET) {
+    if (count > maxHosts) {
       throw new Error(
-        `IP range "${trimmed}" contains ${count} hosts (max ${MAX_HOSTS_PER_TARGET} per target).`
+        `IP range "${trimmed}" contains ${count} hosts (max ${maxHosts}).`
       );
     }
 
@@ -125,14 +117,16 @@ export function expandTarget(target: string): string[] {
   throw new Error(`Unrecognized IP target format: "${trimmed}"`);
 }
 
-export async function resolveTargetsToIps(targets: string[]): Promise<string[]> {
+export async function resolveTargetsToIps(
+  targets: string[],
+  maxTotalHosts = 4096
+): Promise<string[]> {
   const uniqueIps = new Set<string>();
 
   for (const raw of targets) {
     const target = raw.trim();
     if (!target) continue;
 
-    // Hostname fallback if not IP / CIDR / Range
     if (
       !isValidIPv4(target) &&
       !target.includes("/") &&
@@ -147,12 +141,12 @@ export async function resolveTargetsToIps(targets: string[]): Promise<string[]> 
       }
     }
 
-    const expanded = expandTarget(target);
+    const expanded = expandTarget(target, maxTotalHosts);
     for (const ip of expanded) {
       uniqueIps.add(ip);
-      if (uniqueIps.size > MAX_TOTAL_HOSTS) {
+      if (uniqueIps.size > maxTotalHosts) {
         throw new Error(
-          `Total scan scope exceeds ${MAX_TOTAL_HOSTS} hosts. Reduce target range.`
+          `Total scan scope exceeds ${maxTotalHosts} hosts. Reduce target range or adjust setting.`
         );
       }
     }
