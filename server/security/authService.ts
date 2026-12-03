@@ -127,11 +127,57 @@ export class AuthService {
     return { success: true };
   }
 
-  login(username: string, password: string) {
+  private loginAttempts = new Map<string, { count: number; resetAt: number }>();
+  private sseTickets = new Map<string, { userId: string; expiresAt: number }>();
+
+  checkRateLimit(clientIp: string): void {
+    const now = Date.now();
+    const entry = this.loginAttempts.get(clientIp);
+    if (entry && entry.resetAt > now) {
+      if (entry.count >= 5) {
+        throw new Error("Too many failed login attempts. Please wait 60 seconds before trying again.");
+      }
+    }
+  }
+
+  recordFailedLogin(clientIp: string): void {
+    const now = Date.now();
+    const entry = this.loginAttempts.get(clientIp);
+    if (!entry || entry.resetAt <= now) {
+      this.loginAttempts.set(clientIp, { count: 1, resetAt: now + 60000 });
+    } else {
+      entry.count++;
+    }
+  }
+
+  clearRateLimit(clientIp: string): void {
+    this.loginAttempts.delete(clientIp);
+  }
+
+  createSseTicket(userId: string): string {
+    const ticket = crypto.randomBytes(24).toString("base64url");
+    const expiresAt = Date.now() + 30000; // 30 seconds expiry
+    this.sseTickets.set(ticket, { userId, expiresAt });
+    return ticket;
+  }
+
+  verifyAndBurnSseTicket(ticket: string) {
+    if (!ticket) return null;
+    const now = Date.now();
+    const entry = this.sseTickets.get(ticket);
+    this.sseTickets.delete(ticket);
+    if (!entry || entry.expiresAt < now) return null;
+    return this.opsRepo.getUserById(entry.userId);
+  }
+
+  login(username: string, password: string, clientIp = "127.0.0.1") {
+    this.checkRateLimit(clientIp);
     const user = this.opsRepo.getUserByUsername(username.trim());
     if (!user || !verifyPassword(password, user.password_hash)) {
+      this.recordFailedLogin(clientIp);
       throw new Error("Invalid username or password.");
     }
+    this.clearRateLimit(clientIp);
     const session = this.createSession(user.id);
     return {
       token: session.token,

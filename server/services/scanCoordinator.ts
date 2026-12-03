@@ -580,7 +580,7 @@ export class ScanCoordinator {
         }
       };
 
-      const poolSize = Math.min(Math.max(1, concurrency), ips.length);
+      const poolSize = Math.min(Math.max(1, concurrency), 64, ips.length);
       await Promise.all(Array.from({ length: poolSize }, () => worker()));
 
       if (this.cancelledIds.has(scan.id)) {

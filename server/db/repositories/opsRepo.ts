@@ -129,6 +129,8 @@ export class OpsRepo {
     const logs = this.db
       .prepare("SELECT timestamp, level, message FROM scan_logs WHERE scan_id = ? ORDER BY id ASC")
       .all<ScanLogEntry>(row.id);
+    const rawComm = row.snmp_community || "public";
+    const maskedComm = rawComm !== "public" && rawComm !== "••••" ? "••••" : rawComm;
     return {
       id: row.id,
       targets: safeJson(row.targets_json, []),
@@ -136,7 +138,7 @@ export class OpsRepo {
       methods: safeJson(row.methods_json, []),
       ports: row.ports || "",
       credential_profile_id: row.credential_profile_id || null,
-      snmp_community: row.snmp_community || "public",
+      snmp_community: maskedComm,
       status: row.status,
       progress: row.progress || 0,
       stage: row.stage || "",

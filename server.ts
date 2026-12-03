@@ -81,6 +81,13 @@ async function bootstrap() {
   // Auth enforcement guard for all remaining /api/* endpoints when remote bind or require_auth is active
   app.use("/api", (req, res, next) => {
     if (req.path.startsWith("/auth")) return next();
+    if (req.path === "/scans/stream" && req.query.ticket) {
+      const user = authService.verifyAndBurnSseTicket(String(req.query.ticket));
+      if (user) {
+        (req as any).user = user;
+        return next();
+      }
+    }
     if (!authService.isAuthRequired()) return next();
     const token = extractBearerToken(req);
     const user = token ? authService.verifySession(token) : null;

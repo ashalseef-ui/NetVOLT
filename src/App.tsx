@@ -134,30 +134,45 @@ export default function App() {
     void refreshAll();
   }, [refreshAll]);
 
-  // Real-time SSE live scan updates
+  // Real-time SSE live scan updates via single-use ticket (no token in URL)
   useEffect(() => {
     if (!authState.checked || !authState.authenticated) return;
-    const token = getAuthToken();
-    const url = token ? `/api/scans/stream?token=${encodeURIComponent(token)}` : "/api/scans/stream";
-    const es = new EventSource(url);
-    es.addEventListener("scan", (ev) => {
+    let es: EventSource | null = null;
+    let cancelled = false;
+
+    const connectSse = async () => {
       try {
-        const updated = JSON.parse((ev as MessageEvent).data) as ScanTask;
-        setScans((prev) => {
-          const idx = prev.findIndex((s) => s.id === updated.id);
-          if (idx === -1) return [updated, ...prev];
-          const copy = [...prev];
-          copy[idx] = updated;
-          return copy;
+        const ticketRes = await apiFetch("/api/auth/sse-ticket", { method: "POST" });
+        if (cancelled || !ticketRes?.ticket) return;
+        es = new EventSource(`/api/scans/stream?ticket=${encodeURIComponent(ticketRes.ticket)}`);
+        es.addEventListener("scan", (ev) => {
+          try {
+            const updated = JSON.parse((ev as MessageEvent).data) as ScanTask;
+            setScans((prev) => {
+              const idx = prev.findIndex((s) => s.id === updated.id);
+              if (idx === -1) return [updated, ...prev];
+              const copy = [...prev];
+              copy[idx] = updated;
+              return copy;
+            });
+            if (updated.status === "completed") {
+              void refreshAll();
+            }
+          } catch {
+            // ignore parse errors
+          }
         });
-        if (updated.status === "completed") {
-          void refreshAll();
-        }
       } catch {
-        // ignore parse errors
+        // ignore sse connection errors
       }
-    });
-    return () => es.close();
+    };
+
+    void connectSse();
+
+    return () => {
+      cancelled = true;
+      if (es) es.close();
+    };
   }, [authState.checked, authState.authenticated, refreshAll]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {

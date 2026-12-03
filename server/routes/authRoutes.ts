@@ -41,11 +41,24 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
   router.post("/login", (req, res) => {
     try {
       const { username, password } = req.body || {};
-      const result = authService.login(String(username || ""), String(password || ""));
+      const ip = req.ip || req.socket.remoteAddress || "127.0.0.1";
+      const result = authService.login(String(username || ""), String(password || ""), ip);
       res.json(result);
     } catch (err: any) {
-      res.status(401).json({ error: err?.message || "Invalid credentials" });
+      const msg = err?.message || "Invalid credentials";
+      const status = msg.includes("Too many failed") ? 429 : 401;
+      res.status(status).json({ error: msg });
     }
+  });
+
+  router.post("/sse-ticket", (req, res) => {
+    const token = extractBearerToken(req);
+    const user = token ? authService.verifySession(token) : null;
+    if (!user) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+    const ticket = authService.createSseTicket(user.id);
+    res.json({ ticket });
   });
 
   router.post("/logout", (req, res) => {
