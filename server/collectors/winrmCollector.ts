@@ -453,7 +453,7 @@ export async function collectWindowsAudit(
     try {
       const psScript = buildWindowsInventoryScript(ip, secret);
       const encoded = encodePowerShellUtf16(psScript);
-      const { stdout } = await execFileAsync(
+      const { stdout, stderr } = await execFileAsync(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
         { timeout: 15000, maxBuffer: 5 * 1024 * 1024 }
@@ -461,13 +461,22 @@ export async function collectWindowsAudit(
       if (stdout.trim()) {
         return parseWindowsAuditJson(stdout.trim());
       }
+      if (stderr && stderr.trim()) {
+        throw new Error(stderr.trim());
+      }
     } catch (err: any) {
+      const rawErr = err?.stderr || err?.stdout || err?.message || "Windows CIM execution failed";
+      const cleanErr = String(rawErr)
+        .replace(/^Command failed:.*?\r?\n?/i, "")
+        .split(/\r?\n/)[0]
+        .trim();
+
       // Fall back to WinRM HTTP/HTTPS probe below
       const winrmFallback = await probeWinRmSoap(ip, secret);
       if (winrmFallback.success) return winrmFallback;
       return {
         success: false,
-        error: err?.message || winrmFallback.error || "Windows CIM/WinRM audit failed",
+        error: cleanErr || winrmFallback.error || "Windows CIM/WinRM audit failed",
         hardware: [],
         software: [],
       };

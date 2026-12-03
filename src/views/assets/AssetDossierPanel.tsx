@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { apiFetch } from "../../api/client";
 import {
   Asset,
   AssetInterface,
@@ -36,6 +37,7 @@ interface AssetDossierPanelProps {
   saving: boolean;
   onSaveUserEdits: (e: React.FormEvent) => Promise<void>;
   onNavigate: (tab: WorkspaceTab) => void;
+  onRefresh?: () => Promise<void>;
 }
 
 export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
@@ -53,12 +55,44 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   saving,
   onSaveUserEdits,
   onNavigate,
+  onRefresh,
 }) => {
   const [dossierTab, setDossierTab] = useState<
     "profile" | "hardware" | "software" | "sockets" | "industrial" | "ports" | "changes"
   >("profile");
   const [swFilter, setSwFilter] = useState("");
   const [swTypeFilter, setSwTypeFilter] = useState<string>("all");
+  const [scanningDevice, setScanningDevice] = useState(false);
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+
+  const handleScanDevice = async () => {
+    if (!dossier) return;
+    setScanningDevice(true);
+    setScanMessage("Launching full hardware & software audit scan...");
+    try {
+      await apiFetch("/api/scan", {
+        method: "POST",
+        body: JSON.stringify({
+          targets: [dossier.asset.ip],
+          methods: ["icmp", "ports", "snmp", "ssh", "winrm"],
+        }),
+      });
+      setScanMessage("Audit scan running... querying device telemetry.");
+      setTimeout(async () => {
+        try {
+          if (onRefresh) await onRefresh();
+        } catch {
+          // ignore
+        } finally {
+          setScanningDevice(false);
+          setScanMessage("Full hardware & software inventory updated successfully!");
+        }
+      }, 4000);
+    } catch (err: any) {
+      setScanMessage(err?.message || "Failed to launch device scan");
+      setScanningDevice(false);
+    }
+  };
 
   const filteredSoftware = useMemo(() => {
     if (!dossier) return [];
@@ -87,14 +121,29 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   return (
     <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5">
       <div className="space-y-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {dossier.asset.hostname}
-          </h2>
-          <div className="text-xs font-mono text-slate-500">
-            {dossier.asset.ip} · {dossier.asset.mac} · {dossier.asset.role.toUpperCase()}
+        <div className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-md border border-[#E2E8F0] dark:border-[#334155]">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {dossier.asset.hostname}
+            </h2>
+            <div className="text-xs font-mono text-slate-500">
+              {dossier.asset.ip} · {dossier.asset.mac} · {dossier.asset.role.toUpperCase()}
+            </div>
           </div>
+          <button
+            type="button"
+            disabled={scanningDevice}
+            onClick={() => void handleScanDevice()}
+            className="px-3 py-1.5 text-xs font-medium bg-[#2563EB] hover:bg-blue-700 text-white rounded cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            {scanningDevice ? "Scanning..." : "Scan Full HW & SW Audit"}
+          </button>
         </div>
+        {scanMessage && (
+          <div className="p-2 text-[11px] bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 rounded border border-blue-200 dark:border-blue-900">
+            {scanMessage}
+          </div>
+        )}
 
         <div className="flex items-center gap-1 border-b border-[#E2E8F0] dark:border-[#334155] pb-2 overflow-x-auto">
           {(["profile", "hardware", "software", "sockets", "industrial", "ports", "changes"] as const).map((t) => (

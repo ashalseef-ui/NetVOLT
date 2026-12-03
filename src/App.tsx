@@ -42,7 +42,7 @@ const BREADCRUMBS: Record<WorkspaceTab, string> = {
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("discovery");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [quickTarget, setQuickTarget] = useState<string | undefined>(undefined);
   const [downloadingZip, setDownloadingZip] = useState(false);

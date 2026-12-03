@@ -19,6 +19,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
 }) => {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"ip" | "hostname" | "role">("ip");
   const [selectedIp, setSelectedIp] = useState<string | null>(null);
   const [dossier, setDossier] = useState<AssetDossierData | null>(null);
 
@@ -29,9 +30,15 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const [editTags, setEditTags] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const parseIpNumeric = (ipStr: string): number => {
+    const parts = ipStr.split(".").map(Number);
+    if (parts.length !== 4 || parts.some(isNaN)) return 0;
+    return (parts[0] * 16777216) + (parts[1] * 65536) + (parts[2] * 256) + parts[3];
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return assets.filter((a) => {
+    const res = assets.filter((a) => {
       if (roleFilter !== "all" && a.role !== roleFilter) return false;
       if (!q) return true;
       const indText = (a.industrial_info || [])
@@ -53,7 +60,17 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         indText.includes(q)
       );
     });
-  }, [assets, search, roleFilter]);
+
+    return res.sort((a, b) => {
+      if (sortBy === "ip") {
+        return parseIpNumeric(a.ip) - parseIpNumeric(b.ip);
+      } else if (sortBy === "hostname") {
+        return a.hostname.localeCompare(b.hostname, undefined, { numeric: true, sensitivity: "base" });
+      } else {
+        return a.role.localeCompare(b.role);
+      }
+    });
+  }, [assets, search, roleFilter, sortBy]);
 
   useEffect(() => {
     if (!selectedIp) {
@@ -125,14 +142,24 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter IP, host, MAC, OS, firmware, OT..."
-            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-md w-64"
+            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-md w-56"
           />
+          <select
+            aria-label="Sort assets"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+          >
+            <option value="ip">Sort by IP Address</option>
+            <option value="hostname">Sort by Hostname</option>
+            <option value="role">Sort by Role</option>
+          </select>
           <select
             aria-label="Filter assets by role"
             value={roleFilter}
@@ -262,6 +289,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           saving={saving}
           onSaveUserEdits={handleSaveUserEdits}
           onNavigate={onNavigate}
+          onRefresh={onRefresh}
         />
       </div>
     </div>
