@@ -4,21 +4,31 @@
 :root {
   --nv-canvas: #F8FAFC;
   --nv-surface: #FFFFFF;
-  --nv-surface-muted: #F1F5F9;
+  --nv-surface-elevated: #F1F5F9;
   --nv-border: #E2E8F0;
   --nv-text: #0F172A;
   --nv-text-muted: #475569;
-  --nv-accent: #2563EB;
+  --nv-accent: #0891B2;
+  --nv-accent-bright: #22D3EE;
+  --nv-success: #059669;
+  --nv-warning: #D97706;
+  --nv-critical: #E11D48;
+  --nv-violet: #7C3AED;
 }
 
 .dark {
-  --nv-canvas: #0F172A;
-  --nv-surface: #1E293B;
-  --nv-surface-muted: #0F172A;
-  --nv-border: #334155;
-  --nv-text: #F1F5F9;
+  --nv-canvas: #07111F;
+  --nv-surface: #0D1B2A;
+  --nv-surface-elevated: #12263A;
+  --nv-border: rgba(255, 255, 255, 0.08);
+  --nv-text: #F8FAFC;
   --nv-text-muted: #94A3B8;
-  --nv-accent: #2563EB;
+  --nv-accent: #22D3EE;
+  --nv-accent-bright: #22D3EE;
+  --nv-success: #34D399;
+  --nv-warning: #FBBF24;
+  --nv-critical: #FB7185;
+  --nv-violet: #A78BFA;
 }
 
 @layer base {
@@ -27,6 +37,12 @@
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     background-color: var(--nv-canvas);
     color: var(--nv-text);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .dark body,
+  html.dark {
+    letter-spacing: 0.005em;
   }
 
   code,
@@ -39,6 +55,22 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+}
+
+@keyframes nvDashFlow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.nv-dash-flow {
+  stroke-dasharray: 6 6;
+  animation: nvDashFlow 1.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

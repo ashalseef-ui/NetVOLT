@@ -59,15 +59,15 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-6 space-y-4">
+    <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-4">
       <div className="flex items-center gap-2">
-        <CalendarClock className="w-4 h-4 text-[#2563EB]" />
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+        <CalendarClock className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
+        <h2 className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
           Recurring Task Scheduler
         </h2>
       </div>
       {panelError && (
-        <div className="p-2 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded">
+        <div className="p-2 text-xs text-rose-600 dark:text-[#FB7185] border border-rose-400/40 bg-rose-50 dark:bg-rose-500/10 rounded-lg">
           {panelError}
         </div>
       )}
@@ -78,14 +78,14 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
           placeholder="Schedule name (e.g. Hourly Core Poll)"
           value={schName}
           onChange={(e) => setSchName(e.target.value)}
-          className="px-3 py-2 text-xs bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+          className="px-3 py-2 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         />
         <input
           type="text"
           placeholder="Target CIDR (10.10.102.0/24)"
           value={schTarget}
           onChange={(e) => setSchTarget(e.target.value)}
-          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         />
         <input
           type="number"
@@ -93,11 +93,11 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
           value={schInterval}
           onChange={(e) => setSchInterval(Number(e.target.value))}
           placeholder="Interval (min)"
-          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         />
         <button
           type="submit"
-          className="px-4 py-2 text-xs font-medium bg-[#2563EB] text-white rounded-md cursor-pointer"
+          className="px-4 py-2 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl cursor-pointer"
         >
           Create Schedule
         </button>
@@ -105,9 +105,9 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
 
       {schedules.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-t border-[#E2E8F0] dark:border-[#334155]">
+          <table className="w-full text-left text-xs border-t border-slate-200 dark:border-white/[0.08]">
             <thead>
-              <tr className="text-slate-500 dark:text-slate-400 border-b border-[#E2E8F0] dark:border-[#334155]">
+              <tr className="text-slate-500 dark:text-[#94A3B8] border-b border-slate-200 dark:border-white/[0.08]">
                 <th className="py-2.5 pr-4">Name</th>
                 <th className="py-2.5 pr-4">Targets</th>
                 <th className="py-2.5 pr-4">Interval</th>
@@ -115,18 +115,20 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
                 <th className="py-2.5">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+            <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06]">
               {schedules.map((sch) => (
                 <tr key={sch.id}>
-                  <td className="py-2.5 pr-4 font-medium">{sch.name}</td>
-                  <td className="py-2.5 pr-4 font-mono">{sch.targets.join(", ")}</td>
+                  <td className="py-2.5 pr-4 font-medium text-slate-900 dark:text-[#F8FAFC]">{sch.name}</td>
+                  <td className="py-2.5 pr-4 font-mono text-slate-700 dark:text-[#E2E8F0]">{sch.targets.join(", ")}</td>
                   <td className="py-2.5 pr-4 font-mono tabular-nums">{sch.interval_minutes} min</td>
-                  <td className="py-2.5 pr-4 font-mono">{new Date(sch.next_run_at).toLocaleString()}</td>
+                  <td className="py-2.5 pr-4 font-mono text-slate-500 dark:text-[#94A3B8]">
+                    {new Date(sch.next_run_at).toLocaleString()}
+                  </td>
                   <td className="py-2.5">
                     <button
                       type="button"
                       onClick={() => void handleDeleteSchedule(sch.id)}
-                      className="text-slate-400 hover:text-[#DC2626] cursor-pointer"
+                      className="text-slate-400 hover:text-rose-500 dark:hover:text-[#FB7185] cursor-pointer"
                     >
                       Remove
                     </button>

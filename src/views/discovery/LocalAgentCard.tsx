@@ -70,25 +70,25 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5 space-y-3">
-      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+    <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+      <h3 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
         Local LAN Agent Bridge
       </h3>
-      <p className="text-xs text-slate-600 dark:text-slate-400">
-        Run `netvolt_agent.py` on your workstation to scan private RFC1918 LAN IPs and sync results here.
+      <p className="text-xs text-slate-600 dark:text-[#94A3B8]">
+        Run <span className="font-mono">netvolt_agent.py</span> on your workstation to scan private RFC1918 LAN IPs and sync telemetry securely.
       </p>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => downloadTextFile("netvolt_agent.py", PYTHON_LOCAL_AGENT_SCRIPT, "text/x-python")}
-          className="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-[#334155] rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.05] cursor-pointer"
         >
           Download Agent (.py)
         </button>
         <button
           type="button"
           onClick={() => void checkLocalAgent()}
-          className="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-[#334155] rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.05] cursor-pointer"
         >
           Check Agent
         </button>
@@ -96,21 +96,21 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
           <button
             type="button"
             onClick={() => void runLocalAgentScan()}
-            className="px-3 py-1.5 text-xs font-medium bg-[#2563EB] text-white rounded-md cursor-pointer"
+            className="px-3 py-1.5 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-lg cursor-pointer"
           >
             Run Via Agent
           </button>
         )}
       </div>
       {agentStatus && (
-        <div className="text-xs font-mono text-slate-600 dark:text-slate-300">
+        <div className="text-xs font-mono text-slate-600 dark:text-[#94A3B8]">
           {agentStatus.error
             ? agentStatus.error
             : `Connected: ${agentStatus.local_ip} (${agentStatus.suggested_cidr})`}
         </div>
       )}
       {agentScan && (
-        <div className="text-xs font-mono text-slate-600 dark:text-slate-300">
+        <div className="text-xs font-mono text-cyan-700 dark:text-[#22D3EE]">
           Agent: {agentScan.progress}% — {agentScan.stage}
         </div>
       )}

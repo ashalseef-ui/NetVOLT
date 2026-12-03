@@ -16,14 +16,18 @@ import { PatchSimulatorPanel } from "./endpointIntel/PatchSimulatorPanel";
 
 interface EndpointIntelViewProps {
   assets: Asset[];
+  userRole?: "admin" | "viewer" | null;
   onNavigate: (tab: WorkspaceTab) => void;
+  onOpenAssetDrawer?: (ipOrId: string) => void;
 }
 
 type IntelTab = "drift" | "dependencies" | "simulator" | "ghosts";
 
 export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
   assets,
+  userRole = "admin",
   onNavigate,
+  onOpenAssetDrawer,
 }) => {
   const [subTab, setSubTab] = useState<IntelTab>("drift");
   const [loading, setLoading] = useState(true);
@@ -72,6 +76,7 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
   }, [loadAll, assets.length]);
 
   const handlePinGolden = async (cohortKey: string, assetId: string) => {
+    if (userRole === "viewer") return;
     setPinBusy(true);
     try {
       await apiFetch("/api/endpoints/golden-twins/pin", {
@@ -85,6 +90,7 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
   };
 
   const handleUnpinGolden = async (cohortKey: string) => {
+    if (userRole === "viewer") return;
     setPinBusy(true);
     try {
       await apiFetch(
@@ -103,6 +109,7 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
         icon={Cpu}
         title="No endpoints discovered yet"
         description="Run a discovery scan with SSH, WinRM, SNMP, or OT probes to unlock Golden-Twin Drift analysis, Process-to-Peer dependency mapping, Pre-Patch simulations, and Ghost Software detection."
+        steps={["Configure SSH/WinRM", "Audit endpoint subnet", "Review parity & ghosts"]}
         actionLabel="Open Discovery"
         onAction={() => onNavigate("discovery")}
       />
@@ -113,15 +120,15 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
             Endpoint Intelligence &amp; Readiness
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-1">
             Golden-Twin fleet drift, live process-to-peer dependency mapping, pre-patch compatibility simulation, and unmanaged ghost runtime detection.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-lg overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-xl overflow-x-auto">
           {[
             { id: "drift" as IntelTab, label: "Golden-Twin Drift", icon: GitCompare },
             { id: "dependencies" as IntelTab, label: "App Dependency Map", icon: Activity },
@@ -135,10 +142,10 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? "bg-white dark:bg-[#1E293B] text-slate-900 dark:text-slate-100 shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                    ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] border border-slate-200 dark:border-white/[0.08]"
+                    : "text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC]"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -150,7 +157,7 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
       </div>
 
       {error && (
-        <div className="p-3 text-xs text-[#DC2626] bg-red-50 dark:bg-red-950/30 border border-[#DC2626]/40 rounded-md">
+        <div className="p-3 text-xs text-rose-700 dark:text-[#FB7185] bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/30 rounded-xl">
           {error}
         </div>
       )}
@@ -162,22 +169,36 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
           selectedCohortKey={selectedCohortKey}
           onSelectCohort={setSelectedCohortKey}
           pinBusy={pinBusy}
+          isViewer={userRole === "viewer"}
           onPinGolden={handlePinGolden}
           onUnpinGolden={handleUnpinGolden}
           onNavigate={onNavigate}
+          onOpenAssetDrawer={onOpenAssetDrawer}
         />
       )}
 
       {subTab === "dependencies" && (
-        <AppDependencyPanel depMap={depMap} onNavigate={onNavigate} />
+        <AppDependencyPanel
+          depMap={depMap}
+          onNavigate={onNavigate}
+          onOpenAssetDrawer={onOpenAssetDrawer}
+        />
       )}
 
       {subTab === "simulator" && (
-        <PatchSimulatorPanel totalAssetCount={assets.length} onError={setError} />
+        <PatchSimulatorPanel
+          totalAssetCount={assets.length}
+          onError={setError}
+          onOpenAssetDrawer={onOpenAssetDrawer}
+        />
       )}
 
       {subTab === "ghosts" && (
-        <GhostSoftwarePanel ghostData={ghostData} onNavigate={onNavigate} />
+        <GhostSoftwarePanel
+          ghostData={ghostData}
+          onNavigate={onNavigate}
+          onOpenAssetDrawer={onOpenAssetDrawer}
+        />
       )}
     </div>
   );

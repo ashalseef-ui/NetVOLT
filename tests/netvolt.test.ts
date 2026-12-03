@@ -45,6 +45,12 @@ import {
   parseModbusDeviceIdResponse,
 } from "../server/collectors/industrialCollector.js";
 import { computeScanSafeLocalCidrs } from "../server/collectors/arpCollector.js";
+import {
+  extractUpnpXmlMetadata,
+  parseMdnsResponsePacket,
+} from "../server/collectors/udpDiscoveryCollector.js";
+import { isPrivateRandomizedMac, lookupMacVendor } from "../server/oui.js";
+import { inferRoleFromPorts } from "../server/services/scan/hostScanner.js";
 
 function makeTempDbPath(name: string): { dir: string; dbPath: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `netvolt-test-${name}-`));
@@ -172,8 +178,10 @@ test("Stage 2 & 3: Recorded SNMP walk fixture -> FDB/LLDP stitching -> Netdisco 
       mac: "00:1A:2B:3C:4D:5E",
       vendor: "Lenovo",
       role: "workstation",
+      serial_number: "SN-FIN-4209",
       sourceMethod: "ARP+TCP",
     });
+    assetsRepo.updateUserFields(workstation.id, { asset_tag: "FIN-TAG-42" });
 
     // Simulated recorded SNMP walk from sw-access-02:
     // Port 1 (ifIndex 101): Gi1/0/1 access port on VLAN 10 learning ws-finance-42 MAC (00:1A:2B:3C:4D:5E -> decimal 0.26.43.60.77.94)
@@ -259,6 +267,17 @@ test("Stage 2 & 3: Recorded SNMP walk fixture -> FDB/LLDP stitching -> Netdisco 
     assert.equal(trace[0].vlan_id, 10);
     assert.equal(trace[0].is_uplink, false);
     assert.equal(trace[0].matched_ip, "10.10.10.42");
+    assert.equal(trace[0].matched_serial, "SN-FIN-4209");
+    assert.equal(trace[0].matched_asset_tag, "FIN-TAG-42");
+    assert.ok((trace[0].confidence ?? 0) >= 80);
+
+    const traceBySerial = mapper.traceQuery("SN-FIN-4209");
+    assert.equal(traceBySerial.length, 1);
+    assert.equal(traceBySerial[0].matched_ip, "10.10.10.42");
+
+    const traceByTag = mapper.traceQuery("FIN-TAG-42");
+    assert.equal(traceByTag.length, 1);
+    assert.equal(traceByTag[0].matched_hostname, "ws-finance-42");
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1123,6 +1142,94 @@ test("Hardening: SNMP community masking in OpsRepo & ScanCoordinator, Nmap input
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Mobile & LAN discovery: RFC 1035 mDNS parser with compression pointers, UPnP XML, mobile OUIs, and role inference", () => {
+  // 1. Build a raw mDNS response packet containing:
+  //    PTR _device-info._tcp.local -> John's iPhone._device-info._tcp.local (with compression pointer)
+  //    TXT model=iPhone16,2 osvers=18.1
+  //    A 192.168.1.77 -> Johns-iPhone.local
+  const encLabel = (s: string) => {
+    const b = Buffer.from(s, "utf8");
+    return Buffer.concat([Buffer.from([b.length]), b]);
+  };
+  const header = Buffer.from([
+    0x00, 0x00, // txId
+    0x84, 0x00, // response + authoritative
+    0x00, 0x00, // qd = 0
+    0x00, 0x03, // an = 3 (A + SRV + TXT)
+    0x00, 0x00,
+    0x00, 0x00,
+  ]);
+  const rr1Name = Buffer.concat([encLabel("Johns-iPhone"), encLabel("local"), Buffer.from([0x00])]);
+  const rr1 = Buffer.concat([
+    rr1Name,
+    Buffer.from([0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x04, 192, 168, 1, 77]),
+  ]);
+
+  // SRV record pointing to compressed offset 12 (Johns-iPhone.local)
+  const svcName = Buffer.concat([
+    encLabel("Johns iPhone"),
+    encLabel("_companion-link"),
+    encLabel("_tcp"),
+    Buffer.from([0xc0, 25]), // pointer to "local" inside rr1Name (12 + 1 + 12 = 25)
+  ]);
+  const srvRdata = Buffer.from([0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0xc0, 12]);
+  const rr2 = Buffer.concat([
+    svcName,
+    Buffer.from([0x00, 0x21, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, srvRdata.length]),
+    srvRdata,
+  ]);
+
+  const txt1 = Buffer.from("model=iPhone16,2", "utf8");
+  const txt2 = Buffer.from("osvers=18.1", "utf8");
+  const txtRdata = Buffer.concat([
+    Buffer.from([txt1.length]),
+    txt1,
+    Buffer.from([txt2.length]),
+    txt2,
+  ]);
+  const rr3 = Buffer.concat([
+    Buffer.from([0xc0, 12]), // compressed name Johns-iPhone.local
+    Buffer.from([0x00, 0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, txtRdata.length]),
+    txtRdata,
+  ]);
+
+  const mdns = parseMdnsResponsePacket(Buffer.concat([header, rr1, rr2, rr3]));
+  assert.ok(mdns);
+  assert.deepEqual(mdns.ipv4s, ["192.168.1.77"]);
+  assert.ok(mdns.hostnames.includes("Johns-iPhone.local"));
+  assert.equal(mdns.txt.model, "iPhone16,2");
+  assert.equal(mdns.txt.osvers, "18.1");
+
+  // 2. UPnP device XML metadata parser
+  const upnp = extractUpnpXmlMetadata(`<?xml version="1.0"?>
+    <root><device>
+      <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+      <friendlyName>Pixel 9 Pro</friendlyName>
+      <manufacturer>Google, Inc.</manufacturer>
+      <modelName>Pixel 9 Pro</modelName>
+      <modelNumber>GEC77</modelNumber>
+      <serialNumber>PX992811</serialNumber>
+    </device></root>`);
+  assert.equal(upnp.friendlyName, "Pixel 9 Pro");
+  assert.equal(upnp.manufacturer, "Google, Inc.");
+  assert.equal(upnp.model, "Pixel 9 Pro (GEC77)");
+  assert.equal(upnp.serialNumber, "PX992811");
+
+  // 3. Mobile OUI vendor & randomized Wi-Fi MAC detection
+  assert.equal(lookupMacVendor("F4:5C:89:11:22:33"), "Apple, Inc.");
+  assert.equal(lookupMacVendor("20:64:32:44:55:66"), "Samsung Electronics");
+  assert.equal(lookupMacVendor("A0:91:A2:AA:BB:CC"), "OnePlus Technology");
+  assert.equal(isPrivateRandomizedMac("DA:12:34:56:78:9A"), true);
+  assert.equal(lookupMacVendor("DA:12:34:56:78:9A"), "Private / Randomized Wi-Fi MAC");
+
+  // 4. Mobile role inference
+  assert.equal(inferRoleFromPorts([{ port: 62078, protocol: "tcp", name: "iphone-sync" }]), "mobile");
+  assert.equal(inferRoleFromPorts([{ port: 5555, protocol: "tcp", name: "adb" }]), "mobile");
+  assert.equal(inferRoleFromPorts([], "Galaxy-S24-Ultra.local"), "mobile");
+  assert.equal(inferRoleFromPorts([], "192.168.1.88", "OnePlus Technology"), "mobile");
+});
+
 
 
 

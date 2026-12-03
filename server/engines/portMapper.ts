@@ -50,14 +50,25 @@ export class PortMapper {
       macCountPerSwitchPort.set(key, (macCountPerSwitchPort.get(key) || 0) + 1);
     }
 
-    // Build MAC <-> IP/Hostname lookups from Assets + ARP
-    const macToInfo = new Map<string, { ip: string | null; hostname: string | null; vendor: string }>();
+    // Build MAC <-> IP/Hostname/Serial/Asset Tag lookups from Assets + ARP
+    const macToInfo = new Map<
+      string,
+      {
+        ip: string | null;
+        hostname: string | null;
+        vendor: string;
+        serial_number: string;
+        asset_tag: string;
+      }
+    >();
     for (const a of assets) {
       if (a.mac && a.mac !== "Unknown") {
         macToInfo.set(a.mac.toUpperCase(), {
           ip: a.ip,
           hostname: a.hostname,
           vendor: a.vendor,
+          serial_number: a.serial_number || "",
+          asset_tag: a.asset_tag || "",
         });
       }
     }
@@ -69,6 +80,8 @@ export class PortMapper {
           ip: arp.ip_address,
           hostname: matchedAsset?.hostname || null,
           vendor: lookupMacVendor(mac),
+          serial_number: matchedAsset?.serial_number || "",
+          asset_tag: matchedAsset?.asset_tag || "",
         });
       }
     }
@@ -98,6 +111,8 @@ export class PortMapper {
         mac.toLowerCase().includes(query) ||
         (info?.ip && info.ip.toLowerCase().includes(query)) ||
         (info?.hostname && info.hostname.toLowerCase().includes(query)) ||
+        (info?.serial_number && info.serial_number.toLowerCase().includes(query)) ||
+        (info?.asset_tag && info.asset_tag.toLowerCase().includes(query)) ||
         vendor.toLowerCase().includes(query) ||
         String(f.vlan_id ?? "").includes(query) ||
         f.port_name.toLowerCase().includes(query)
@@ -129,12 +144,22 @@ export class PortMapper {
       if (!sw) continue;
       const iface = best.interface_id ? ifById.get(best.interface_id) : undefined;
       const info = macToInfo.get(mac.toUpperCase());
+      const macFanout = macCountPerSwitchPort.get(`${best.switch_asset_id}:${best.port_name}`) || 1;
+      const confidence = best.stale
+        ? 55
+        : iface && !iface.is_uplink && macFanout <= 2
+        ? info?.ip
+          ? 96
+          : 88
+        : 74;
 
       results.push({
         query: rawQuery,
         matched_mac: mac,
         matched_ip: info?.ip || null,
         matched_hostname: info?.hostname || null,
+        matched_serial: info?.serial_number || null,
+        matched_asset_tag: info?.asset_tag || null,
         vendor: info?.vendor || lookupMacVendor(mac),
         vlan_id: best.vlan_id ?? iface?.vlan_id ?? null,
         switch_asset_id: sw.id,
@@ -146,6 +171,7 @@ export class PortMapper {
         speed_mbps: iface?.speed_mbps ?? null,
         is_uplink: Boolean(iface?.is_uplink),
         uplink_path: getUplinkPath(sw.id),
+        confidence,
         stale: best.stale,
         last_seen: best.last_seen,
       });

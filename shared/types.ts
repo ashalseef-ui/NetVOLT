@@ -6,6 +6,7 @@ export type DeviceRole =
   | "firewall"
   | "server"
   | "workstation"
+  | "mobile"
   | "printer"
   | "ap"
   | "storage"
@@ -450,6 +451,8 @@ export interface PortTraceResult {
   matched_mac: string | null;
   matched_ip: string | null;
   matched_hostname: string | null;
+  matched_serial?: string | null;
+  matched_asset_tag?: string | null;
   vendor: string;
   vlan_id: number | null;
   switch_asset_id: string;
@@ -461,6 +464,7 @@ export interface PortTraceResult {
   speed_mbps: number | null;
   is_uplink: boolean;
   uplink_path: string[];
+  confidence?: number;
   stale: boolean;
   last_seen: string;
 }

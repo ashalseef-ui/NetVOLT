@@ -1,16 +1,37 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Server, Trash2 } from "lucide-react";
+import { BookmarkPlus, Clock, PanelRightOpen, Server, Trash2, X } from "lucide-react";
 import { apiFetch } from "../api/client";
+import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { EmptyState } from "../components/common/EmptyState";
 import { StatusLabel } from "../components/common/StatusLabel";
+import { ToastMessage } from "../components/common/ToastContainer";
 import { Asset, CredentialSummary, DeviceRole, WorkspaceTab } from "../types/netvolt";
+import {
+  SavedFilterPreset,
+  deleteSavedFilterPreset,
+  formatHumanError,
+  getRecentAssets,
+  getSavedFilters,
+  recordRecentAsset,
+  saveFilterPreset,
+} from "../utils/cockpit";
 import { AssetDossierData, AssetDossierPanel } from "./assets/AssetDossierPanel";
+
+export interface AssetsInitialFilter {
+  state?: "all" | "up" | "down";
+  role?: string;
+}
 
 interface AssetsViewProps {
   assets: Asset[];
   credentials?: CredentialSummary[];
   initialSelectedIp?: string | null;
+  initialFilter?: AssetsInitialFilter | null;
+  userRole?: "admin" | "viewer" | null;
   onClearInitialSelectedIp?: () => void;
+  onClearInitialFilter?: () => void;
+  onOpenAssetDrawer?: (ipOrId: string) => void;
+  onNotify?: (toast: Omit<ToastMessage, "id">) => void;
   onRefresh: () => Promise<void>;
   onNavigate: (tab: WorkspaceTab) => void;
 }
@@ -19,16 +40,29 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   assets,
   credentials = [],
   initialSelectedIp,
+  initialFilter,
+  userRole = "admin",
   onClearInitialSelectedIp,
+  onClearInitialFilter,
+  onOpenAssetDrawer,
+  onNotify,
   onRefresh,
   onNavigate,
 }) => {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
+  const [stateFilter, setStateFilter] = useState<"all" | "up" | "down">("all");
   const [sortBy, setSortBy] = useState<"ip" | "hostname" | "role">("ip");
   const [selectedIp, setSelectedIp] = useState<string | null>(initialSelectedIp || null);
   const [dossier, setDossier] = useState<AssetDossierData | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [savedPresets, setSavedPresets] = useState<SavedFilterPreset[]>(() =>
+    getSavedFilters("assets")
+  );
+  const [presetName, setPresetName] = useState("");
+  const [showPresetForm, setShowPresetForm] = useState(false);
+  const [pendingDeleteIp, setPendingDeleteIp] = useState<string | null>(null);
 
   const [editHostname, setEditHostname] = useState("");
   const [editRole, setEditRole] = useState<DeviceRole>("unknown");
@@ -37,6 +71,9 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const [editTags, setEditTags] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const isViewer = userRole === "viewer";
+  const recentAssets = useMemo(() => getRecentAssets(), [selectedIp, assets.length]);
+
   useEffect(() => {
     if (initialSelectedIp) {
       setSelectedIp(initialSelectedIp);
@@ -44,16 +81,26 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     }
   }, [initialSelectedIp, onClearInitialSelectedIp]);
 
+  useEffect(() => {
+    if (initialFilter) {
+      if (initialFilter.state) setStateFilter(initialFilter.state);
+      if (initialFilter.role) setRoleFilter(initialFilter.role);
+      onClearInitialFilter?.();
+    }
+  }, [initialFilter, onClearInitialFilter]);
+
   const parseIpNumeric = (ipStr: string): number => {
     const parts = ipStr.split(".").map(Number);
     if (parts.length !== 4 || parts.some(isNaN)) return 0;
-    return (parts[0] * 16777216) + (parts[1] * 65536) + (parts[2] * 256) + parts[3];
+    return parts[0] * 16777216 + parts[1] * 65536 + parts[2] * 256 + parts[3];
   };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const res = assets.filter((a) => {
       if (roleFilter !== "all" && a.role !== roleFilter) return false;
+      if (stateFilter === "up" && a.state !== "up") return false;
+      if (stateFilter === "down" && a.state !== "down") return false;
       if (!q) return true;
       const indText = (a.industrial_info || [])
         .map((r) => `${r.protocol} ${r.vendor || ""} ${r.productName || ""}`)
@@ -84,16 +131,17 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         return a.role.localeCompare(b.role);
       }
     });
-  }, [assets, search, roleFilter, sortBy]);
+  }, [assets, search, roleFilter, stateFilter, sortBy]);
 
   useEffect(() => {
     if (!selectedIp) {
       setDossier(null);
       return;
     }
-    void apiFetch(`/api/assets/${encodeURIComponent(selectedIp)}/dossier`)
+    void apiFetch<AssetDossierData>(`/api/assets/${encodeURIComponent(selectedIp)}/dossier`)
       .then((d) => {
         setDossier(d);
+        recordRecentAsset(d.asset);
         setEditHostname(d.asset.hostname);
         setEditRole(d.asset.role);
         setEditAssetTag(d.asset.asset_tag || "");
@@ -105,7 +153,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
 
   const handleSaveUserEdits = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dossier) return;
+    if (!dossier || isViewer) return;
     setActionError(null);
     setSaving(true);
     try {
@@ -124,22 +172,61 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         `/api/assets/${encodeURIComponent(dossier.asset.ip)}/dossier`
       );
       setDossier(updated);
-    } catch (err: any) {
-      setActionError(err?.message || "Failed to save device edits");
+      onNotify?.({
+        tone: "success",
+        title: "Asset metadata updated",
+        detail: `${dossier.asset.hostname || dossier.asset.ip} edits saved.`,
+      });
+    } catch (err: unknown) {
+      const msg = formatHumanError(err, "Failed to save device edits");
+      setActionError(msg);
+      onNotify?.({ tone: "error", title: "Save failed", detail: msg });
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteAsset = async (ip: string) => {
+  const confirmDeleteAsset = async () => {
+    if (!pendingDeleteIp || isViewer) return;
+    const ip = pendingDeleteIp;
+    setPendingDeleteIp(null);
     setActionError(null);
     try {
       await apiFetch(`/api/devices/${encodeURIComponent(ip)}`, { method: "DELETE" });
       if (selectedIp === ip) setSelectedIp(null);
       await onRefresh();
-    } catch (err: any) {
-      setActionError(err?.message || `Failed to delete asset ${ip}`);
+      onNotify?.({ tone: "info", title: "Asset removed", detail: `${ip} removed from inventory.` });
+    } catch (err: unknown) {
+      const msg = formatHumanError(err, `Failed to remove asset ${ip}`);
+      setActionError(msg);
+      onNotify?.({ tone: "error", title: "Remove failed", detail: msg });
     }
+  };
+
+  const handleSavePreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!presetName.trim()) return;
+    const next = saveFilterPreset({
+      id: `asset-filter-${Date.now()}`,
+      scope: "assets",
+      name: presetName.trim(),
+      payload: {
+        role: roleFilter,
+        state: stateFilter,
+        search: search.trim(),
+      },
+    });
+    setSavedPresets(next);
+    setPresetName("");
+    setShowPresetForm(false);
+    onNotify?.({ tone: "success", title: "Asset filter saved", detail: "Available in bar & Ctrl+K palette." });
+  };
+
+  const applyPreset = (preset: SavedFilterPreset) => {
+    setRoleFilter(typeof preset.payload.role === "string" ? preset.payload.role : "all");
+    const st = preset.payload.state;
+    setStateFilter(st === "up" || st === "down" ? st : "all");
+    setSearch(typeof preset.payload.search === "string" ? preset.payload.search : "");
   };
 
   if (assets.length === 0) {
@@ -148,6 +235,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         icon={Server}
         title="No assets discovered yet"
         description="Run a discovery scan with SNMP, SSH, WinRM, Industrial/OT, or TCP/ICMP probes to populate endpoint hardware, OS details, and software inventory."
+        steps={["Detect subnet", "Run SNMP or endpoint audit", "Inspect asset dossier"]}
         actionLabel="Launch Discovery Scan"
         onAction={() => onNavigate("discovery")}
       />
@@ -158,11 +246,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Devices, Hardware & Endpoint Inventory
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+            Asset Inventory &amp; Full Dossiers
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-            Agentless OS, kernel, firmware, hardware components, software versions, and industrial/OT telemetry.
+          <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-0.5">
+            Showing <span className="font-mono tabular-nums font-semibold">{filtered.length}</span> of{" "}
+            <span className="font-mono tabular-nums">{assets.length}</span> discovered device(s) · agentless OS, firmware, and OT telemetry.
           </p>
         </div>
 
@@ -172,13 +261,35 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter IP, host, MAC, OS, firmware, OT..."
-            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-md w-56"
+            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg w-56 text-slate-900 dark:text-[#F8FAFC]"
           />
+          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-[11px]">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "up", label: "Online" },
+                { id: "down", label: "Offline" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStateFilter(opt.id)}
+                className={`px-2.5 py-1 rounded-md font-medium cursor-pointer whitespace-nowrap ${
+                  stateFilter === opt.id
+                    ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE]"
+                    : "text-slate-600 dark:text-[#94A3B8]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <select
             aria-label="Sort assets"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+            onChange={(e) => setSortBy(e.target.value as "ip" | "hostname" | "role")}
+            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           >
             <option value="ip">Sort by IP Address</option>
             <option value="hostname">Sort by Hostname</option>
@@ -188,11 +299,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             aria-label="Filter assets by role"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-md"
+            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           >
             <option value="all">All Roles</option>
             <option value="server">Server</option>
             <option value="workstation">Workstation</option>
+            <option value="mobile">Mobile (iOS / Android)</option>
             <option value="switch">Switch</option>
             <option value="router">Router</option>
             <option value="firewall">Firewall</option>
@@ -206,97 +318,206 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             <option value="camera">IP Camera / NVR</option>
             <option value="iot">Industrial IoT / BMS</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setShowPresetForm((v) => !v)}
+            className="px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] hover:border-cyan-500/40 rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap text-slate-700 dark:text-[#E2E8F0]"
+          >
+            <BookmarkPlus className="w-3.5 h-3.5 text-cyan-600 dark:text-[#22D3EE]" />
+            <span>Save Filter</span>
+          </button>
         </div>
       </div>
 
+      {showPresetForm && (
+        <form
+          onSubmit={handleSavePreset}
+          className="flex items-center gap-2 flex-wrap p-3 bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs"
+        >
+          <input
+            type="text"
+            value={presetName}
+            onChange={(e) => setPresetName(e.target.value)}
+            placeholder="Preset name (e.g. Offline Switches)"
+            className="px-3 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg w-60"
+          />
+          <button
+            type="submit"
+            className="px-3 py-1.5 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            Save Preset
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPresetForm(false)}
+            className="px-2.5 py-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-[#F8FAFC] cursor-pointer"
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
+      {(savedPresets.length > 0 || recentAssets.length > 0) && (
+        <div className="flex items-center justify-between gap-3 flex-wrap text-[11px]">
+          {savedPresets.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-slate-500 dark:text-[#94A3B8] font-medium">Saved:</span>
+              {savedPresets.map((preset) => (
+                <span
+                  key={preset.id}
+                  className="inline-flex items-center gap-1 bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className="px-2.5 py-1 font-medium text-slate-700 dark:text-[#E2E8F0] hover:text-cyan-700 dark:hover:text-[#22D3EE] cursor-pointer whitespace-nowrap"
+                  >
+                    {preset.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete preset ${preset.name}`}
+                    onClick={() => setSavedPresets(deleteSavedFilterPreset(preset.id, "assets"))}
+                    className="px-1.5 py-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {recentAssets.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Clock className="w-3 h-3 text-slate-400" />
+              <span className="text-slate-500 dark:text-[#94A3B8] font-medium">Recent:</span>
+              {recentAssets.slice(0, 4).map((r) => (
+                <button
+                  key={r.ip}
+                  type="button"
+                  onClick={() => setSelectedIp(r.ip)}
+                  className="px-2 py-1 font-mono bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] hover:border-cyan-500/40 rounded-lg text-slate-700 dark:text-[#E2E8F0] cursor-pointer whitespace-nowrap"
+                >
+                  {r.hostname !== r.ip ? `${r.hostname} (${r.ip})` : r.ip}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {actionError && (
-        <div className="p-3 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded-md">
+        <div className="p-3 text-xs text-rose-700 dark:text-[#FB7185] border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 rounded-xl">
           {actionError}
         </div>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-        <div className="xl:col-span-2 bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg overflow-x-auto">
+        <div className="xl:col-span-2 bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E2E8F0] dark:border-[#334155] text-slate-500 dark:text-slate-400">
-                <th className="px-4 py-3">IP & Hostname</th>
-                <th className="px-4 py-3">Role & OS / Firmware</th>
-                <th className="px-4 py-3">Hardware & MAC</th>
+              <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                <th className="px-4 py-3">IP &amp; Hostname</th>
+                <th className="px-4 py-3">Role &amp; OS / Firmware</th>
+                <th className="px-4 py-3">Hardware &amp; MAC</th>
                 <th className="px-4 py-3">Ports / Protocols</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3"></th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#334155]">
+            <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06]">
               {filtered.map((a) => (
                 <tr
                   key={a.id}
                   onClick={() => setSelectedIp(a.ip)}
                   className={`cursor-pointer transition-colors ${
                     selectedIp === a.ip
-                      ? "bg-blue-50/70 dark:bg-blue-950/30"
-                      : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
+                      : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
                   }`}
                 >
                   <td className="px-4 py-3">
-                    <div className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                    <div className="font-mono font-medium text-slate-900 dark:text-[#F8FAFC]">
                       {a.ip}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate max-w-[170px]">
+                    <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[170px]">
                       {a.hostname}
                       {a.domain_workgroup ? ` · ${a.domain_workgroup}` : ""}
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-medium uppercase text-[11px] tracking-wide text-slate-800 dark:text-slate-200">
+                    <div className="font-medium uppercase text-[11px] tracking-wide text-slate-800 dark:text-[#E2E8F0]">
                       {a.role}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
+                    <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[180px]">
                       {a.os_version || a.os_family || "-"}
                       {a.architecture ? ` · ${a.architecture}` : ""}
                     </div>
                     {(a.kernel_version || a.firmware_version) && (
-                      <div className="text-[11px] font-mono text-slate-400 truncate max-w-[180px]">
+                      <div className="text-[11px] font-mono text-slate-400 dark:text-[#64748B] truncate max-w-[180px]">
                         {a.kernel_version || `FW ${a.firmware_version}`}
                       </div>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="truncate max-w-[160px] text-slate-800 dark:text-slate-200">
+                    <div className="truncate max-w-[160px] text-slate-800 dark:text-[#E2E8F0]">
                       {[a.manufacturer, a.model].filter(Boolean).join(" ") || a.vendor}
                     </div>
-                    <div className="font-mono text-[11px] text-slate-500">{a.mac}</div>
+                    <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8]">{a.mac}</div>
                   </td>
-                  <td className="px-4 py-3 font-mono tabular-nums">
+                  <td className="px-4 py-3 font-mono tabular-nums text-slate-700 dark:text-[#E2E8F0]">
                     <div>
                       {a.open_ports.slice(0, 4).map((p) => p.port).join(", ") || "-"}
                       {a.open_ports.length > 4 ? ` +${a.open_ports.length - 4}` : ""}
                     </div>
                     {a.industrial_info && a.industrial_info.length > 0 && (
-                      <div className="text-[11px] text-[#2563EB] truncate max-w-[140px]">
+                      <div className="text-[11px] text-violet-600 dark:text-[#A78BFA] truncate max-w-[140px]">
                         {a.industrial_info.map((r) => r.protocol.toUpperCase()).join(", ")}
                       </div>
                     )}
                   </td>
                   <td className="px-4 py-3">
                     <StatusLabel
-                      tone={a.state === "down" ? "critical" : a.lifecycle_state === "stale" ? "warning" : "nominal"}
+                      tone={
+                        a.state === "down"
+                          ? "critical"
+                          : a.lifecycle_state === "stale"
+                          ? "warning"
+                          : "nominal"
+                      }
                       label={a.state === "down" ? "Down" : a.lifecycle_state === "stale" ? "Stale" : "Up"}
                     />
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDeleteAsset(a.ip);
-                      }}
-                      aria-label={`Delete ${a.ip}`}
-                      className="p-1 text-slate-400 hover:text-[#DC2626] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
+                      {onOpenAssetDrawer && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenAssetDrawer(a.ip);
+                          }}
+                          title="Open slide-over drawer"
+                          aria-label={`Inspect ${a.ip} in drawer`}
+                          className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
+                        >
+                          <PanelRightOpen className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {!isViewer && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDeleteIp(a.ip);
+                          }}
+                          aria-label={`Delete ${a.ip}`}
+                          className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-[#FB7185] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -307,6 +528,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         <AssetDossierPanel
           dossier={dossier}
           credentials={credentials}
+          isViewer={isViewer}
           editHostname={editHostname}
           setEditHostname={setEditHostname}
           editRole={editRole}
@@ -324,6 +546,15 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           onDossierUpdated={(d) => setDossier(d)}
         />
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteIp)}
+        title="Remove asset from inventory?"
+        description={`Removing ${pendingDeleteIp || "this asset"} deletes its collected ports, interfaces, software snapshots, and CMDB rack placement until discovered again.`}
+        confirmLabel="Remove Asset"
+        onConfirm={() => void confirmDeleteAsset()}
+        onCancel={() => setPendingDeleteIp(null)}
+      />
     </div>
   );
 };

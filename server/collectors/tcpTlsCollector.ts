@@ -40,11 +40,15 @@ export const WELL_KNOWN_SERVICES: Record<number, string> = {
   4840: "opc-ua",
   5000: "upnp",
   5432: "postgresql",
+  5555: "adb",
   5900: "vnc",
   5985: "winrm-http",
   5986: "winrm-https",
   6379: "redis",
+  7000: "airplay",
   8000: "http-alt",
+  8008: "googlecast-http",
+  8009: "googlecast-tls",
   8080: "http-proxy",
   8443: "https-alt",
   8883: "mqtt-tls",
@@ -54,10 +58,12 @@ export const WELL_KNOWN_SERVICES: Record<number, string> = {
   27017: "mongodb",
   44818: "ethernetip-cip",
   47808: "bacnet-ip",
+  49152: "upnp-igd",
+  62078: "iphone-sync",
 };
 
-const HTTP_PORTS = new Set([80, 3000, 5000, 8000, 8080, 8081, 8888, 9000]);
-const TLS_PORTS = new Set([443, 465, 636, 993, 995, 5986, 8443, 8883]);
+const HTTP_PORTS = new Set([80, 3000, 5000, 8000, 8008, 8080, 8081, 8888, 9000]);
+const TLS_PORTS = new Set([443, 465, 636, 993, 995, 5986, 8009, 8443, 8883, 62078]);
 
 async function inspectTlsCertificate(
   ip: string,
@@ -137,7 +143,29 @@ function probeSingleTcpPort(
       let product: string | undefined;
       const trimmedBanner = sanitizeNetworkText(receivedData, 240);
 
-      if (trimmedBanner) {
+      if (port === 8008 && receivedData.includes("{")) {
+        try {
+          const jsonStart = receivedData.indexOf("{");
+          const parsed = JSON.parse(receivedData.slice(jsonStart)) as {
+            name?: string;
+            device_info?: { manufacturer?: string; model_name?: string };
+            build_info?: { cast_build_revision?: string };
+          };
+          const parts = [
+            parsed.name,
+            parsed.device_info?.manufacturer,
+            parsed.device_info?.model_name,
+            parsed.build_info?.cast_build_revision,
+          ].filter(Boolean);
+          if (parts.length > 0) {
+            product = sanitizeNetworkText(parts.join(" · "), 96);
+          }
+        } catch {
+          // ignore non-JSON HTTP response
+        }
+      }
+
+      if (!product && trimmedBanner) {
         if (trimmedBanner.startsWith("SSH-")) {
           product = trimmedBanner.split(/\r?\n/)[0].slice(0, 64);
         } else if (trimmedBanner.startsWith("HTTP/") || trimmedBanner.startsWith("RTSP/")) {
@@ -171,17 +199,22 @@ function probeSingleTcpPort(
 
     socket.on("connect", () => {
       isOpen = true;
-      if (HTTP_PORTS.has(port)) {
+      if (port === 8008) {
+        socket.write(
+          `GET /setup/eureka_info?params=device_info,name,build_info HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n`
+        );
+      } else if (HTTP_PORTS.has(port)) {
         socket.write(`HEAD / HTTP/1.0\r\nHost: ${ip}\r\nConnection: close\r\n\r\n`);
       } else if (port === 554) {
         socket.write(`OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n`);
       }
-      setTimeout(() => void finish(true), 220);
+      setTimeout(() => void finish(true), port === 8008 ? 350 : 220);
     });
 
     socket.on("data", (chunk) => {
       receivedData += chunk.toString("utf8");
-      if (receivedData.length >= 256) {
+      const maxBuf = port === 8008 ? 2048 : 256;
+      if (receivedData.length >= maxBuf) {
         void finish(true);
       }
     });

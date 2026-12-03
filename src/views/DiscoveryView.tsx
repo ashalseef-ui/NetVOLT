@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { Play, RefreshCw, Square } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { apiFetch } from "../api/client";
-import { StatusLabel } from "../components/common/StatusLabel";
+import { ToastMessage } from "../components/common/ToastContainer";
 import {
   CredentialSummary,
   LocalInterfaceInfo,
@@ -10,10 +10,24 @@ import {
   ScanTask,
   ScannerCapability,
   Subnet,
+  WorkspaceTab,
 } from "../types/netvolt";
+import { formatHumanError } from "../utils/cockpit";
 import { LocalAgentCard } from "./discovery/LocalAgentCard";
 import { SavedSubnetsPanel } from "./discovery/SavedSubnetsPanel";
 import { ScanSchedulesPanel } from "./discovery/ScanSchedulesPanel";
+import {
+  CredentialsStep,
+  DEPTH_PRESETS,
+  DepthPreset,
+  DepthStep,
+  DiscoveryDepthId,
+  LiveScanStep,
+  ReviewStep,
+  ScopeModeId,
+  ScopeStep,
+  estimateTargetHostCount,
+} from "./discovery/DiscoveryWizardSteps";
 
 interface DiscoveryViewProps {
   subnets: Subnet[];
@@ -25,25 +39,20 @@ interface DiscoveryViewProps {
   suggestedTargets: string[];
   isCloudContainer: boolean;
   initialTarget?: string;
+  userRole?: "admin" | "viewer" | null;
+  vaultStatus?: { protection_mode?: string; master_unlocked?: boolean };
+  onNavigate?: (tab: WorkspaceTab) => void;
+  onNotify?: (toast: Omit<ToastMessage, "id">) => void;
   onRefreshAll: () => Promise<void>;
 }
 
-const PORT_PRESETS = [
-  { label: "IT Core", ports: "22,80,443,161,445,3389,5985,8080" },
-  {
-    label: "Endpoints",
-    ports: "21,22,80,135,139,443,445,1433,3306,3389,5432,5900,5985,5986,8080",
-  },
-  {
-    label: "Industrial / OT",
-    ports: "22,80,102,161,443,502,554,623,1883,2222,4840,8883,20000,44818,47808",
-  },
-  {
-    label: "Full Suite",
-    ports:
-      "21,22,23,80,102,135,139,161,443,445,502,554,623,1433,1883,2222,3306,3389,4840,5432,5900,5985,5986,8080,8443,8883,9100,20000,44818,47808",
-  },
-];
+const WIZARD_STEPS = [
+  { id: 1, label: "Scope" },
+  { id: 2, label: "Depth" },
+  { id: 3, label: "Credentials" },
+  { id: 4, label: "Review" },
+  { id: 5, label: "Live Scan" },
+] as const;
 
 export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   subnets,
@@ -55,6 +64,10 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   suggestedTargets,
   isCloudContainer,
   initialTarget,
+  userRole = "admin",
+  vaultStatus,
+  onNavigate,
+  onNotify,
   onRefreshAll,
 }) => {
   const localLanInterfaces = interfaces.filter(
@@ -75,6 +88,23 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     return "127.0.0.1";
   };
 
+  const activeScan = scans.find((s) => s.status === "running") || scans[0] || null;
+
+  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(() => {
+    if (initialTarget) return 2;
+    if (scans.some((s) => s.status === "running")) return 5;
+    return 1;
+  });
+  const [scopeMode, setScopeMode] = useState<ScopeModeId>(() =>
+    initialTarget
+      ? initialTarget.includes("/")
+        ? "cidr"
+        : initialTarget.includes("-")
+        ? "ip_range"
+        : "single_device"
+      : "local_net"
+  );
+  const [selectedDepth, setSelectedDepth] = useState<DiscoveryDepthId>("standard_inventory");
   const [targetInput, setTargetInput] = useState(
     () => initialTarget || computePreferredTarget(suggestedTargets, interfaces, subnets)
   );
@@ -87,17 +117,27 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     "icmp",
     "ports",
     "arp",
-    "udp_discovery",
     "snmp",
   ]);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [largeScanCount, setLargeScanCount] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const isViewer = userRole === "viewer";
 
   useEffect(() => {
     if (initialTarget) {
       setTargetInput(initialTarget);
       setUserEditedTarget(true);
+      setScopeMode(
+        initialTarget.includes("/")
+          ? "cidr"
+          : initialTarget.includes("-")
+          ? "ip_range"
+          : "single_device"
+      );
+      setStep(2);
     }
   }, [initialTarget]);
 
@@ -107,7 +147,19 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     if (preferred && (targetInput === "127.0.0.1" || !targetInput.trim() || preferred !== "127.0.0.1")) {
       setTargetInput(preferred);
     }
-  }, [suggestedTargets, interfaces, subnets, userEditedTarget]);
+  }, [suggestedTargets, interfaces, subnets, userEditedTarget, targetInput]);
+
+  const estimatedHosts = useMemo(() => estimateTargetHostCount(targetInput), [targetInput]);
+  const activeDepthPreset = useMemo(
+    () => DEPTH_PRESETS.find((p) => p.id === selectedDepth) || DEPTH_PRESETS[1],
+    [selectedDepth]
+  );
+
+  const handleSelectDepth = (preset: DepthPreset) => {
+    setSelectedDepth(preset.id);
+    setSelectedMethods(preset.methods);
+    setPortsInput(preset.ports);
+  };
 
   const handleAutoDetectNics = async () => {
     setDetectingNics(true);
@@ -118,28 +170,29 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
       const freshIfaces: LocalInterfaceInfo[] = ctx.interfaces || [];
       setTargetInput(computePreferredTarget(freshTargets, freshIfaces, subnets));
       setUserEditedTarget(false);
+      setScopeMode("local_net");
       await onRefreshAll();
-    } catch (err: any) {
-      setScanError(err?.message || "Failed to detect host NICs");
+    } catch (err: unknown) {
+      setScanError(formatHumanError(err, "Failed to detect host NICs"));
     } finally {
       setDetectingNics(false);
     }
   };
 
-  const activeScan = scans.find((s) => s.status === "running") || scans[0] || null;
-
   const toggleMethod = (m: ScanMethod) => {
-    setSelectedMethods((prev) =>
-      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]
-    );
+    setSelectedMethods((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
   };
 
   const handleLaunchScan = async (confirmLarge = false) => {
+    if (isViewer) return;
     setScanError(null);
     setLargeScanCount(null);
     setSubmitting(true);
     try {
-      const targets = targetInput.split(",").map((s) => s.trim()).filter(Boolean);
+      const targets = targetInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       await apiFetch("/api/scan", {
         method: "POST",
         body: JSON.stringify({
@@ -152,11 +205,19 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
         }),
       });
       await onRefreshAll();
+      setStep(5);
+      onNotify?.({
+        tone: "info",
+        title: "Discovery scan launched",
+        detail: `${targets.join(", ")} (${estimatedHosts} host address${estimatedHosts === 1 ? "" : "es"})`,
+      });
     } catch (err: any) {
       if (err?.status === 409 && err?.payload?.requires_confirmation) {
         setLargeScanCount(err.payload.host_count);
       } else {
-        setScanError(err?.message || "Failed to start scan");
+        const msg = formatHumanError(err, "Failed to start scan");
+        setScanError(msg);
+        onNotify?.({ tone: "error", title: "Scan dispatch blocked", detail: msg });
       }
     } finally {
       setSubmitting(false);
@@ -164,259 +225,184 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   };
 
   const handleCancelScan = async (id: string) => {
+    if (isViewer) return;
     setScanError(null);
     try {
       await apiFetch(`/api/scan/${encodeURIComponent(id)}/cancel`, { method: "POST" });
       await onRefreshAll();
-    } catch (err: any) {
-      setScanError(err?.message || "Failed to cancel running scan");
+      onNotify?.({ tone: "warning", title: "Scan cancelled", detail: `Stopped sweep ${id}` });
+    } catch (err: unknown) {
+      setScanError(formatHumanError(err, "Failed to cancel running scan"));
     }
   };
+
+  const selectedCredential = credentials.find((c) => c.id === selectedCredId);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-          Discovery &amp; Scheduler
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+          Guided Network Discovery
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Configure agentless protocol suites, credential bindings, and recurring network audits.
+        <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-1">
+          5-step discovery workflow from scope selection and depth tuning to encrypted vault binding and live scan cockpit.
         </p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-6 space-y-5">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            On-Demand Network Scan
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <div className="flex items-center justify-between mb-1.5 gap-2">
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Target IP / CIDR / Range
-                </label>
-                <button
-                  type="button"
-                  disabled={detectingNics}
-                  onClick={() => void handleAutoDetectNics()}
-                  className="text-[11px] text-[#2563EB] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3 h-3 ${detectingNics ? "animate-spin" : ""}`} />
-                  <span>Detect Local NICs</span>
-                </button>
-              </div>
-              <input
-                type="text"
-                value={targetInput}
-                onChange={(e) => {
-                  setTargetInput(e.target.value);
-                  setUserEditedTarget(true);
-                }}
-                placeholder="Auto-detected local subnet or e.g. 192.168.1.0/24"
-                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
-              />
-              {localLanInterfaces.length > 0 && (
-                <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                  {localLanInterfaces.map((iface) => (
-                    <button
-                      key={`${iface.name}-${iface.address}`}
-                      type="button"
-                      onClick={() => {
-                        setTargetInput(iface.cidr || iface.address);
-                        setUserEditedTarget(true);
-                      }}
-                      className="px-2 py-0.5 text-[11px] font-mono border border-[#E2E8F0] dark:border-[#334155] rounded bg-slate-50 dark:bg-[#0F172A] text-slate-700 dark:text-slate-300 hover:border-[#2563EB] cursor-pointer"
-                      title={`Local NIC ${iface.name} (${iface.address}) MAC ${iface.mac}`}
-                    >
-                      {iface.name}: {iface.cidr}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  TCP Ports (Comma or Range)
-                </label>
-                <div className="flex items-center gap-1.5 text-[11px]">
-                  {PORT_PRESETS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => {
-                        setPortsInput(preset.ports);
-                        if (!selectedMethods.includes("ports")) {
-                          setSelectedMethods((prev) => [...prev, "ports"]);
-                        }
-                      }}
-                      className="text-[#2563EB] hover:underline cursor-pointer whitespace-nowrap"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <input
-                type="text"
-                value={portsInput}
-                onChange={(e) => setPortsInput(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                Vault Credential Profile (SNMPv3 / SSH / WinRM)
-              </label>
-              <select
-                aria-label="Vault credential profile"
-                value={selectedCredId}
-                onChange={(e) => setSelectedCredId(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
-              >
-                <option value="">None (use SNMP community below)</option>
-                {credentials.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.kind})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                Default SNMP v1/v2c Community
-              </label>
-              <input
-                type="text"
-                value={snmpCommunity}
-                onChange={(e) => setSnmpCommunity(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md text-slate-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
-              Protocol &amp; Collector Suite
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {capabilities.map((cap) => {
-                const checked = selectedMethods.includes(cap.id);
+        {/* 5-Step Wizard Panel */}
+        <div className="xl:col-span-2 space-y-5">
+          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-5">
+            {/* Step Progress Rail */}
+            <nav aria-label="Discovery wizard steps" className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {WIZARD_STEPS.map((s) => {
+                const isCurrent = step === s.id;
+                const isPast = step > s.id;
+                const isLiveRunning = s.id === 5 && activeScan?.status === "running";
                 return (
-                  <label
-                    key={cap.id}
-                    className={`flex items-start gap-2.5 p-3 rounded-md border cursor-pointer transition-colors ${
-                      checked
-                        ? "border-[#2563EB] bg-blue-50/50 dark:bg-blue-950/20"
-                        : "border-[#E2E8F0] dark:border-[#334155]"
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setStep(s.id)}
+                    className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                      isCurrent
+                        ? "border-cyan-500 dark:border-[#22D3EE] bg-cyan-50/70 dark:bg-[#22D3EE]/12"
+                        : isPast
+                        ? "border-emerald-400/40 dark:border-[#34D399]/35 bg-emerald-50/40 dark:bg-[#34D399]/8"
+                        : "border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/40"
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleMethod(cap.id)}
-                      className="mt-0.5"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {cap.name}
+                    <div className="text-[10px] font-mono text-slate-500 dark:text-[#64748B] flex items-center justify-between gap-1">
+                      <span>STEP {s.id}</span>
+                      {isLiveRunning && (
+                        <span className="text-cyan-600 dark:text-[#22D3EE] font-semibold">
+                          {activeScan.progress}%
                         </span>
-                        <StatusLabel
-                          tone={cap.available ? "nominal" : "warning"}
-                          label={cap.available ? "Ready" : cap.requiresElevation ? "Fallback" : "Absent"}
-                        />
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        {cap.details}
-                      </p>
+                      )}
                     </div>
-                  </label>
+                    <div
+                      className={`text-xs font-semibold mt-0.5 truncate ${
+                        isCurrent
+                          ? "text-cyan-700 dark:text-[#22D3EE]"
+                          : "text-slate-800 dark:text-[#E2E8F0]"
+                      }`}
+                    >
+                      {s.label}
+                    </div>
+                  </button>
                 );
               })}
-            </div>
-          </div>
+            </nav>
 
-          {largeScanCount !== null && (
-            <div className="p-4 border border-[#D97706] bg-amber-50 dark:bg-amber-950/30 rounded-md flex items-center justify-between gap-4">
-              <div className="text-xs text-amber-900 dark:text-amber-200">
-                Large subnet confirmation: this target expands to <span className="font-mono font-semibold">{largeScanCount}</span> hosts. Confirm to execute?
+            {scanError && (
+              <div className="p-3 text-xs text-rose-700 dark:text-[#FB7185] border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 rounded-xl">
+                {scanError}
               </div>
-              <button
-                type="button"
-                onClick={() => void handleLaunchScan(true)}
-                className="px-3 py-1.5 text-xs font-medium bg-[#D97706] text-white rounded-md whitespace-nowrap cursor-pointer"
-              >
-                Confirm {largeScanCount} Hosts
-              </button>
-            </div>
-          )}
-
-          {scanError && (
-            <div className="p-3 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded-md">
-              {scanError}
-            </div>
-          )}
-
-          <div className="flex items-center gap-3 flex-wrap">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleLaunchScan(false)}
-              className="px-4 py-2 text-xs font-medium text-white bg-[#2563EB] hover:bg-blue-700 rounded-md inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>{submitting ? "Starting..." : "Start Host Discovery"}</span>
-            </button>
-
-            {activeScan && activeScan.status === "running" && (
-              <button
-                type="button"
-                onClick={() => void handleCancelScan(activeScan.id)}
-                className="px-3 py-2 text-xs font-medium text-[#DC2626] border border-[#DC2626]/40 rounded-md inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Square className="w-3.5 h-3.5" />
-                <span>Cancel Active Scan</span>
-              </button>
             )}
-          </div>
 
-          {activeScan && (
-            <div className="pt-4 border-t border-[#E2E8F0] dark:border-[#334155] space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {activeScan.stage}
-                </span>
-                <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                  {activeScan.progress}% · {activeScan.devices_found} found
-                </span>
-              </div>
-              <div className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#2563EB] transition-all duration-150"
-                  style={{ width: `${activeScan.progress}%` }}
-                />
-              </div>
-              <div className="max-h-40 overflow-y-auto bg-slate-50 dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-md p-3 font-mono text-[11px] space-y-1">
-                {activeScan.logs.map((l, i) => (
-                  <div key={i} className="text-slate-700 dark:text-slate-300">
-                    <span className="text-slate-400">[{new Date(l.timestamp).toLocaleTimeString()}]</span>{" "}
-                    <span className={l.level === "warn" ? "text-[#D97706]" : l.level === "error" ? "text-[#DC2626]" : "text-slate-500"}>
-                      {l.level.toUpperCase()}
-                    </span>{" "}
-                    {l.message}
-                  </div>
-                ))}
-              </div>
+            {step === 1 && (
+              <ScopeStep
+                scopeMode={scopeMode}
+                onScopeModeChange={setScopeMode}
+                targetInput={targetInput}
+                onTargetChange={(val) => {
+                  setTargetInput(val);
+                  setUserEditedTarget(true);
+                }}
+                detectingNics={detectingNics}
+                onAutoDetectNics={() => void handleAutoDetectNics()}
+                localLanInterfaces={localLanInterfaces}
+                subnets={subnets}
+                estimatedHosts={estimatedHosts}
+              />
+            )}
+
+            {step === 2 && (
+              <DepthStep
+                selectedDepth={selectedDepth}
+                onSelectDepth={handleSelectDepth}
+                capabilities={capabilities}
+                selectedMethods={selectedMethods}
+                onToggleMethod={toggleMethod}
+                showAdvanced={showAdvanced}
+                onToggleAdvanced={() => setShowAdvanced((v) => !v)}
+                portsInput={portsInput}
+                onPortsChange={setPortsInput}
+              />
+            )}
+
+            {step === 3 && (
+              <CredentialsStep
+                credentials={credentials}
+                selectedCredId={selectedCredId}
+                onCredChange={setSelectedCredId}
+                snmpCommunity={snmpCommunity}
+                onSnmpCommunityChange={setSnmpCommunity}
+                vaultStatus={vaultStatus}
+                onOpenVault={onNavigate ? () => onNavigate("credentials") : undefined}
+              />
+            )}
+
+            {step === 4 && (
+              <ReviewStep
+                depth={activeDepthPreset}
+                targetInput={targetInput}
+                estimatedHosts={estimatedHosts}
+                selectedMethods={selectedMethods}
+                portsInput={portsInput}
+                selectedCredential={selectedCredential}
+                isViewer={isViewer}
+                submitting={submitting}
+                largeScanCount={largeScanCount}
+                onLaunch={(confirmLarge) => void handleLaunchScan(confirmLarge)}
+              />
+            )}
+
+            {step === 5 && (
+              <LiveScanStep
+                activeScan={activeScan}
+                isViewer={isViewer}
+                onCancelScan={(id) => void handleCancelScan(id)}
+                onNavigate={onNavigate}
+              />
+            )}
+
+            {/* Wizard Navigation Footer */}
+            <div className="pt-4 border-t border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={step === 1}
+                onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4 | 5) : s))}
+                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Previous</span>
+              </button>
+              {step < 4 ? (
+                <button
+                  type="button"
+                  onClick={() => setStep((s) => (s < 5 ? ((s + 1) as 1 | 2 | 3 | 4 | 5) : s))}
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Continue</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#22D3EE]" />
+                </button>
+              ) : step === 4 && activeScan ? (
+                <button
+                  type="button"
+                  onClick={() => setStep(5)}
+                  className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>View Live Scan ({activeScan.progress}%)</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
             </div>
-          )}
+          </div>
         </div>
 
-        <div className="space-y-6">
+        {/* Right Column: Local Agent Bridge & Saved Subnets */}
+        <div className="space-y-5">
           {isCloudContainer && (
             <LocalAgentCard
               targetInput={targetInput}
@@ -436,6 +422,8 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
             onSelectCidr={(cidr) => {
               setTargetInput(cidr);
               setUserEditedTarget(true);
+              setScopeMode("saved_subnet");
+              setStep(2);
             }}
             onRefreshAll={onRefreshAll}
           />

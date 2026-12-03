@@ -16,6 +16,7 @@ const VALID_ROLES = new Set<DeviceRole>([
   "firewall",
   "server",
   "workstation",
+  "mobile",
   "printer",
   "ap",
   "storage",

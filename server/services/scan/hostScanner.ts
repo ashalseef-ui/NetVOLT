@@ -1,6 +1,10 @@
 import { pingHost, reverseLookupIp } from "../../collectors/icmpCollector.js";
 import { scanTcpPorts } from "../../collectors/tcpTlsCollector.js";
-import { runUdpDiscoveryProbes } from "../../collectors/udpDiscoveryCollector.js";
+import {
+  fetchUpnpDeviceDescription,
+  runUdpDiscoveryProbes,
+  UdpDiscoveryInfo,
+} from "../../collectors/udpDiscoveryCollector.js";
 import { walkSnmpDevice, SnmpWalkResult } from "../../collectors/snmpCollector.js";
 import { collectSshAudit, EndpointAuditResult } from "../../collectors/sshCollector.js";
 import { collectWindowsAudit } from "../../collectors/winrmCollector.js";
@@ -32,6 +36,7 @@ export interface HostScanContext {
   credSecret: CredentialProfileSecret | null;
   nmapMap: Map<string, { hostname?: string; mac?: string; vendor?: string; ports: OpenPort[] }>;
   kernelArp: Map<string, { ip: string; mac: string; interfaceName?: string }>;
+  lanUdpHints?: Map<string, UdpDiscoveryInfo>;
   staleAfterScans: number;
   snapshotRetention: number;
   assetsRepo: AssetsRepo;
@@ -46,6 +51,8 @@ export interface HostScanOutcome {
   snmpResult?: { asset: Asset; walk: SnmpWalkResult };
 }
 
+const DEFAULT_FALLBACK_PORTS = [22, 80, 443, 445, 3389, 5555, 5985, 8008, 8080, 62078];
+
 export async function probeAndAuditHost(
   ip: string,
   ctx: HostScanContext
@@ -57,6 +64,8 @@ export async function probeAndAuditHost(
   let mac: string | undefined;
   let vendor: string | undefined;
   let role: DeviceRole | undefined;
+  let osFamily: string | undefined;
+  let osVersion: string | undefined;
   let manufacturer: string | undefined;
   let model: string | undefined;
   let serialNumber: string | undefined;
@@ -72,7 +81,7 @@ export async function probeAndAuditHost(
     ctx.ports.length > 0
       ? ctx.ports
       : ctx.useTcpFallbackForIcmp
-      ? [22, 80, 443, 445, 3389, 5985, 8080]
+      ? DEFAULT_FALLBACK_PORTS
       : [];
 
   const runIcmp = scan.methods.includes("icmp") && !ctx.useTcpFallbackForIcmp;
@@ -122,15 +131,40 @@ export async function probeAndAuditHost(
     }
   }
 
+  const lanHint = ctx.lanUdpHints?.get(ip);
+  if (lanHint) {
+    alive = true;
+    hostname = hostname || lanHint.mdnsHostname || lanHint.netbiosName;
+    manufacturer = manufacturer || lanHint.manufacturer;
+    model = model || lanHint.model;
+    serialNumber = serialNumber || lanHint.serialNumber;
+    osFamily = osFamily || lanHint.osFamily;
+    osVersion = osVersion || lanHint.osVersion;
+    role = role || lanHint.roleHint;
+    if (!sources.includes("udp-discovery")) sources.push("mdns-ssdp");
+  }
+
   if (udpPair) {
     const [udpInfo, udpIndRecords] = udpPair;
-    if (udpInfo.netbiosName || udpInfo.mdnsHostname || udpInfo.ssdpServer || udpInfo.mac) {
+    if (
+      udpInfo.netbiosName ||
+      udpInfo.mdnsHostname ||
+      udpInfo.ssdpServer ||
+      udpInfo.mac ||
+      udpInfo.manufacturer ||
+      udpInfo.model
+    ) {
       alive = true;
       hostname = hostname || udpInfo.mdnsHostname || udpInfo.netbiosName;
       domainWorkgroup = domainWorkgroup || udpInfo.netbiosWorkgroup;
       mac = mac || udpInfo.mac;
+      manufacturer = manufacturer || udpInfo.manufacturer;
+      model = model || udpInfo.model;
+      serialNumber = serialNumber || udpInfo.serialNumber;
+      osFamily = osFamily || udpInfo.osFamily;
+      osVersion = osVersion || udpInfo.osVersion;
       role = role || udpInfo.roleHint;
-      sources.push("udp-discovery");
+      if (!sources.includes("udp-discovery")) sources.push("udp-discovery");
     }
     if (udpIndRecords.length > 0) {
       alive = true;
@@ -148,6 +182,19 @@ export async function probeAndAuditHost(
     }
   }
 
+  // Enrich UPnP device XML if multicast SSDP returned a location URL and unicast didn't already parse it
+  const ssdpLocation = lanHint?.ssdpLocation;
+  if (ssdpLocation && (!manufacturer || !model)) {
+    const upnpMeta = await fetchUpnpDeviceDescription(ssdpLocation, ip);
+    if (upnpMeta) {
+      hostname = hostname || upnpMeta.mdnsHostname;
+      manufacturer = manufacturer || upnpMeta.manufacturer;
+      model = model || upnpMeta.model;
+      serialNumber = serialNumber || upnpMeta.serialNumber;
+      role = role || upnpMeta.roleHint;
+    }
+  }
+
   if (openPorts.length > 0) {
     const indTcp = await runIndustrialTcpProbes(ip, openPorts);
     if (indTcp.records.length > 0) {
@@ -161,6 +208,24 @@ export async function probeAndAuditHost(
       }
       extraHardware.push(...indTcp.hardware);
       sources.push("ot-probe");
+    }
+
+    // Mobile & Cast passive banner hints
+    if (openPorts.some((p) => p.port === 62078)) {
+      manufacturer = manufacturer || "Apple, Inc.";
+      osFamily = osFamily || "iOS / iPadOS";
+      if (!role || role === "unknown") role = "mobile";
+    }
+    if (openPorts.some((p) => p.port === 5555)) {
+      osFamily = osFamily || "Android";
+      if (!role || role === "unknown") role = "mobile";
+    }
+    const castPort = openPorts.find((p) => p.port === 8008 && p.product);
+    if (castPort?.product) {
+      const castParts = castPort.product.split(" · ").map((s) => s.trim());
+      if (castParts[0] && !hostname) hostname = castParts[0];
+      if (castParts[1] && !manufacturer) manufacturer = castParts[1];
+      if (castParts[2] && !model) model = castParts[2];
     }
   }
 
@@ -185,6 +250,8 @@ export async function probeAndAuditHost(
       serialNumber = snmpWalk.serialNumber || serialNumber;
       firmwareVersion = snmpWalk.firmwareVersion || firmwareVersion;
       uptime = snmpWalk.system.sysUpTime || uptime;
+      osFamily = snmpWalk.osFamily || osFamily;
+      osVersion = snmpWalk.osVersion || osVersion;
       if (snmpWalk.industrialRecords.length > 0) {
         industrialRecords.push(...snmpWalk.industrialRecords);
       }
@@ -198,11 +265,11 @@ export async function probeAndAuditHost(
   }
 
   if (!hostname) hostname = await reverseLookupIp(ip);
-  if (mac && (!vendor || vendor === "Unknown")) {
+  if (mac && (!vendor || vendor === "Unknown" || vendor === "Unknown Vendor")) {
     vendor = lookupMacVendor(mac);
   }
   if (!role || role === "unknown") {
-    role = inferRoleFromPorts(openPorts, hostname);
+    role = inferRoleFromPorts(openPorts, hostname, vendor || manufacturer, osFamily);
   }
 
   let asset = ctx.assetsRepo.mergeDiscoveredAsset(ip, {
@@ -210,8 +277,8 @@ export async function probeAndAuditHost(
     mac,
     vendor,
     role,
-    os_family: snmpWalk?.osFamily,
-    os_version: snmpWalk?.osVersion,
+    os_family: osFamily,
+    os_version: osVersion,
     firmware_version: firmwareVersion,
     domain_workgroup: domainWorkgroup,
     uptime,
@@ -354,9 +421,17 @@ export async function probeAndAuditHost(
   return { alive: true, snmpResult };
 }
 
-export function inferRoleFromPorts(ports: OpenPort[], hostname?: string): DeviceRole {
+export function inferRoleFromPorts(
+  ports: OpenPort[],
+  hostname?: string,
+  vendor?: string,
+  osFamily?: string
+): DeviceRole {
   const portNums = new Set(ports.map((p) => p.port));
   const h = (hostname || "").toLowerCase();
+  const v = (vendor || "").toLowerCase();
+  const os = (osFamily || "").toLowerCase();
+
   if (h.includes("plc-") || h.includes("-plc") || portNums.has(502) || portNums.has(102) || portNums.has(44818)) return "plc";
   if (h.includes("scada") || h.includes("hmi") || portNums.has(4840) || portNums.has(20000)) return "scada";
   if (h.includes("idrac") || h.includes("ilo") || h.includes("ipmi") || portNums.has(623)) return "bmc";
@@ -367,6 +442,37 @@ export function inferRoleFromPorts(ports: OpenPort[], hostname?: string): Device
   if (h.includes("fw-") || h.includes("pfsense") || h.includes("opnsense")) return "firewall";
   if (h.includes("rt-") || h.includes("gw") || h.includes("router")) return "router";
   if (portNums.has(9100)) return "printer";
+
+  if (
+    portNums.has(62078) ||
+    portNums.has(5555) ||
+    os === "ios" ||
+    os === "ipados" ||
+    os === "ios / ipados" ||
+    os === "android" ||
+    /\b(iphone|ipad|ipod|android|galaxy|pixel|oneplus|xiaomi|redmi|huawei|motorola|xperia)\b/i.test(h)
+  ) {
+    return "mobile";
+  }
+
+  const hasServerOrDesktopPorts =
+    portNums.has(22) ||
+    portNums.has(135) ||
+    portNums.has(139) ||
+    portNums.has(445) ||
+    portNums.has(3389) ||
+    portNums.has(5985) ||
+    portNums.has(5986) ||
+    portNums.has(5432) ||
+    portNums.has(3306);
+
+  if (
+    !hasServerOrDesktopPorts &&
+    /(oneplus|oppo|realme|xiaomi|motorola mobility|sony mobile)/i.test(v)
+  ) {
+    return "mobile";
+  }
+
   if (portNums.has(3389) || portNums.has(5985) || portNums.has(5986)) return "workstation";
   if (portNums.has(22) || portNums.has(80) || portNums.has(443) || portNums.has(5432) || portNums.has(3306)) return "server";
   return "unknown";
