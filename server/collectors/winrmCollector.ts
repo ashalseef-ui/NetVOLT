@@ -6,7 +6,7 @@ import os from "os";
 import { promisify } from "util";
 import { CredentialProfileSecret } from "../types/domain.js";
 import { EndpointAuditResult } from "./sshCollector.js";
-import { sanitizeNetworkText } from "../security/inputSanitizer.js";
+import { escapeXml, sanitizeNetworkText } from "../security/inputSanitizer.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -294,14 +294,22 @@ function encodePowerShellUtf16(script: string): string {
   return Buffer.from(script, "utf16le").toString("base64");
 }
 
+function psSingleQuoteEscape(value: string): string {
+  return value.replace(/'/g, "''");
+}
+
 function buildWindowsInventoryScript(targetIp: string, secret?: CredentialProfileSecret): string {
+  if (!/^[a-zA-Z0-9.:-]+$/.test(targetIp)) {
+    throw new Error("Invalid Windows target host/IP");
+  }
   const isLocal =
     targetIp === "127.0.0.1" || targetIp.toLowerCase() === os.hostname().toLowerCase();
+  const fullUsername = (secret?.domain ? `${secret.domain}\\` : "") + (secret?.username || "Administrator");
   const cimSessionBlock = isLocal
     ? `$sess = $null`
-    : `$secPass = ConvertTo-SecureString '${(secret?.password || "").replace(/'/g, "''")}' -AsPlainText -Force
-$cred = New-Object System.Management.Automation.PSCredential ('${(secret?.domain ? `${secret.domain}\\` : "") + (secret?.username || "Administrator")}', $secPass)
-$sess = New-CimSession -ComputerName '${targetIp}' -Credential $cred -ErrorAction Stop`;
+    : `$secPass = ConvertTo-SecureString '${psSingleQuoteEscape(secret?.password || "")}' -AsPlainText -Force
+$cred = New-Object System.Management.Automation.PSCredential ('${psSingleQuoteEscape(fullUsername)}', $secPass)
+$sess = New-CimSession -ComputerName '${psSingleQuoteEscape(targetIp)}' -Credential $cred -ErrorAction Stop`;
 
   const cimArg = isLocal ? "" : "-CimSession $sess";
   return `
@@ -357,11 +365,15 @@ async function probeWinRmSoap(
   ip: string,
   secret: CredentialProfileSecret
 ): Promise<EndpointAuditResult> {
+  if (!/^[a-zA-Z0-9.:-]+$/.test(ip)) {
+    return { success: false, error: "Invalid WinRM target host/IP", hardware: [], software: [] };
+  }
   const port = secret.useHttps ? 5986 : 5985;
   const proto = secret.useHttps ? https : http;
   const username = secret.domain ? `${secret.domain}\\${secret.username || ""}` : secret.username || "";
   const basicAuth = Buffer.from(`${username}:${secret.password || ""}`, "utf8").toString("base64");
   const msgId = `uuid:${crypto.randomUUID()}`;
+  const scheme = secret.useHttps ? "https" : "http";
 
   const soapEnvelope = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
@@ -369,7 +381,7 @@ async function probeWinRmSoap(
   xmlns:wsman="http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"
   xmlns:wsen="http://schemas.xmlsoap.org/ws/2004/09/enumeration">
   <s:Header>
-    <wsa:To>http://${ip}:${port}/wsman</wsa:To>
+    <wsa:To>${scheme}://${escapeXml(ip)}:${port}/wsman</wsa:To>
     <wsman:ResourceURI s:mustUnderstand="true">http://schemas.microsoft.com/wbem/wsman/1/wmi/root/cimv2/Win32_OperatingSystem</wsman:ResourceURI>
     <wsa:Action s:mustUnderstand="true">http://schemas.xmlsoap.org/ws/2004/09/enumeration/Enumerate</wsa:Action>
     <wsa:MessageID>${msgId}</wsa:MessageID>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Asset, TopologyLink } from "../../types/netvolt";
 
 interface TopologyCanvasProps {
@@ -171,8 +171,6 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   useEffect(() => {
     setPositions(computeInitialPositions(assets, links, layoutMode));
   }, [assets.length, links.length, layoutMode]);
-
-  const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
 
   const handleSvgMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
     if (e.target === activeSvgRef.current) {

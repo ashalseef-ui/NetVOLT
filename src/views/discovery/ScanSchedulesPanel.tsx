@@ -21,30 +21,41 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
   const [schName, setSchName] = useState("");
   const [schTarget, setSchTarget] = useState("");
   const [schInterval, setSchInterval] = useState(60);
+  const [panelError, setPanelError] = useState<string | null>(null);
 
   const handleCreateSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!schName.trim() || !schTarget.trim()) return;
-    await apiFetch("/api/schedules", {
-      method: "POST",
-      body: JSON.stringify({
-        name: schName,
-        targets: schTarget.split(",").map((t) => t.trim()).filter(Boolean),
-        methods: selectedMethods,
-        ports: portsInput,
-        credential_profile_id: selectedCredId || null,
-        interval_minutes: Number(schInterval) || 60,
-        enabled: true,
-      }),
-    });
-    setSchName("");
-    setSchTarget("");
-    await onRefreshAll();
+    setPanelError(null);
+    try {
+      await apiFetch("/api/schedules", {
+        method: "POST",
+        body: JSON.stringify({
+          name: schName,
+          targets: schTarget.split(",").map((t) => t.trim()).filter(Boolean),
+          methods: selectedMethods,
+          ports: portsInput,
+          credential_profile_id: selectedCredId || null,
+          interval_minutes: Number(schInterval) || 60,
+          enabled: true,
+        }),
+      });
+      setSchName("");
+      setSchTarget("");
+      await onRefreshAll();
+    } catch (err: any) {
+      setPanelError(err?.message || "Failed to create schedule");
+    }
   };
 
   const handleDeleteSchedule = async (id: string) => {
-    await apiFetch(`/api/schedules/${id}`, { method: "DELETE" });
-    await onRefreshAll();
+    setPanelError(null);
+    try {
+      await apiFetch(`/api/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await onRefreshAll();
+    } catch (err: any) {
+      setPanelError(err?.message || "Failed to delete schedule");
+    }
   };
 
   return (
@@ -55,6 +66,11 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
           Recurring Task Scheduler
         </h2>
       </div>
+      {panelError && (
+        <div className="p-2 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded">
+          {panelError}
+        </div>
+      )}
 
       <form onSubmit={handleCreateSchedule} className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <input

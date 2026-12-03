@@ -3,6 +3,7 @@ import { AssetsRepo } from "../db/repositories/assetsRepo.js";
 import { CmdbRepo } from "../db/repositories/cmdbRepo.js";
 import { NetworkRepo } from "../db/repositories/networkRepo.js";
 import { CmdbImpactEngine } from "../engines/cmdbImpactEngine.js";
+import { requireAdmin } from "../security/middleware.js";
 
 export function createCmdbRouter(
   assetsRepo: AssetsRepo,
@@ -21,7 +22,7 @@ export function createCmdbRouter(
     });
   });
 
-  router.post("/locations", (req, res) => {
+  router.post("/locations", requireAdmin, (req, res) => {
     const { parent_id, name, location_type, address, notes } = req.body || {};
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: "Location name is required" });
@@ -36,14 +37,14 @@ export function createCmdbRouter(
     res.status(201).json(created);
   });
 
-  router.delete("/locations/:id", (req, res) => {
+  router.delete("/locations/:id", requireAdmin, (req, res) => {
     if (!cmdbRepo.deleteLocation(req.params.id)) {
       return res.status(404).json({ error: "Location not found" });
     }
     res.json({ success: true });
   });
 
-  router.post("/racks", (req, res) => {
+  router.post("/racks", requireAdmin, (req, res) => {
     const { location_id, name, total_u, power_capacity_w, notes } = req.body || {};
     if (!location_id || !name) {
       return res.status(400).json({ error: "Location and rack name are required" });
@@ -58,14 +59,14 @@ export function createCmdbRouter(
     res.status(201).json(created);
   });
 
-  router.delete("/racks/:id", (req, res) => {
+  router.delete("/racks/:id", requireAdmin, (req, res) => {
     if (!cmdbRepo.deleteRack(req.params.id)) {
       return res.status(404).json({ error: "Rack not found" });
     }
     res.json({ success: true });
   });
 
-  router.post("/rack-assign", (req, res) => {
+  router.post("/rack-assign", requireAdmin, (req, res) => {
     const { asset_id, rack_id, rack_u_start, rack_u_height, location_id } = req.body || {};
     if (!asset_id) return res.status(400).json({ error: "asset_id is required" });
     const updated = assetsRepo.updateUserFields(String(asset_id), {
@@ -78,7 +79,7 @@ export function createCmdbRouter(
     res.json(updated);
   });
 
-  router.post("/connections", (req, res) => {
+  router.post("/connections", requireAdmin, (req, res) => {
     const {
       name,
       connection_type,
@@ -107,7 +108,7 @@ export function createCmdbRouter(
     res.status(201).json(created);
   });
 
-  router.delete("/connections/:id", (req, res) => {
+  router.delete("/connections/:id", requireAdmin, (req, res) => {
     if (!cmdbRepo.deleteConnection(req.params.id)) {
       return res.status(404).json({ error: "Connection not found" });
     }

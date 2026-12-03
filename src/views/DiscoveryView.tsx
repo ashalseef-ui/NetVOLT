@@ -111,6 +111,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
 
   const handleAutoDetectNics = async () => {
     setDetectingNics(true);
+    setScanError(null);
     try {
       const ctx = await apiFetch("/api/network-context");
       const freshTargets: string[] = ctx.suggestedTargets || [];
@@ -118,6 +119,8 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
       setTargetInput(computePreferredTarget(freshTargets, freshIfaces, subnets));
       setUserEditedTarget(false);
       await onRefreshAll();
+    } catch (err: any) {
+      setScanError(err?.message || "Failed to detect host NICs");
     } finally {
       setDetectingNics(false);
     }
@@ -161,8 +164,13 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   };
 
   const handleCancelScan = async (id: string) => {
-    await apiFetch(`/api/scan/${id}/cancel`, { method: "POST" });
-    await onRefreshAll();
+    setScanError(null);
+    try {
+      await apiFetch(`/api/scan/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+      await onRefreshAll();
+    } catch (err: any) {
+      setScanError(err?.message || "Failed to cancel running scan");
+    }
   };
 
   return (

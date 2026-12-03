@@ -100,7 +100,7 @@ async function bootstrap() {
   });
 
   app.use("/api", createDiscoveryRouter(opsRepo, scanCoordinator, config));
-  app.use("/api", createInventoryRouter(assetsRepo, networkRepo, auditRepo, opsRepo));
+  app.use("/api", createInventoryRouter(assetsRepo, networkRepo, auditRepo, opsRepo, scanCoordinator));
   app.use("/api", createTopologyRouter(assetsRepo, networkRepo, opsRepo, config));
   app.use("/api/cmdb", createCmdbRouter(assetsRepo, networkRepo, cmdbRepo));
   app.use("/api", createEndpointIntelRouter(assetsRepo, networkRepo, auditRepo, cmdbRepo));

@@ -533,10 +533,10 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
         if mac:
             dev["mac"] = mac
             dev["vendor"] = lookup_vendor(mac)
-            if "scapy" in methods and "local-arp" not in dev["source"]:
+            if ("scapy" in methods or "arp" in methods) and "local-arp" not in dev["source"]:
                 dev["source"] += "+local-arp"
 
-    if "scapy" in methods:
+    if "scapy" in methods or "arp" in methods:
         ip_set = set(ips)
         for ip, mac in arp_table.items():
             if ip in ip_set and ip not in discovered:

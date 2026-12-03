@@ -39,10 +39,15 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
   const [vendor, setVendor] = useState("");
   const [seats, setSeats] = useState(10);
   const [keyMask, setKeyMask] = useState("");
+  const [licError, setLicError] = useState<string | null>(null);
 
   const loadData = async () => {
-    const res = await apiFetch("/api/software");
-    setData(res);
+    try {
+      const res = await apiFetch("/api/software");
+      setData(res);
+    } catch (err: any) {
+      setLicError(err?.message || "Failed to load software inventory");
+    }
   };
 
   useEffect(() => {
@@ -52,24 +57,34 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
   const handleAddLicense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pattern.trim()) return;
-    await apiFetch("/api/licenses", {
-      method: "POST",
-      body: JSON.stringify({
-        software_pattern: pattern,
-        vendor,
-        purchased_seats: seats,
-        license_key_masked: keyMask,
-      }),
-    });
-    setPattern("");
-    setVendor("");
-    setKeyMask("");
-    await loadData();
+    setLicError(null);
+    try {
+      await apiFetch("/api/licenses", {
+        method: "POST",
+        body: JSON.stringify({
+          software_pattern: pattern,
+          vendor,
+          purchased_seats: seats,
+          license_key_masked: keyMask,
+        }),
+      });
+      setPattern("");
+      setVendor("");
+      setKeyMask("");
+      await loadData();
+    } catch (err: any) {
+      setLicError(err?.message || "Failed to save license pool");
+    }
   };
 
   const handleDeleteLicense = async (id: string) => {
-    await apiFetch(`/api/licenses/${id}`, { method: "DELETE" });
-    await loadData();
+    setLicError(null);
+    try {
+      await apiFetch(`/api/licenses/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await loadData();
+    } catch (err: any) {
+      setLicError(err?.message || "Failed to delete license pool");
+    }
   };
 
   const filteredCatalog = data.catalog.filter((c) => {
@@ -94,6 +109,12 @@ export const SoftwareLicensesView: React.FC<SoftwareLicensesViewProps> = ({
           TNI & Spiceworks aggregated application inventory matched against purchased license entitlements.
         </p>
       </div>
+
+      {licError && (
+        <div className="p-3 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded-md">
+          {licError}
+        </div>
+      )}
 
       {/* License Pool Compliance */}
       <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-6 space-y-4">

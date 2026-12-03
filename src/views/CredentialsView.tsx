@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { KeyRound, Lock, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { Lock, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { CredentialSummary } from "../types/netvolt";
 import { apiFetch } from "../api/client";
 import { StatusLabel } from "../components/common/StatusLabel";
@@ -40,10 +40,12 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
   const [masterPass, setMasterPass] = useState("");
   const [prevPass, setPrevPass] = useState("");
   const [vaultFeedback, setVaultFeedback] = useState<string | null>(null);
+  const [credError, setCredError] = useState<string | null>(null);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    setCredError(null);
     const secret: Record<string, any> = {};
     if (kind === "snmp_v1v2") {
       secret.community = community;
@@ -63,16 +65,30 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
       secret.password = password;
     }
 
-    await apiFetch("/api/credentials", {
-      method: "POST",
-      body: JSON.stringify({ name, kind, secret }),
-    });
-    setName("");
-    setPassword("");
-    setPrivateKey("");
-    setAuthKey("");
-    setPrivKey("");
-    await onRefresh();
+    try {
+      await apiFetch("/api/credentials", {
+        method: "POST",
+        body: JSON.stringify({ name, kind, secret }),
+      });
+      setName("");
+      setPassword("");
+      setPrivateKey("");
+      setAuthKey("");
+      setPrivKey("");
+      await onRefresh();
+    } catch (err: any) {
+      setCredError(err?.message || "Failed to save credential profile");
+    }
+  };
+
+  const handleDeleteProfile = async (id: string) => {
+    setCredError(null);
+    try {
+      await apiFetch(`/api/credentials/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await onRefresh();
+    } catch (err: any) {
+      setCredError(err?.message || "Failed to delete credential profile");
+    }
   };
 
   const handleSetMasterPassphrase = async (e: React.FormEvent) => {
@@ -163,6 +179,11 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Add Credential Profile
           </h2>
+          {credError && (
+            <div className="p-2.5 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded">
+              {credError}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <input
               type="text"
@@ -335,7 +356,8 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                       />
                       <button
                         type="button"
-                        onClick={() => void apiFetch(`/api/credentials/${c.id}`, { method: "DELETE" }).then(onRefresh)}
+                        aria-label={`Delete credential ${c.name}`}
+                        onClick={() => void handleDeleteProfile(c.id)}
                         className="text-slate-400 hover:text-[#DC2626] cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

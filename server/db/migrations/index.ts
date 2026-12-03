@@ -478,6 +478,19 @@ export const MIGRATIONS: SqlMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_ep_art_asset ON endpoint_artifacts(asset_id);
     `,
   },
+  {
+    version: 11,
+    name: "drop_unused_legacy_tables",
+    sql: `
+      DROP TABLE IF EXISTS config_backups;
+      DROP TABLE IF EXISTS automation_jobs;
+      DROP TABLE IF EXISTS ipam_allocations;
+      DROP TABLE IF EXISTS routing_adjacencies;
+      DROP TABLE IF EXISTS syslog_events;
+      DROP TABLE IF EXISTS interface_traffic_samples;
+      DROP TABLE IF EXISTS compliance_audit_results;
+    `,
+  },
 ];
 
 export function runMigrations(db: SqliteDriver): { applied: number[] } {

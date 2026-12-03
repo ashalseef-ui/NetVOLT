@@ -8,6 +8,7 @@ import { PYTHON_LOCAL_AGENT_SCRIPT } from "../../shared/agentScript.js";
 import { RuntimeConfig } from "../config/runtime.js";
 import { CredentialKind, ScanMethod } from "../types/domain.js";
 import { runMigrations } from "../db/migrations/index.js";
+import { requireAdmin } from "../security/middleware.js";
 
 export function createOpsRouter(
   opsRepo: OpsRepo,
@@ -17,14 +18,6 @@ export function createOpsRouter(
   config: RuntimeConfig
 ) {
   const router = express.Router();
-
-  const requireAdmin = (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const user = (req as any).user;
-    if (user && user.role !== "admin") {
-      return res.status(403).json({ error: "Administrator access required" });
-    }
-    next();
-  };
 
   // Credentials Vault (strictly masked summaries in GET; raw secrets NEVER leave server)
   router.get("/credentials", (_req, res) => {

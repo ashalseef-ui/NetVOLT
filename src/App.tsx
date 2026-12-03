@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { apiFetch, downloadBlobFromApi, getAuthToken, setAuthToken } from "./api/client";
+import { apiFetch, downloadBlobFromApi, setAuthToken } from "./api/client";
 import { useTheme } from "./hooks/useTheme";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
@@ -26,6 +26,7 @@ import {
   TopologyLink,
   WorkspaceTab,
 } from "./types/netvolt";
+import { CommandPalette } from "./components/common/CommandPalette";
 
 const BREADCRUMBS: Record<WorkspaceTab, string> = {
   overview: "Overview",
@@ -42,10 +43,23 @@ const BREADCRUMBS: Record<WorkspaceTab, string> = {
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("discovery");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [quickTarget, setQuickTarget] = useState<string | undefined>(undefined);
+  const [selectedAssetIp, setSelectedAssetIp] = useState<string | null>(null);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   // Master App Login state
   const [authState, setAuthState] = useState<{
@@ -296,6 +310,7 @@ export default function App() {
           downloadingZip={downloadingZip}
           username={authState.username}
           onLogout={() => void handleLogout()}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         />
 
         <main className="flex-1 p-6 overflow-y-auto max-w-[1440px] w-full mx-auto">
@@ -330,6 +345,9 @@ export default function App() {
           {activeTab === "assets" && (
             <AssetsView
               assets={assets}
+              credentials={credentials}
+              initialSelectedIp={selectedAssetIp}
+              onClearInitialSelectedIp={() => setSelectedAssetIp(null)}
               onRefresh={refreshAll}
               onNavigate={setActiveTab}
             />
@@ -372,6 +390,14 @@ export default function App() {
           {activeTab === "reports" && <ReportsView onRefreshAll={refreshAll} />}
         </main>
       </div>
+
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        assets={assets}
+        onNavigate={setActiveTab}
+        onSelectAsset={(ip) => setSelectedAssetIp(ip)}
+      />
     </div>
   );
 }

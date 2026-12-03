@@ -16,7 +16,7 @@ import {
   decryptCredentialPayload,
   encryptCredentialPayload,
 } from "../../security/vaultCrypto.js";
-import { sanitizeNetworkText } from "../../security/inputSanitizer.js";
+import { maskSnmpCommunity, sanitizeNetworkText } from "../../security/inputSanitizer.js";
 
 export interface AuthUserRow {
   id: string;
@@ -108,7 +108,7 @@ export class OpsRepo {
         JSON.stringify(scan.methods),
         scan.ports,
         scan.credential_profile_id ?? null,
-        scan.snmp_community,
+        maskSnmpCommunity(scan.snmp_community),
         scan.status,
         scan.progress,
         sanitizeNetworkText(scan.stage, 512),
@@ -129,8 +129,7 @@ export class OpsRepo {
     const logs = this.db
       .prepare("SELECT timestamp, level, message FROM scan_logs WHERE scan_id = ? ORDER BY id ASC")
       .all<ScanLogEntry>(row.id);
-    const rawComm = row.snmp_community || "public";
-    const maskedComm = rawComm !== "public" && rawComm !== "••••" ? "••••" : rawComm;
+    const maskedComm = maskSnmpCommunity(row.snmp_community);
     return {
       id: row.id,
       targets: safeJson(row.targets_json, []),

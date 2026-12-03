@@ -1,13 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../api/client";
 import {
   Asset,
   AssetInterface,
   ChangeEvent,
+  CredentialSummary,
   DeviceRole,
   EndpointArtifact,
   EndpointConnection,
   HardwareComponent,
+  ScanTask,
   SoftwareItem,
   WorkspaceTab,
 } from "../../types/netvolt";
@@ -24,6 +26,7 @@ export interface AssetDossierData {
 
 interface AssetDossierPanelProps {
   dossier: AssetDossierData | null;
+  credentials?: CredentialSummary[];
   editHostname: string;
   setEditHostname: (v: string) => void;
   editRole: DeviceRole;
@@ -43,6 +46,7 @@ interface AssetDossierPanelProps {
 
 export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   dossier,
+  credentials = [],
   editHostname,
   setEditHostname,
   editRole,
@@ -64,25 +68,92 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   >("profile");
   const [swFilter, setSwFilter] = useState("");
   const [swTypeFilter, setSwTypeFilter] = useState<string>("all");
+  const [selectedCredId, setSelectedCredId] = useState<string>("");
   const [scanningDevice, setScanningDevice] = useState(false);
+  const [auditScan, setAuditScan] = useState<ScanTask | null>(null);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [scanTone, setScanTone] = useState<"info" | "error">("info");
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+      }
+    };
+  }, [dossier?.asset.id]);
 
   const handleScanDevice = async () => {
     if (!dossier) return;
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+
+    const targetAssetId = dossier.asset.id;
+    const targetAssetIp = dossier.asset.ip;
     setScanningDevice(true);
-    setScanMessage("Scanning full hardware & software inventory...");
+    setAuditScan(null);
+    setScanTone("info");
+    setScanMessage("Dispatching live SNMP/SSH/WinRM/port audit...");
+
     try {
-      const res = await apiFetch(`/api/devices/${encodeURIComponent(dossier.asset.id)}/audit-force`, {
+      const startRes = await apiFetch<{
+        scan: ScanTask;
+        credential_profile_name: string | null;
+      }>(`/api/devices/${encodeURIComponent(targetAssetId)}/audit`, {
         method: "POST",
+        body: JSON.stringify({
+          credential_profile_id: selectedCredId || null,
+        }),
       });
-      if (onRefresh) await onRefresh();
-      if (onDossierUpdated) {
-        onDossierUpdated(res);
-      }
-      setScanMessage("Full hardware & software audit completed successfully!");
+
+      setAuditScan(startRes.scan);
+      setScanMessage(
+        `${startRes.scan.stage}${
+          startRes.credential_profile_name ? ` (Profile: ${startRes.credential_profile_name})` : ""
+        }`
+      );
+
+      const startedAt = Date.now();
+      const pollStatus = async () => {
+        try {
+          const latest = await apiFetch<ScanTask>(`/api/scan/${encodeURIComponent(startRes.scan.id)}`);
+          setAuditScan(latest);
+          if (latest.status === "running" && Date.now() - startedAt < 120_000) {
+            setScanMessage(`${latest.stage} (${latest.progress}%)`);
+            pollTimerRef.current = window.setTimeout(() => {
+              void pollStatus();
+            }, 900);
+            return;
+          }
+
+          if (latest.status === "completed") {
+            const refreshedDossier = await apiFetch<AssetDossierData>(
+              `/api/assets/${encodeURIComponent(targetAssetIp)}/dossier`
+            );
+            if (onRefresh) await onRefresh();
+            if (onDossierUpdated) onDossierUpdated(refreshedDossier);
+            setScanTone("info");
+            setScanMessage(latest.stage || "Live host audit finished.");
+          } else {
+            setScanTone("error");
+            setScanMessage(latest.stage || `Audit ended with status: ${latest.status}`);
+          }
+          setScanningDevice(false);
+        } catch (err: any) {
+          setScanTone("error");
+          setScanMessage(err?.message || "Failed while polling live audit status");
+          setScanningDevice(false);
+        }
+      };
+
+      pollTimerRef.current = window.setTimeout(() => {
+        void pollStatus();
+      }, 900);
     } catch (err: any) {
-      setScanMessage(err?.message || "Failed to audit device");
-    } finally {
+      setScanTone("error");
+      setScanMessage(err?.message || "Failed to launch single-host audit");
       setScanningDevice(false);
     }
   };
@@ -114,27 +185,59 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   return (
     <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg p-5">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-md border border-[#E2E8F0] dark:border-[#334155]">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {dossier.asset.hostname}
-            </h2>
-            <div className="text-xs font-mono text-slate-500">
-              {dossier.asset.ip} · {dossier.asset.mac} · {dossier.asset.role.toUpperCase()}
+        <div className="space-y-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-md border border-[#E2E8F0] dark:border-[#334155]">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {dossier.asset.hostname}
+              </h2>
+              <div className="text-xs font-mono text-slate-500 truncate">
+                {dossier.asset.ip} · {dossier.asset.mac} · {dossier.asset.role.toUpperCase()}
+              </div>
             </div>
+            <button
+              type="button"
+              disabled={scanningDevice}
+              onClick={() => void handleScanDevice()}
+              className="px-3 py-1.5 text-xs font-medium bg-[#2563EB] hover:bg-blue-700 text-white rounded cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {scanningDevice ? "Auditing..." : "Run Live Audit"}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={scanningDevice}
-            onClick={() => void handleScanDevice()}
-            className="px-3 py-1.5 text-xs font-medium bg-[#2563EB] hover:bg-blue-700 text-white rounded cursor-pointer disabled:opacity-60 whitespace-nowrap"
-          >
-            {scanningDevice ? "Scanning..." : "Scan Full HW & SW Audit"}
-          </button>
+          {credentials.length > 0 && (
+            <select
+              aria-label="Audit credential profile"
+              value={selectedCredId}
+              onChange={(e) => setSelectedCredId(e.target.value)}
+              className="w-full px-2 py-1 text-[11px] bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded"
+            >
+              <option value="">Auto-match Vault Credential</option>
+              {credentials.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.kind})
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {scanMessage && (
-          <div className="p-2 text-[11px] bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 rounded border border-blue-200 dark:border-blue-900">
-            {scanMessage}
+          <div
+            className={`p-2 text-[11px] rounded border space-y-1 ${
+              scanTone === "error"
+                ? "bg-red-50 dark:bg-red-950/30 text-[#DC2626] dark:text-red-300 border-[#DC2626]/40"
+                : "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
+            }`}
+          >
+            <div>{scanMessage}</div>
+            {auditScan && auditScan.logs.length > 0 && (
+              <div className="max-h-24 overflow-y-auto font-mono text-[10px] opacity-90 space-y-0.5 pt-1 border-t border-current/15">
+                {auditScan.logs.slice(-6).map((entry, idx) => (
+                  <div key={idx}>
+                    [{entry.level.toUpperCase()}] {entry.message}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

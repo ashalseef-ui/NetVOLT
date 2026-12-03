@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import http from "node:http";
+import express from "express";
 import { openSqliteDatabase } from "../server/db/sqliteDriver.js";
 import { runMigrations } from "../server/db/migrations/index.js";
 import { AssetsRepo } from "../server/db/repositories/assetsRepo.js";
@@ -14,12 +16,15 @@ import { OpsRepo } from "../server/db/repositories/opsRepo.js";
 import { parseSnmpWalkFixture } from "../server/collectors/snmpCollector.js";
 import { parseSshAuditOutput } from "../server/collectors/sshCollector.js";
 import { parseWindowsAuditJson } from "../server/collectors/winrmCollector.js";
+import { runNmapScan } from "../server/collectors/nmapCollector.js";
 import { TopologyStitcher } from "../server/engines/topologyStitcher.js";
 import { PortMapper } from "../server/engines/portMapper.js";
 import { DiffEngine } from "../server/engines/diffEngine.js";
 import { CmdbImpactEngine } from "../server/engines/cmdbImpactEngine.js";
 import { EndpointIntelEngine } from "../server/engines/endpointIntelEngine.js";
-import { AuthService } from "../server/security/authService.js";
+import { AuthService, hashPassword } from "../server/security/authService.js";
+import { ScanCoordinator } from "../server/services/scanCoordinator.js";
+import { createInventoryRouter } from "../server/routes/inventoryRoutes.js";
 import {
   buildCredentialPreview,
   decryptCredentialPayload,
@@ -27,7 +32,11 @@ import {
   initVaultCipher,
   setMasterPassphrase,
 } from "../server/security/vaultCrypto.js";
-import { escapeCsvCell, escapeHtml } from "../server/security/inputSanitizer.js";
+import {
+  escapeCsvCell,
+  escapeHtml,
+  maskSnmpCommunity,
+} from "../server/security/inputSanitizer.js";
 
 import {
   parseBacnetIam,
@@ -47,7 +56,22 @@ test("Stage 1: SQLite migrations, merge-don't-wipe provenance, and persistence a
   try {
     const db1 = await openSqliteDatabase(dbPath, true);
     const mig = runMigrations(db1);
-    assert.deepEqual(mig.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(mig.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    const tables = db1
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all<{ name: string }>()
+      .map((r) => r.name);
+    for (const legacyTable of [
+      "config_backups",
+      "automation_jobs",
+      "ipam_allocations",
+      "routing_adjacencies",
+      "syslog_events",
+      "interface_traffic_samples",
+      "compliance_audit_results",
+    ]) {
+      assert.equal(tables.includes(legacyTable), false, `Legacy table ${legacyTable} should be dropped`);
+    }
 
     const assets1 = new AssetsRepo(db1);
     const created = assets1.mergeDiscoveredAsset("10.20.1.50", {
@@ -928,6 +952,174 @@ PROC|1350|modbus-bridge|/opt/custom/modbus-bridge`);
 
     db.close();
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Hardening: SNMP community masking in OpsRepo & ScanCoordinator, Nmap input rejection, and RBAC / mass-assignment enforcement", async () => {
+  const { dir, dbPath } = makeTempDbPath("hardening");
+  let httpServer: http.Server | null = null;
+  try {
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const assetsRepo = new AssetsRepo(db);
+    const networkRepo = new NetworkRepo(db);
+    const auditRepo = new AuditRepo(db);
+    const opsRepo = new OpsRepo(db);
+
+    assert.equal(maskSnmpCommunity("public"), "public");
+    assert.equal(maskSnmpCommunity("private-rw-secret"), "••••");
+
+    // 1. OpsRepo masks raw SNMP community strings in stored and hydrated scan records
+    opsRepo.upsertScan({
+      id: "scn-mask-1",
+      targets: ["127.0.0.1"],
+      resolved_host_count: 1,
+      methods: ["icmp"],
+      ports: "22",
+      credential_profile_id: null,
+      snmp_community: "super-secret-community",
+      status: "completed",
+      progress: 100,
+      stage: "Done",
+      devices_found: 0,
+      hosts_scanned: 1,
+      logs: [],
+      created_at: new Date().toISOString(),
+    });
+    const hydrated = opsRepo.getScan("scn-mask-1");
+    assert.ok(hydrated);
+    assert.equal(hydrated.snmp_community, "••••");
+
+    // 2. Collector hardening: runNmapScan rejects flag injection targets & invalid port expressions
+    const injectedTargetRes = await runNmapScan(["-iL", "--script=vuln"], "22,80");
+    assert.equal(injectedTargetRes.hosts.length, 0);
+    assert.match(injectedTargetRes.error || "", /No valid Nmap target/i);
+
+    const badPortRes = await runNmapScan(["127.0.0.1"], "22;whoami");
+    assert.equal(badPortRes.hosts.length, 0);
+    assert.match(badPortRes.error || "", /Invalid Nmap port/i);
+
+    // 3. Express inventory router RBAC + allowlist + removed mock audit-force
+    const testConfig = {
+      isHostedPreview: false,
+      isStandaloneLocal: true,
+      nodeVersion: process.versions.node,
+      nodeMajor: 22,
+      nodeMinor: 5,
+      supportsNodeSqlite: true,
+      bindHost: "127.0.0.1",
+      port: 0,
+      dataDir: dir,
+      dbPath,
+      logsDir: path.join(dir, "logs"),
+      vaultMasterPassphrase: "",
+      aiModel: "gemini-4-hydrogen",
+    };
+
+    const authService = new AuthService(opsRepo, testConfig);
+    authService.ensureDefaultAdmin();
+    const adminLogin = authService.login("admin", "admin");
+
+    opsRepo.createUser({
+      id: "usr-viewer-1",
+      username: "viewer1",
+      password_hash: hashPassword("viewerpass"),
+      role: "viewer",
+      created_at: new Date().toISOString(),
+    });
+    const viewerLogin = authService.login("viewer1", "viewerpass");
+
+    const seededAsset = assetsRepo.mergeDiscoveredAsset("127.0.0.9", {
+      hostname: "rbac-target",
+      role: "server",
+      sourceMethod: "TCP",
+    });
+
+    const coordinator = new ScanCoordinator(assetsRepo, networkRepo, auditRepo, opsRepo, testConfig);
+    const app = express();
+    app.use(express.json());
+    app.use("/api", (req: any, res, next) => {
+      const hdr = req.headers.authorization || "";
+      const token = hdr.startsWith("Bearer ") ? hdr.slice(7).trim() : null;
+      const status = authService.getStatus(token);
+      if (!status.authenticated) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+      req.user = status.user;
+      next();
+    });
+    app.use("/api", createInventoryRouter(assetsRepo, networkRepo, auditRepo, opsRepo, coordinator));
+
+    httpServer = http.createServer(app);
+    await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", () => resolve()));
+    const addr = httpServer.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    // Mock /audit-force must no longer exist
+    const mockAuditRes = await fetch(`${baseUrl}/api/devices/${seededAsset.id}/audit-force`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminLogin.token}` },
+    });
+    assert.equal(mockAuditRes.status, 404);
+
+    // Viewer cannot mutate inventory or trigger live audit
+    const viewerPutRes = await fetch(`${baseUrl}/api/devices/${seededAsset.ip}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${viewerLogin.token}`,
+      },
+      body: JSON.stringify({ role: "switch" }),
+    });
+    assert.equal(viewerPutRes.status, 403);
+
+    const viewerAuditRes = await fetch(`${baseUrl}/api/devices/${seededAsset.id}/audit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${viewerLogin.token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(viewerAuditRes.status, 403);
+
+    // Invalid enum value rejected with 400
+    const badRoleRes = await fetch(`${baseUrl}/api/devices/${seededAsset.ip}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminLogin.token}`,
+      },
+      body: JSON.stringify({ role: "not_a_real_role" }),
+    });
+    assert.equal(badRoleRes.status, 400);
+
+    // Real single-host audit starts cleanly and masks non-public SNMP community string
+    const realAuditRes = await fetch(`${baseUrl}/api/devices/${seededAsset.id}/audit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminLogin.token}`,
+      },
+      body: JSON.stringify({ methods: ["ports"], ports: "65530", snmp_community: "private-audit-secret" }),
+    });
+    assert.equal(realAuditRes.status, 202);
+    const auditPayload = (await realAuditRes.json()) as { scan: { id: string; snmp_community: string } };
+    assert.equal(auditPayload.scan.snmp_community, "••••");
+
+    // Wait briefly for ephemeral 1-port scan to finish cleanly before closing SQLite db
+    for (let i = 0; i < 30; i++) {
+      const check = opsRepo.getScan(auditPayload.scan.id);
+      if (check && check.status !== "running") break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+
+    db.close();
+  } finally {
+    if (httpServer) {
+      await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

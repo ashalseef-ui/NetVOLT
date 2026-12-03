@@ -4,6 +4,7 @@ import { NetworkRepo } from "../db/repositories/networkRepo.js";
 import { OpsRepo } from "../db/repositories/opsRepo.js";
 import { PortMapper } from "../engines/portMapper.js";
 import { RuntimeConfig } from "../config/runtime.js";
+import { requireAdmin } from "../security/middleware.js";
 
 export function createTopologyRouter(
   assetsRepo: AssetsRepo,
@@ -21,7 +22,7 @@ export function createTopologyRouter(
     res.json({ assets, links, interfaces });
   });
 
-  router.post("/topology/positions", (req, res) => {
+  router.post("/topology/positions", requireAdmin, (req, res) => {
     const positions = req.body?.positions;
     if (!Array.isArray(positions)) {
       return res.status(400).json({ error: "Expected positions array" });
@@ -33,7 +34,7 @@ export function createTopologyRouter(
     res.json({ saved: clean.length });
   });
 
-  router.post("/topology/links", (req, res) => {
+  router.post("/topology/links", requireAdmin, (req, res) => {
     const { source_asset_id, target_asset_id, source_port_name, target_port_name, link_type, notes } =
       req.body || {};
     if (!source_asset_id || !target_asset_id || source_asset_id === target_asset_id) {
@@ -52,14 +53,14 @@ export function createTopologyRouter(
     res.status(201).json(link);
   });
 
-  router.delete("/topology/links/:id", (req, res) => {
+  router.delete("/topology/links/:id", requireAdmin, (req, res) => {
     if (!networkRepo.deleteTopologyLink(req.params.id)) {
       return res.status(404).json({ error: "Link not found" });
     }
     res.json({ success: true });
   });
 
-  router.post("/topology/purge-stale", (_req, res) => {
+  router.post("/topology/purge-stale", requireAdmin, (_req, res) => {
     const settings = opsRepo.getAppSettings({
       aiModel: config.aiModel,
       bindHost: config.bindHost,

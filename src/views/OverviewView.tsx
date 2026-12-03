@@ -1,5 +1,5 @@
 import React from "react";
-import { Database, KeyRound, Network, Radar, Server } from "lucide-react";
+import { Radar } from "lucide-react";
 import {
   Asset,
   ChangeEvent,

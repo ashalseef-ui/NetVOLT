@@ -5,6 +5,7 @@ import { AuditRepo } from "../db/repositories/auditRepo.js";
 import { CmdbRepo } from "../db/repositories/cmdbRepo.js";
 import { EndpointIntelEngine } from "../engines/endpointIntelEngine.js";
 import { PatchSimulationRuleInput } from "../types/domain.js";
+import { requireAdmin } from "../security/middleware.js";
 
 export function createEndpointIntelRouter(
   assetsRepo: AssetsRepo,
@@ -20,7 +21,7 @@ export function createEndpointIntelRouter(
     res.json(engine.analyzeGoldenTwins());
   });
 
-  router.post("/endpoints/golden-twins/pin", (req, res) => {
+  router.post("/endpoints/golden-twins/pin", requireAdmin, (req, res) => {
     const { cohort_key, golden_asset_id, notes } = req.body || {};
     if (!cohort_key || !golden_asset_id) {
       return res.status(400).json({ error: "cohort_key and golden_asset_id are required" });
@@ -37,7 +38,7 @@ export function createEndpointIntelRouter(
     res.json(saved);
   });
 
-  router.delete("/endpoints/golden-twins/pin", (req, res) => {
+  router.delete("/endpoints/golden-twins/pin", requireAdmin, (req, res) => {
     const cohortKey = typeof req.query.cohort_key === "string" ? req.query.cohort_key : "";
     if (!cohortKey) {
       return res.status(400).json({ error: "cohort_key query parameter is required" });

@@ -1,0 +1,71 @@
+import { checkPingCapability } from "../../collectors/icmpCollector.js";
+import { checkArpCapability } from "../../collectors/arpCollector.js";
+import { checkNmapAvailable } from "../../collectors/nmapCollector.js";
+import { getWinRmSupportMatrix } from "../../collectors/winrmCollector.js";
+import { ScannerCapability } from "../../types/domain.js";
+
+export async function getScannerCapabilities(): Promise<ScannerCapability[]> {
+  const [icmp, arp, nmap] = await Promise.all([
+    checkPingCapability(),
+    checkArpCapability(),
+    checkNmapAvailable(),
+  ]);
+  const winMatrix = getWinRmSupportMatrix();
+
+  return [
+    {
+      id: "icmp",
+      name: "ICMP Ping + PTR DNS",
+      available: icmp.available,
+      requiresElevation: icmp.requiresElevation,
+      details: icmp.details,
+    },
+    {
+      id: "ports",
+      name: "TCP Ports + OT / BMC / TLS",
+      available: true,
+      details:
+        "TCP sockets, HTTP/SSH/RTSP banners, TLS X.509, Modbus/TCP (502), EtherNet/IP (44818), S7 (102), OPC-UA (4840), Redfish BMC",
+    },
+    {
+      id: "arp",
+      name: "OS ARP / NDP Neighbor Table",
+      available: arp.available,
+      requiresElevation: arp.requiresElevation,
+      details: arp.details,
+    },
+    {
+      id: "udp_discovery",
+      name: "UDP Host & Industrial Probes",
+      available: true,
+      details:
+        "NetBIOS (137), mDNS (5353), SSDP (1900), EtherNet/IP CIP (44818), BACnet/IP (47808), IPMI RMCP (623)",
+    },
+    {
+      id: "snmp",
+      name: "SNMP v1/v2c/v3 Walk",
+      available: true,
+      details:
+        "MIB-II, IF-MIB, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY hardware/firmware, UPS-MIB & HOST-RESOURCES",
+    },
+    {
+      id: "ssh",
+      name: "Linux / Network SSHv2",
+      available: true,
+      details:
+        "Agentless ssh2 hardware, package, service & socket audit with TOFU SHA-256 host-key checks",
+    },
+    {
+      id: "winrm",
+      name: "Windows WinRM / CIM",
+      available: winMatrix.remoteWinRmAvailable || winMatrix.localPowerShellCimAvailable,
+      details: winMatrix.supportedModes[0],
+    },
+    {
+      id: "nmap",
+      name: "Nmap XML Integration",
+      available: nmap.available,
+      details: nmap.reason,
+    },
+  ];
+}

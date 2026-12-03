@@ -41,13 +41,24 @@ export async function runNmapScan(
   targets: string[],
   ports?: string
 ): Promise<{ hosts: NmapHostResult[]; error?: string }> {
+  const safeTargets = targets
+    .map((t) => t.trim())
+    .filter((t) => /^[a-zA-Z0-9.:/-]+$/.test(t) && !t.startsWith("-"));
+  if (safeTargets.length === 0) {
+    return { hosts: [], error: "No valid Nmap target addresses provided" };
+  }
+
   const args = ["-T4", "-oX", "-"];
-  if (ports && ports.trim()) {
-    args.push("-p", ports.trim(), "-sV", "--version-light");
+  const cleanPorts = ports?.trim();
+  if (cleanPorts) {
+    if (!/^[\d,\-]+$/.test(cleanPorts)) {
+      return { hosts: [], error: "Invalid Nmap port specification" };
+    }
+    args.push("-p", cleanPorts, "-sV", "--version-light");
   } else {
     args.push("-sn");
   }
-  args.push(...targets);
+  args.push("--", ...safeTargets);
 
   try {
     const { stdout } = await execFileAsync("nmap", args, {

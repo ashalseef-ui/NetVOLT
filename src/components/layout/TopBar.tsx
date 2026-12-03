@@ -1,5 +1,5 @@
 import React from "react";
-import { Download, LogOut, Moon, Play, Sun } from "lucide-react";
+import { Download, LogOut, Moon, Play, Search, Sun } from "lucide-react";
 import { ThemeMode } from "../../hooks/useTheme";
 
 interface TopBarProps {
@@ -11,6 +11,7 @@ interface TopBarProps {
   downloadingZip: boolean;
   username?: string | null;
   onLogout?: () => void;
+  onOpenCommandPalette: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -22,6 +23,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   downloadingZip,
   username,
   onLogout,
+  onOpenCommandPalette,
 }) => {
   return (
     <header className="h-14 px-6 border-b border-[#E2E8F0] dark:border-[#334155] bg-white dark:bg-[#1E293B] flex items-center justify-between gap-8 shrink-0">
@@ -34,6 +36,16 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenCommandPalette}
+          aria-label="Open Command Palette"
+          className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-[#E2E8F0] dark:border-[#334155] rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600"
+        >
+          <Search className="w-3.5 h-3.5 text-[#22D3EE]" />
+          <span>Search / Cmd+K</span>
+        </button>
+
         <button
           type="button"
           onClick={onToggleTheme}

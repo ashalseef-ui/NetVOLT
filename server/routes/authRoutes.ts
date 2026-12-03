@@ -3,7 +3,6 @@ import { AuthService } from "../security/authService.js";
 import { OpsRepo } from "../db/repositories/opsRepo.js";
 import {
   getVaultStatus,
-  setMasterPassphrase,
   tryUnlockAndReencrypt,
 } from "../security/vaultCrypto.js";
 
@@ -91,6 +90,9 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
     if (status.requires_auth && !status.authenticated) {
       return res.status(401).json({ error: "Authentication required" });
     }
+    if (status.user && status.user.role !== "admin") {
+      return res.status(403).json({ error: "Administrator access required" });
+    }
     if (status.needs_admin_setup) {
       return res.status(400).json({ error: "Create an admin account first before enforcing login." });
     }
@@ -115,6 +117,9 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
       const status = authService.getStatus(extractBearerToken(req));
       if (status.requires_auth && !status.authenticated) {
         return res.status(401).json({ error: "Authentication required" });
+      }
+      if (status.user && status.user.role !== "admin") {
+        return res.status(403).json({ error: "Administrator access required" });
       }
       const { passphrase, previousPassphrase } = req.body || {};
       const nextPass = String(passphrase || "").trim();

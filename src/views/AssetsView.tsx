@@ -3,25 +3,32 @@ import { Server, Trash2 } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { EmptyState } from "../components/common/EmptyState";
 import { StatusLabel } from "../components/common/StatusLabel";
-import { Asset, DeviceRole, WorkspaceTab } from "../types/netvolt";
+import { Asset, CredentialSummary, DeviceRole, WorkspaceTab } from "../types/netvolt";
 import { AssetDossierData, AssetDossierPanel } from "./assets/AssetDossierPanel";
 
 interface AssetsViewProps {
   assets: Asset[];
+  credentials?: CredentialSummary[];
+  initialSelectedIp?: string | null;
+  onClearInitialSelectedIp?: () => void;
   onRefresh: () => Promise<void>;
   onNavigate: (tab: WorkspaceTab) => void;
 }
 
 export const AssetsView: React.FC<AssetsViewProps> = ({
   assets,
+  credentials = [],
+  initialSelectedIp,
+  onClearInitialSelectedIp,
   onRefresh,
   onNavigate,
 }) => {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"ip" | "hostname" | "role">("ip");
-  const [selectedIp, setSelectedIp] = useState<string | null>(null);
+  const [selectedIp, setSelectedIp] = useState<string | null>(initialSelectedIp || null);
   const [dossier, setDossier] = useState<AssetDossierData | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [editHostname, setEditHostname] = useState("");
   const [editRole, setEditRole] = useState<DeviceRole>("unknown");
@@ -29,6 +36,13 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const [editNotes, setEditNotes] = useState("");
   const [editTags, setEditTags] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (initialSelectedIp) {
+      setSelectedIp(initialSelectedIp);
+      onClearInitialSelectedIp?.();
+    }
+  }, [initialSelectedIp, onClearInitialSelectedIp]);
 
   const parseIpNumeric = (ipStr: string): number => {
     const parts = ipStr.split(".").map(Number);
@@ -92,6 +106,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const handleSaveUserEdits = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dossier) return;
+    setActionError(null);
     setSaving(true);
     try {
       await apiFetch(`/api/devices/${encodeURIComponent(dossier.asset.ip)}/tags`, {
@@ -105,17 +120,26 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         }),
       });
       await onRefresh();
-      const updated = await apiFetch(`/api/assets/${encodeURIComponent(dossier.asset.ip)}/dossier`);
+      const updated = await apiFetch<AssetDossierData>(
+        `/api/assets/${encodeURIComponent(dossier.asset.ip)}/dossier`
+      );
       setDossier(updated);
+    } catch (err: any) {
+      setActionError(err?.message || "Failed to save device edits");
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteAsset = async (ip: string) => {
-    await apiFetch(`/api/devices/${encodeURIComponent(ip)}`, { method: "DELETE" });
-    if (selectedIp === ip) setSelectedIp(null);
-    await onRefresh();
+    setActionError(null);
+    try {
+      await apiFetch(`/api/devices/${encodeURIComponent(ip)}`, { method: "DELETE" });
+      if (selectedIp === ip) setSelectedIp(null);
+      await onRefresh();
+    } catch (err: any) {
+      setActionError(err?.message || `Failed to delete asset ${ip}`);
+    }
   };
 
   if (assets.length === 0) {
@@ -184,6 +208,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           </select>
         </div>
       </div>
+
+      {actionError && (
+        <div className="p-3 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded-md">
+          {actionError}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         <div className="xl:col-span-2 bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg overflow-x-auto">
@@ -276,6 +306,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
 
         <AssetDossierPanel
           dossier={dossier}
+          credentials={credentials}
           editHostname={editHostname}
           setEditHostname={setEditHostname}
           editRole={editRole}

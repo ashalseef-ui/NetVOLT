@@ -27,6 +27,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
   const [viewMode, setViewMode] = useState<"map" | "table">("map");
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [selectedLink, setSelectedLink] = useState<TopologyLink | null>(null);
+  const [topoError, setTopoError] = useState<string | null>(null);
 
   // Manual link builder
   const [srcId, setSrcId] = useState("");
@@ -57,10 +58,15 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
 
   const handleSavePositions = async (positions: Array<{ id: string; x: number; y: number }>) => {
-    await apiFetch("/api/topology/positions", {
-      method: "POST",
-      body: JSON.stringify({ positions }),
-    });
+    setTopoError(null);
+    try {
+      await apiFetch("/api/topology/positions", {
+        method: "POST",
+        body: JSON.stringify({ positions }),
+      });
+    } catch (err: any) {
+      setTopoError(err?.message || "Failed to persist node coordinates");
+    }
   };
 
   const handleExportSvg = () => {
@@ -105,23 +111,33 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
   const handleAddManualLink = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!srcId || !tgtId || srcId === tgtId) return;
-    await apiFetch("/api/topology/links", {
-      method: "POST",
-      body: JSON.stringify({
-        source_asset_id: srcId,
-        target_asset_id: tgtId,
-        source_port_name: srcPort,
-        target_port_name: tgtPort,
-        link_type: "L2",
-      }),
-    });
-    await onRefresh();
+    setTopoError(null);
+    try {
+      await apiFetch("/api/topology/links", {
+        method: "POST",
+        body: JSON.stringify({
+          source_asset_id: srcId,
+          target_asset_id: tgtId,
+          source_port_name: srcPort,
+          target_port_name: tgtPort,
+          link_type: "L2",
+        }),
+      });
+      await onRefresh();
+    } catch (err: any) {
+      setTopoError(err?.message || "Failed to create manual topology link");
+    }
   };
 
   const handleDeleteLink = async (id: string) => {
-    await apiFetch(`/api/topology/links/${id}`, { method: "DELETE" });
-    setSelectedLink(null);
-    await onRefresh();
+    setTopoError(null);
+    try {
+      await apiFetch(`/api/topology/links/${encodeURIComponent(id)}`, { method: "DELETE" });
+      setSelectedLink(null);
+      await onRefresh();
+    } catch (err: any) {
+      setTopoError(err?.message || "Failed to delete link");
+    }
   };
 
   if (assets.length === 0) {
@@ -165,20 +181,34 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => void downloadBlobFromApi("/api/export/graphml", "netvolt-topology.graphml")}
+            onClick={() =>
+              void downloadBlobFromApi("/api/export/graphml", "netvolt-topology.graphml").catch((err: any) =>
+                setTopoError(err?.message || "Failed to download GraphML")
+              )
+            }
             className="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-[#334155] bg-white dark:bg-[#1E293B] rounded-md cursor-pointer"
           >
             GraphML
           </button>
           <button
             type="button"
-            onClick={() => void downloadBlobFromApi("/api/export/json", "netvolt-inventory.json")}
+            onClick={() =>
+              void downloadBlobFromApi("/api/export/json", "netvolt-inventory.json").catch((err: any) =>
+                setTopoError(err?.message || "Failed to download JSON export")
+              )
+            }
             className="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-[#334155] bg-white dark:bg-[#1E293B] rounded-md cursor-pointer"
           >
             JSON
           </button>
         </div>
       </div>
+
+      {topoError && (
+        <div className="p-3 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded-md">
+          {topoError}
+        </div>
+      )}
 
       {/* Controls Bar */}
       <div className="flex items-center justify-between gap-4 flex-wrap bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-lg px-4 py-2.5">

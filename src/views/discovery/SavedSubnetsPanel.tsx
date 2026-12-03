@@ -17,27 +17,38 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
   const [subnetName, setSubnetName] = useState("");
   const [subnetCidr, setSubnetCidr] = useState("");
   const [subnetVlan, setSubnetVlan] = useState("");
+  const [panelError, setPanelError] = useState<string | null>(null);
 
   const handleCreateSubnet = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subnetName.trim() || !subnetCidr.trim()) return;
-    await apiFetch("/api/subnets", {
-      method: "POST",
-      body: JSON.stringify({
-        name: subnetName,
-        cidr: subnetCidr,
-        vlan_id: subnetVlan ? Number(subnetVlan) : null,
-      }),
-    });
-    setSubnetName("");
-    setSubnetCidr("");
-    setSubnetVlan("");
-    await onRefreshAll();
+    setPanelError(null);
+    try {
+      await apiFetch("/api/subnets", {
+        method: "POST",
+        body: JSON.stringify({
+          name: subnetName,
+          cidr: subnetCidr,
+          vlan_id: subnetVlan ? Number(subnetVlan) : null,
+        }),
+      });
+      setSubnetName("");
+      setSubnetCidr("");
+      setSubnetVlan("");
+      await onRefreshAll();
+    } catch (err: any) {
+      setPanelError(err?.message || "Failed to save subnet");
+    }
   };
 
   const handleDeleteSubnet = async (id: string) => {
-    await apiFetch(`/api/subnets/${id}`, { method: "DELETE" });
-    await onRefreshAll();
+    setPanelError(null);
+    try {
+      await apiFetch(`/api/subnets/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await onRefreshAll();
+    } catch (err: any) {
+      setPanelError(err?.message || "Failed to delete subnet");
+    }
   };
 
   return (
@@ -45,6 +56,11 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
       <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
         Saved Subnets &amp; VLANs
       </h3>
+      {panelError && (
+        <div className="p-2 text-xs text-[#DC2626] dark:text-red-300 border border-[#DC2626]/40 bg-red-50 dark:bg-red-950/30 rounded">
+          {panelError}
+        </div>
+      )}
       <form onSubmit={handleCreateSubnet} className="space-y-2.5">
         <input
           type="text"

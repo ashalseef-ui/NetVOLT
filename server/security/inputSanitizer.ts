@@ -46,3 +46,14 @@ export function normalizeMacAddress(raw: string): string {
   if (clean.length !== 12) return raw.trim().toUpperCase();
   return clean.match(/.{2}/g)!.join(":");
 }
+
+/**
+ * Masks SNMP v1/v2c community strings prior to persistence, API responses, and SSE streams.
+ * Preserves "public" so default uncredentialed scans remain distinguishable from private strings.
+ */
+export function maskSnmpCommunity(community?: string | null): string {
+  if (!community || !community.trim()) return "public";
+  const trimmed = community.trim();
+  if (trimmed === "public" || trimmed === "••••") return trimmed;
+  return "••••";
+}

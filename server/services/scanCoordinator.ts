@@ -4,34 +4,26 @@ import { AssetsRepo } from "../db/repositories/assetsRepo.js";
 import { NetworkRepo } from "../db/repositories/networkRepo.js";
 import { AuditRepo } from "../db/repositories/auditRepo.js";
 import { OpsRepo } from "../db/repositories/opsRepo.js";
-import { checkPingCapability, pingHost, reverseLookupIp } from "../collectors/icmpCollector.js";
-import { checkArpCapability, readKernelArpTable } from "../collectors/arpCollector.js";
-import { scanTcpPorts } from "../collectors/tcpTlsCollector.js";
-import { runUdpDiscoveryProbes } from "../collectors/udpDiscoveryCollector.js";
-import { walkSnmpDevice, SnmpWalkResult } from "../collectors/snmpCollector.js";
-import { collectSshAudit, EndpointAuditResult } from "../collectors/sshCollector.js";
-import { collectWindowsAudit, getWinRmSupportMatrix } from "../collectors/winrmCollector.js";
+import { checkPingCapability } from "../collectors/icmpCollector.js";
+import { readKernelArpTable } from "../collectors/arpCollector.js";
+import { SnmpWalkResult } from "../collectors/snmpCollector.js";
 import { checkNmapAvailable, runNmapScan } from "../collectors/nmapCollector.js";
-import { probeIndustrialUdp, runIndustrialTcpProbes } from "../collectors/industrialCollector.js";
 import { TopologyStitcher } from "../engines/topologyStitcher.js";
 import { DiffEngine } from "../engines/diffEngine.js";
 import { isPrivateRfc1918, parsePortList, resolveTargetsToIps } from "../ipRange.js";
-import { lookupMacVendor } from "../oui.js";
 import { RuntimeConfig } from "../config/runtime.js";
+import { maskSnmpCommunity } from "../security/inputSanitizer.js";
+import { getScannerCapabilities } from "./scan/capabilities.js";
+import { probeAndAuditHost } from "./scan/hostScanner.js";
 import {
   Asset,
   CredentialProfileSecret,
-  DeviceRole,
-  HardwareComponent,
-  IndustrialProtocolRecord,
   OpenPort,
   ScanLogEntry,
   ScanMethod,
   ScanTask,
   ScannerCapability,
-  SoftwareItem,
 } from "../types/domain.js";
-import { normalizeMacAddress } from "../security/inputSanitizer.js";
 
 export interface StartScanInput {
   targets: string[];
@@ -60,65 +52,7 @@ export class ScanCoordinator {
   }
 
   async getCapabilities(): Promise<ScannerCapability[]> {
-    const [icmp, arp, nmap] = await Promise.all([
-      checkPingCapability(),
-      checkArpCapability(),
-      checkNmapAvailable(),
-    ]);
-    const winMatrix = getWinRmSupportMatrix();
-
-    return [
-      {
-        id: "icmp",
-        name: "ICMP Ping + PTR DNS",
-        available: icmp.available,
-        requiresElevation: icmp.requiresElevation,
-        details: icmp.details,
-      },
-      {
-        id: "ports",
-        name: "TCP Ports + OT / BMC / TLS",
-        available: true,
-        details: "TCP sockets, HTTP/SSH/RTSP banners, TLS X.509, Modbus/TCP (502), EtherNet/IP (44818), S7 (102), OPC-UA (4840), Redfish BMC",
-      },
-      {
-        id: "arp",
-        name: "OS ARP / NDP Neighbor Table",
-        available: arp.available,
-        requiresElevation: arp.requiresElevation,
-        details: arp.details,
-      },
-      {
-        id: "udp_discovery",
-        name: "UDP Host & Industrial Probes",
-        available: true,
-        details: "NetBIOS (137), mDNS (5353), SSDP (1900), EtherNet/IP CIP (44818), BACnet/IP (47808), IPMI RMCP (623)",
-      },
-      {
-        id: "snmp",
-        name: "SNMP v1/v2c/v3 Walk",
-        available: true,
-        details: "MIB-II, IF-MIB, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY hardware/firmware, UPS-MIB & HOST-RESOURCES",
-      },
-      {
-        id: "ssh",
-        name: "Linux / Network SSHv2",
-        available: true,
-        details: "Agentless ssh2 hardware, package, service & socket audit with TOFU SHA-256 host-key checks",
-      },
-      {
-        id: "winrm",
-        name: "Windows WinRM / CIM",
-        available: winMatrix.remoteWinRmAvailable || winMatrix.localPowerShellCimAvailable,
-        details: winMatrix.supportedModes[0],
-      },
-      {
-        id: "nmap",
-        name: "Nmap XML Integration",
-        available: nmap.available,
-        details: nmap.reason,
-      },
-    ];
+    return getScannerCapabilities();
   }
 
   private emitScanUpdate(scan: ScanTask) {
@@ -146,15 +80,15 @@ export class ScanCoordinator {
       throw new Error("No valid IPv4 host addresses resolved from targets.");
     }
     if (ips.length > 4096 && !input.confirm_large_scan) {
-      throw new Error(
-        `LARGE_SCAN_CONFIRM_REQUIRED:${ips.length}`
-      );
+      throw new Error(`LARGE_SCAN_CONFIRM_REQUIRED:${ips.length}`);
     }
 
     const ports =
       input.methods.includes("ports") || input.methods.includes("nmap")
         ? parsePortList(input.ports || "22,80,443,161,3389,5985,8080")
         : [];
+
+    const rawSnmpCommunity = input.snmp_community?.trim() || "public";
 
     const scan: ScanTask = {
       id: `scn-${crypto.randomBytes(5).toString("hex")}`,
@@ -163,7 +97,7 @@ export class ScanCoordinator {
       methods: input.methods,
       ports: input.ports,
       credential_profile_id: input.credential_profile_id ?? null,
-      snmp_community: input.snmp_community || "public",
+      snmp_community: maskSnmpCommunity(rawSnmpCommunity),
       status: "running",
       progress: 1,
       stage: `Queued ${ips.length} host(s)...`,
@@ -188,7 +122,15 @@ export class ScanCoordinator {
       );
     }
 
-    void this.executeScan(scan, ips, ports, settings.scan_concurrency, settings.stale_after_scans, settings.snapshot_retention);
+    void this.executeScan(
+      scan,
+      ips,
+      ports,
+      rawSnmpCommunity,
+      settings.scan_concurrency,
+      settings.stale_after_scans,
+      settings.snapshot_retention
+    );
     return scan;
   }
 
@@ -208,6 +150,7 @@ export class ScanCoordinator {
     scan: ScanTask,
     ips: string[],
     ports: number[],
+    rawSnmpCommunity: string,
     concurrency: number,
     staleAfterScans: number,
     snapshotRetention: number
@@ -223,7 +166,6 @@ export class ScanCoordinator {
         );
       }
 
-      // Resolve optional decrypted credential profile strictly inside worker memory (never logged)
       let credKind: string | null = null;
       let credSecret: CredentialProfileSecret | null = null;
       if (scan.credential_profile_id) {
@@ -238,14 +180,16 @@ export class ScanCoordinator {
         }
       }
 
-      // Optional Nmap pass
-      const nmapMap = new Map<string, { hostname?: string; mac?: string; vendor?: string; ports: OpenPort[] }>();
+      const nmapMap = new Map<
+        string,
+        { hostname?: string; mac?: string; vendor?: string; ports: OpenPort[] }
+      >();
       if (scan.methods.includes("nmap")) {
         const nmapCheck = await checkNmapAvailable();
         if (nmapCheck.available) {
           scan.stage = "Running optional Nmap discovery...";
           this.opsRepo.upsertScan(scan);
-          const nmapRes = await runNmapScan(scan.targets, ports.length ? ports.join(",") : undefined);
+          const nmapRes = await runNmapScan(ips, ports.length ? ports.join(",") : undefined);
           if (nmapRes.error) {
             this.logScan(scan, "warn", `Nmap warning: ${nmapRes.error}`);
           } else {
@@ -273,299 +217,29 @@ export class ScanCoordinator {
           if (this.cancelledIds.has(scan.id)) return;
           const ip = ips[idx++];
 
-          let alive = false;
-          let latencyMs: number | null = null;
-          let hostname: string | undefined;
-          let mac: string | undefined;
-          let vendor: string | undefined;
-          let role: DeviceRole | undefined;
-          let manufacturer: string | undefined;
-          let model: string | undefined;
-          let serialNumber: string | undefined;
-          let firmwareVersion: string | undefined;
-          let domainWorkgroup: string | undefined;
-          let uptime: string | undefined;
-          let openPorts: OpenPort[] = [];
-          const industrialRecords: IndustrialProtocolRecord[] = [];
-          const extraHardware: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">> = [];
-          const sources: string[] = [];
+          const outcome = await probeAndAuditHost(ip, {
+            scan,
+            useTcpFallbackForIcmp,
+            ports,
+            rawSnmpCommunity,
+            credKind,
+            credSecret,
+            nmapMap,
+            kernelArp,
+            staleAfterScans,
+            snapshotRetention,
+            assetsRepo: this.assetsRepo,
+            networkRepo: this.networkRepo,
+            auditRepo: this.auditRepo,
+            diffEngine: this.diffEngine,
+            onLog: (level, message) => this.logScan(scan, level, message),
+          });
 
-          const effectivePorts =
-            ports.length > 0
-              ? ports
-              : useTcpFallbackForIcmp
-              ? [22, 80, 443, 445, 3389, 5985, 8080]
-              : [];
-
-          // 1-3. Run ICMP, unthrottled parallel TCP port scan, and UDP/OT discovery concurrently per host
-          const runIcmp = scan.methods.includes("icmp") && !useTcpFallbackForIcmp;
-          const runTcp = (scan.methods.includes("ports") || useTcpFallbackForIcmp) && effectivePorts.length > 0;
-          const runUdp = scan.methods.includes("udp_discovery");
-
-          const [pRes, tcpRes, udpPair] = await Promise.all([
-            runIcmp ? pingHost(ip, 1) : Promise.resolve(null),
-            runTcp
-              ? scanTcpPorts(ip, effectivePorts, Math.max(effectivePorts.length, 64), 850)
-              : Promise.resolve([]),
-            runUdp
-              ? Promise.all([runUdpDiscoveryProbes(ip), probeIndustrialUdp(ip)])
-              : Promise.resolve(null),
-          ]);
-
-          if (pRes?.alive) {
-            alive = true;
-            latencyMs = pRes.latencyMs ?? null;
-            hostname = pRes.hostname;
-            sources.push("icmp");
-          }
-
-          if (tcpRes.length > 0) {
-            alive = true;
-            openPorts = tcpRes;
-            sources.push(useTcpFallbackForIcmp && !scan.methods.includes("ports") ? "tcp-fallback" : "tcp");
-          }
-
-          // Nmap merge
-          const nmapHit = nmapMap.get(ip);
-          if (nmapHit) {
-            alive = true;
-            hostname = hostname || nmapHit.hostname;
-            mac = mac || nmapHit.mac;
-            vendor = vendor || nmapHit.vendor;
-            if (nmapHit.ports.length > 0) openPorts = nmapHit.ports;
-            sources.push("nmap");
-          }
-
-          // Kernel ARP check
-          const arpHit = kernelArp.get(ip);
-          if (arpHit) {
-            mac = mac || normalizeMacAddress(arpHit.mac);
-            if (scan.methods.includes("arp")) {
-              alive = true;
-              sources.push("arp");
-            }
-          }
-
-          // Apply UDP / Industrial UDP results
-          if (udpPair) {
-            const [udpInfo, udpIndRecords] = udpPair;
-            if (udpInfo.netbiosName || udpInfo.mdnsHostname || udpInfo.ssdpServer || udpInfo.mac) {
-              alive = true;
-              hostname = hostname || udpInfo.mdnsHostname || udpInfo.netbiosName;
-              domainWorkgroup = domainWorkgroup || udpInfo.netbiosWorkgroup;
-              mac = mac || udpInfo.mac;
-              role = role || udpInfo.roleHint;
-              sources.push("udp-discovery");
-            }
-            if (udpIndRecords.length > 0) {
-              alive = true;
-              industrialRecords.push(...udpIndRecords);
-              for (const rec of udpIndRecords) {
-                manufacturer = manufacturer || rec.vendor;
-                model = model || rec.productName;
-                serialNumber = serialNumber || rec.serialNumber;
-                firmwareVersion = firmwareVersion || rec.firmwareVersion || rec.revision;
-                if (!role) {
-                  role = rec.protocol === "ethernetip" ? "plc" : rec.protocol === "ipmi" ? "bmc" : "iot";
-                }
-              }
-              sources.push("ot-udp");
-            }
-          }
-
-          // 3b. Read-only Industrial / OT / Redfish BMC TCP probes
-          if (openPorts.length > 0) {
-            const indTcp = await runIndustrialTcpProbes(ip, openPorts);
-            if (indTcp.records.length > 0) {
-              industrialRecords.push(...indTcp.records);
-              manufacturer = manufacturer || indTcp.manufacturer;
-              model = model || indTcp.model;
-              serialNumber = serialNumber || indTcp.serialNumber;
-              firmwareVersion = firmwareVersion || indTcp.firmwareVersion;
-              if (indTcp.inferredRole && (!role || role === "unknown")) {
-                role = indTcp.inferredRole;
-              }
-              extraHardware.push(...indTcp.hardware);
-              sources.push("ot-probe");
-            }
-          }
-
-          // 4. SNMP v1/v2c/v3 Walk
-          let snmpWalk: SnmpWalkResult | null = null;
-          if (scan.methods.includes("snmp")) {
-            const useV3 = credKind === "snmp_v3" && credSecret;
-            const community =
-              credKind === "snmp_v1v2" && credSecret?.community
-                ? credSecret.community
-                : scan.snmp_community || "public";
-            snmpWalk = await walkSnmpDevice(ip, {
-              version: useV3 ? "3" : "2c",
-              community,
-              v3: useV3 ? credSecret! : undefined,
-              deepWalk: true,
-            });
-            if (snmpWalk.reachable) {
-              alive = true;
-              hostname = hostname || snmpWalk.system.sysName;
-              manufacturer = snmpWalk.manufacturer || manufacturer;
-              model = snmpWalk.model || model;
-              serialNumber = snmpWalk.serialNumber || serialNumber;
-              firmwareVersion = snmpWalk.firmwareVersion || firmwareVersion;
-              uptime = snmpWalk.system.sysUpTime || uptime;
-              if (snmpWalk.industrialRecords.length > 0) {
-                industrialRecords.push(...snmpWalk.industrialRecords);
-              }
-              role = snmpWalk.inferredRole !== "unknown" ? snmpWalk.inferredRole : role;
-              sources.push(useV3 ? "snmpv3" : "snmp");
-            }
-          }
-
-          if (alive) {
-            if (!hostname) hostname = await reverseLookupIp(ip);
-            if (mac && (!vendor || vendor === "Unknown")) {
-              vendor = lookupMacVendor(mac);
-            }
-
-            // Infer role from open ports if still unknown
-            if (!role || role === "unknown") {
-              role = inferRoleFromPorts(openPorts, hostname);
-            }
-
-            let asset = this.assetsRepo.mergeDiscoveredAsset(ip, {
-              hostname: hostname || ip,
-              mac,
-              vendor,
-              role,
-              os_family: snmpWalk?.osFamily,
-              os_version: snmpWalk?.osVersion,
-              firmware_version: firmwareVersion,
-              domain_workgroup: domainWorkgroup,
-              uptime,
-              manufacturer,
-              model,
-              serial_number: serialNumber,
-              state: "up",
-              latency_ms: latencyMs,
-              open_ports: openPorts,
-              industrial_info: industrialRecords,
-              snmp: snmpWalk?.reachable ? snmpWalk.system : undefined,
-              sourceMethod: sources.join("+") || "probe",
-            });
-
+          if (outcome.alive) {
             discoveredIps.add(ip);
-
-            // Persist SNMP network tables & hardware/software
-            const collectedHardware: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">> = [...extraHardware];
-            const collectedSoftware: Array<Omit<SoftwareItem, "id" | "asset_id" | "last_seen">> = [];
-
-            if (snmpWalk?.reachable) {
-              if (snmpWalk.interfaces.length > 0) {
-                this.networkRepo.upsertInterfaces(asset.id, snmpWalk.interfaces);
-              }
-              if (snmpWalk.fdbTable.length > 0) {
-                this.networkRepo.upsertFdbEntries(asset.id, snmpWalk.fdbTable, staleAfterScans);
-              }
-              if (snmpWalk.arpTable.length > 0) {
-                this.networkRepo.upsertArpEntries(asset.id, snmpWalk.arpTable, staleAfterScans);
-              }
-              for (const sw of snmpWalk.installedSoftware) {
-                collectedSoftware.push({
-                  name: sw.name,
-                  version: sw.version || "",
-                  publisher: "",
-                  install_date: sw.install_date,
-                  source_type: "package",
-                });
-              }
-              collectedHardware.push(...snmpWalk.entityComponents);
-              if (snmpWalk.hostResources.memoryTotalBytes) {
-                collectedHardware.push({
-                  component_type: "memory",
-                  name: `RAM (${(snmpWalk.hostResources.memoryTotalBytes / 1024 ** 3).toFixed(1)} GB)`,
-                  manufacturer: "",
-                  model: "SNMP Host Memory",
-                  serial_number: "",
-                  capacity_bytes: snmpWalk.hostResources.memoryTotalBytes,
-                  details: { used_bytes: snmpWalk.hostResources.memoryUsedBytes ?? null },
-                });
-              }
-              for (const d of snmpWalk.hostResources.disks) {
-                collectedHardware.push({
-                  component_type: "disk",
-                  name: d.name,
-                  manufacturer: "",
-                  model: "SNMP Storage",
-                  serial_number: "",
-                  capacity_bytes: d.totalBytes,
-                  details: { used_bytes: d.usedBytes },
-                });
-              }
-              snmpWalkResults.push({ asset, walk: snmpWalk });
-            }
-
-            // 5. Endpoint Deep Audit (SSH or WinRM)
-            const hasPort22 = openPorts.some((p) => p.port === 22);
-            const hasWinPort = openPorts.some((p) => p.port === 5985 || p.port === 5986 || p.port === 445 || p.port === 135);
-            let auditRes: EndpointAuditResult | null = null;
-
-            if (scan.methods.includes("ssh") && credKind === "ssh" && credSecret && (hasPort22 || openPorts.length === 0)) {
-              auditRes = await collectSshAudit(ip, credSecret, asset.ssh_host_key);
-              if (auditRes.success) {
-                sources.push("ssh-audit");
-              } else if (auditRes.error) {
-                this.logScan(scan, "warn", `SSH audit ${ip}: ${auditRes.error}`);
-              }
-            } else if (scan.methods.includes("winrm") && credKind === "winrm" && credSecret && (hasWinPort || ip === "127.0.0.1")) {
-              auditRes = await collectWindowsAudit(ip, credSecret);
-              if (auditRes.success) {
-                sources.push("winrm-audit");
-              } else if (auditRes.error) {
-                this.logScan(scan, "warn", `WinRM audit ${ip}: ${auditRes.error}`);
-              }
-            }
-
-            if (auditRes?.success) {
-              asset = this.assetsRepo.mergeDiscoveredAsset(ip, {
-                hostname: auditRes.hostname,
-                os_family: auditRes.osFamily,
-                os_version: auditRes.osVersion,
-                kernel_version: auditRes.kernelVersion,
-                architecture: auditRes.architecture,
-                firmware_version: auditRes.firmwareVersion,
-                domain_workgroup: auditRes.domainWorkgroup,
-                uptime: auditRes.uptime,
-                manufacturer: auditRes.manufacturer,
-                model: auditRes.model,
-                serial_number: auditRes.serialNumber,
-                ssh_host_key: auditRes.sshHostKey,
-                sourceMethod: sources.join("+"),
-              });
-              collectedHardware.push(...auditRes.hardware);
-              collectedSoftware.push(...auditRes.software);
-              if (auditRes.connections) {
-                this.auditRepo.replaceConnectionsForAsset(asset.id, auditRes.connections);
-              }
-              if (auditRes.artifacts) {
-                this.auditRepo.replaceArtifactsForAsset(asset.id, auditRes.artifacts);
-              }
-            }
-
-            if (collectedHardware.length > 0) {
-              this.auditRepo.replaceHardwareForAsset(asset.id, collectedHardware);
-            }
-            if (collectedSoftware.length > 0) {
-              this.auditRepo.replaceSoftwareForAsset(asset.id, collectedSoftware);
-            }
-
-            // Snapshot diff engine
-            this.diffEngine.captureAndDiff(
-              asset,
-              collectedHardware,
-              collectedSoftware,
-              asset.open_ports,
-              scan.id,
-              snapshotRetention
-            );
+          }
+          if (outcome.snmpResult) {
+            snmpWalkResults.push(outcome.snmpResult);
           }
 
           completedCount++;
@@ -588,7 +262,6 @@ export class ScanCoordinator {
         return;
       }
 
-      // Post-scan correlation: Topology Stitcher & Missed-Scan Staleness
       scan.stage = "Correlating L2/L3 topology and switchports...";
       scan.progress = 96;
       this.opsRepo.upsertScan(scan);
@@ -616,22 +289,4 @@ export class ScanCoordinator {
       this.logScan(scan, "error", scan.stage);
     }
   }
-}
-
-function inferRoleFromPorts(ports: OpenPort[], hostname?: string): DeviceRole {
-  const portNums = new Set(ports.map((p) => p.port));
-  const h = (hostname || "").toLowerCase();
-  if (h.includes("plc-") || h.includes("-plc") || portNums.has(502) || portNums.has(102) || portNums.has(44818)) return "plc";
-  if (h.includes("scada") || h.includes("hmi") || portNums.has(4840) || portNums.has(20000)) return "scada";
-  if (h.includes("idrac") || h.includes("ilo") || h.includes("ipmi") || portNums.has(623)) return "bmc";
-  if (h.includes("ups-") || h.includes("apc")) return "ups";
-  if (h.includes("cam") || h.includes("nvr") || portNums.has(554)) return "camera";
-  if (portNums.has(47808) || portNums.has(1883) || portNums.has(8883)) return "iot";
-  if (h.includes("sw-") || h.includes("switch")) return "switch";
-  if (h.includes("fw-") || h.includes("pfsense") || h.includes("opnsense")) return "firewall";
-  if (h.includes("rt-") || h.includes("gw") || h.includes("router")) return "router";
-  if (portNums.has(9100)) return "printer";
-  if (portNums.has(3389) || portNums.has(5985) || portNums.has(5986)) return "workstation";
-  if (portNums.has(22) || portNums.has(80) || portNums.has(443) || portNums.has(5432) || portNums.has(3306)) return "server";
-  return "unknown";
 }

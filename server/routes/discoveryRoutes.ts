@@ -6,6 +6,7 @@ import { getWinRmSupportMatrix } from "../collectors/winrmCollector.js";
 import { expandTarget } from "../ipRange.js";
 import { ScanMethod } from "../types/domain.js";
 import { RuntimeConfig } from "../config/runtime.js";
+import { requireAdmin } from "../security/middleware.js";
 
 const ALLOWED_METHODS: ScanMethod[] = [
   "icmp",
@@ -78,7 +79,7 @@ export function createDiscoveryRouter(
     res.json(opsRepo.listSubnets());
   });
 
-  router.post("/subnets", (req, res) => {
+  router.post("/subnets", requireAdmin, (req, res) => {
     const { name, cidr, description, vlan_id } = req.body || {};
     if (!name || !cidr) {
       return res.status(400).json({ error: "Name and target CIDR/range are required" });
@@ -97,7 +98,7 @@ export function createDiscoveryRouter(
     }
   });
 
-  router.put("/subnets/:id", (req, res) => {
+  router.put("/subnets/:id", requireAdmin, (req, res) => {
     const { name, cidr, description, vlan_id } = req.body || {};
     try {
       if (cidr !== undefined) expandTarget(String(cidr), 65536);
@@ -114,7 +115,7 @@ export function createDiscoveryRouter(
     }
   });
 
-  router.delete("/subnets/:id", (req, res) => {
+  router.delete("/subnets/:id", requireAdmin, (req, res) => {
     if (!opsRepo.deleteSubnet(req.params.id)) {
       return res.status(404).json({ error: "Subnet not found" });
     }
@@ -153,7 +154,7 @@ export function createDiscoveryRouter(
     res.json(scan);
   });
 
-  router.post("/scan", async (req, res) => {
+  router.post("/scan", requireAdmin, async (req, res) => {
     const { targets, methods, ports, snmp_community, credential_profile_id, confirm_large_scan } =
       req.body || {};
 
@@ -206,7 +207,7 @@ export function createDiscoveryRouter(
     }
   });
 
-  router.post("/scan/:id/cancel", (req, res) => {
+  router.post("/scan/:id/cancel", requireAdmin, (req, res) => {
     if (!coordinator.cancelScan(req.params.id)) {
       return res.status(404).json({ error: "Running scan not found" });
     }
