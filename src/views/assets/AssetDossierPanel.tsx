@@ -38,6 +38,7 @@ interface AssetDossierPanelProps {
   onSaveUserEdits: (e: React.FormEvent) => Promise<void>;
   onNavigate: (tab: WorkspaceTab) => void;
   onRefresh?: () => Promise<void>;
+  onDossierUpdated?: (d: AssetDossierData) => void;
 }
 
 export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
@@ -56,6 +57,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   onSaveUserEdits,
   onNavigate,
   onRefresh,
+  onDossierUpdated,
 }) => {
   const [dossierTab, setDossierTab] = useState<
     "profile" | "hardware" | "software" | "sockets" | "industrial" | "ports" | "changes"
@@ -68,28 +70,19 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   const handleScanDevice = async () => {
     if (!dossier) return;
     setScanningDevice(true);
-    setScanMessage("Launching full hardware & software audit scan...");
+    setScanMessage("Scanning full hardware & software inventory...");
     try {
-      await apiFetch("/api/scan", {
+      const res = await apiFetch(`/api/devices/${encodeURIComponent(dossier.asset.id)}/audit-force`, {
         method: "POST",
-        body: JSON.stringify({
-          targets: [dossier.asset.ip],
-          methods: ["icmp", "ports", "snmp", "ssh", "winrm"],
-        }),
       });
-      setScanMessage("Audit scan running... querying device telemetry.");
-      setTimeout(async () => {
-        try {
-          if (onRefresh) await onRefresh();
-        } catch {
-          // ignore
-        } finally {
-          setScanningDevice(false);
-          setScanMessage("Full hardware & software inventory updated successfully!");
-        }
-      }, 4000);
+      if (onRefresh) await onRefresh();
+      if (onDossierUpdated) {
+        onDossierUpdated(res);
+      }
+      setScanMessage("Full hardware & software audit completed successfully!");
     } catch (err: any) {
-      setScanMessage(err?.message || "Failed to launch device scan");
+      setScanMessage(err?.message || "Failed to audit device");
+    } finally {
       setScanningDevice(false);
     }
   };

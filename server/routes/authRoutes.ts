@@ -4,6 +4,7 @@ import { OpsRepo } from "../db/repositories/opsRepo.js";
 import {
   getVaultStatus,
   setMasterPassphrase,
+  tryUnlockAndReencrypt,
 } from "../security/vaultCrypto.js";
 
 export function extractBearerToken(req: express.Request): string | null {
@@ -120,11 +121,10 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
       if (nextPass.length > 0 && nextPass.length < 6) {
         return res.status(400).json({ error: "Master passphrase must be at least 6 characters." });
       }
-      setMasterPassphrase(nextPass);
       let reencrypted = 0;
       try {
-        reencrypted = opsRepo.reencryptAllCredentials(
-          previousPassphrase ? String(previousPassphrase) : undefined
+        reencrypted = tryUnlockAndReencrypt(nextPass, () =>
+          opsRepo.reencryptAllCredentials(previousPassphrase ? String(previousPassphrase) : undefined)
         );
       } catch (err: any) {
         return res.status(400).json({

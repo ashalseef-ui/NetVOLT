@@ -24,27 +24,23 @@ function getLegacyObfuscationKey(): Buffer {
  */
 export function initVaultCipher(dataDir: string): void {
   const keyPath = path.join(path.resolve(dataDir), ".vault.key");
-  try {
-    if (fs.existsSync(keyPath)) {
-      const raw = fs.readFileSync(keyPath, "utf8").trim();
-      const buf = Buffer.from(raw, "hex");
-      if (buf.length === KEY_LEN) {
-        deviceCipherKey = buf;
-        return;
-      }
+  if (fs.existsSync(keyPath)) {
+    const raw = fs.readFileSync(keyPath, "utf8").trim();
+    const buf = Buffer.from(raw, "hex");
+    if (buf.length === KEY_LEN) {
+      deviceCipherKey = buf;
+      return;
     }
-    const generated = crypto.randomBytes(KEY_LEN);
-    fs.mkdirSync(path.dirname(keyPath), { recursive: true });
-    fs.writeFileSync(keyPath, generated.toString("hex"), { mode: 0o600, encoding: "utf8" });
-    try {
-      fs.chmodSync(keyPath, 0o600);
-    } catch {
-      // Windows NTFS ignores POSIX chmod; ACLs follow user profile directory
-    }
-    deviceCipherKey = generated;
-  } catch {
-    deviceCipherKey = crypto.randomBytes(KEY_LEN);
   }
+  const generated = crypto.randomBytes(KEY_LEN);
+  fs.mkdirSync(path.dirname(keyPath), { recursive: true });
+  fs.writeFileSync(keyPath, generated.toString("hex"), { mode: 0o600, encoding: "utf8" });
+  try {
+    fs.chmodSync(keyPath, 0o600);
+  } catch {
+    // Windows NTFS ignores POSIX chmod
+  }
+  deviceCipherKey = generated;
 }
 
 export function setMasterPassphrase(passphrase: string): void {
@@ -54,6 +50,23 @@ export function setMasterPassphrase(passphrase: string): void {
     return;
   }
   activeMasterKey = crypto.scryptSync(trimmed, "netvolt-vault-master-v1", KEY_LEN);
+}
+
+export function tryUnlockAndReencrypt(
+  passphrase: string,
+  reencryptFn: () => number
+): number {
+  const trimmed = passphrase.trim();
+  const candidateKey = trimmed ? crypto.scryptSync(trimmed, "netvolt-vault-master-v1", KEY_LEN) : null;
+  const prevKey = activeMasterKey;
+  activeMasterKey = candidateKey;
+  try {
+    const count = reencryptFn();
+    return count;
+  } catch (err) {
+    activeMasterKey = prevKey;
+    throw err;
+  }
 }
 
 export function isVaultMasterProtected(): boolean {

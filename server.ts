@@ -73,7 +73,8 @@ async function bootstrap() {
   );
 
   const app = express();
-  app.use(express.json({ limit: "25mb" }));
+  app.use(express.json({ limit: "1mb" }));
+  app.use("/api/backup/import", express.json({ limit: "25mb" }));
 
   // Public auth & health routes
   app.use("/api/auth", createAuthRouter(authService, opsRepo));

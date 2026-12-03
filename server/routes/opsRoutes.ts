@@ -18,12 +18,20 @@ export function createOpsRouter(
 ) {
   const router = express.Router();
 
+  const requireAdmin = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const user = (req as any).user;
+    if (user && user.role !== "admin") {
+      return res.status(403).json({ error: "Administrator access required" });
+    }
+    next();
+  };
+
   // Credentials Vault (strictly masked summaries in GET; raw secrets NEVER leave server)
   router.get("/credentials", (_req, res) => {
     res.json({ profiles: opsRepo.listCredentialSummaries() });
   });
 
-  router.post("/credentials", (req, res) => {
+  router.post("/credentials", requireAdmin, (req, res) => {
     const { id, name, kind, secret } = req.body || {};
     if (!name || !kind || !secret || typeof secret !== "object") {
       return res.status(400).json({ error: "Name, kind, and secret object are required" });
@@ -41,7 +49,7 @@ export function createOpsRouter(
     res.status(201).json(summary);
   });
 
-  router.delete("/credentials/:id", (req, res) => {
+  router.delete("/credentials/:id", requireAdmin, (req, res) => {
     if (!opsRepo.deleteCredentialProfile(req.params.id)) {
       return res.status(404).json({ error: "Credential profile not found" });
     }
@@ -53,7 +61,7 @@ export function createOpsRouter(
     res.json(opsRepo.listSchedules());
   });
 
-  router.post("/schedules", (req, res) => {
+  router.post("/schedules", requireAdmin, (req, res) => {
     const { id, name, targets, methods, ports, credential_profile_id, interval_minutes, enabled } =
       req.body || {};
     if (!name || !Array.isArray(targets) || targets.length === 0) {
@@ -72,7 +80,7 @@ export function createOpsRouter(
     res.status(201).json(saved);
   });
 
-  router.delete("/schedules/:id", (req, res) => {
+  router.delete("/schedules/:id", requireAdmin, (req, res) => {
     if (!opsRepo.deleteSchedule(req.params.id)) {
       return res.status(404).json({ error: "Schedule not found" });
     }
@@ -96,7 +104,7 @@ export function createOpsRouter(
     });
   });
 
-  router.put("/settings", (req, res) => {
+  router.put("/settings", requireAdmin, (req, res) => {
     const body = req.body || {};
     const keys = [
       "stale_after_scans",
@@ -132,7 +140,7 @@ export function createOpsRouter(
     }
   });
 
-  router.post("/backup/import", async (req, res) => {
+  router.post("/backup/import", requireAdmin, async (req, res) => {
     try {
       const base64 = req.body?.dataBase64;
       if (!base64 || typeof base64 !== "string") {

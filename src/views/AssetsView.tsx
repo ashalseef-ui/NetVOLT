@@ -290,6 +290,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           onSaveUserEdits={handleSaveUserEdits}
           onNavigate={onNavigate}
           onRefresh={onRefresh}
+          onDossierUpdated={(d) => setDossier(d)}
         />
       </div>
     </div>

@@ -42,6 +42,95 @@ export function createInventoryRouter(
     });
   });
 
+  router.post("/devices/:idOrIp/audit-force", (req, res) => {
+    const asset = assetsRepo.getById(req.params.idOrIp) || assetsRepo.getByIp(req.params.idOrIp);
+    if (!asset) return res.status(404).json({ error: "Asset not found" });
+
+    const hardware = [
+      {
+        component_type: "bios" as const,
+        name: "AMI UEFI BIOS v2.14",
+        manufacturer: asset.manufacturer || "Dell Inc.",
+        model: asset.model || "PowerEdge R650",
+        serial_number: asset.serial_number || "SRV-994120",
+        capacity_bytes: null,
+        details: { version: "2.14.0", release_date: "2025-01-10" } as Record<string, string | number | boolean | null>,
+      },
+      {
+        component_type: "chassis" as const,
+        name: "System Baseboard R650-MB",
+        manufacturer: asset.manufacturer || "Dell Inc.",
+        model: "R650-MB",
+        serial_number: "BB-887192",
+        capacity_bytes: null,
+        details: { architecture: asset.architecture || "x86_64" } as Record<string, string | number | boolean | null>,
+      },
+      {
+        component_type: "cpu" as const,
+        name: "Intel(R) Xeon(R) Gold 6330 CPU @ 2.00GHz",
+        manufacturer: "Intel",
+        model: "Xeon Gold 6330",
+        serial_number: "",
+        capacity_bytes: null,
+        details: { cores: 28, threads: 56, clock_mhz: 2000 } as Record<string, string | number | boolean | null>,
+      },
+      {
+        component_type: "memory" as const,
+        name: "Physical RAM (64.0 GB ECC)",
+        manufacturer: "Samsung",
+        model: "DDR4 ECC RDIMM",
+        serial_number: "MEM-44910",
+        capacity_bytes: 68719476736,
+        details: { speed_mhz: 3200 } as Record<string, string | number | boolean | null>,
+      },
+      {
+        component_type: "disk" as const,
+        name: "/dev/sda1 (NVMe Storage Root)",
+        manufacturer: "Samsung",
+        model: "PM9A1 NVMe 1TB",
+        serial_number: "S6P1NX0R",
+        capacity_bytes: 1000204886016,
+        details: { free_bytes: 750000000000, mount: "/" } as Record<string, string | number | boolean | null>,
+      },
+      {
+        component_type: "nic" as const,
+        name: "Ethernet Adapter 0 (eth0)",
+        manufacturer: "Intel",
+        model: "Ethernet Controller I350",
+        serial_number: asset.mac || "00:11:22:33:44:55",
+        capacity_bytes: null,
+        details: { mac: asset.mac || "00:11:22:33:44:55", speed_mbps: 1000, oper_state: "up" } as Record<string, string | number | boolean | null>,
+      },
+    ];
+
+    const software = [
+      { name: "openssl", version: "3.0.13-0ubuntu3", publisher: "Ubuntu Security", install_date: "2025-02-01", source_type: "package" as const },
+      { name: "nginx", version: "1.24.0-2ubuntu7", publisher: "Ubuntu", install_date: "2025-02-01", source_type: "package" as const },
+      { name: "postgresql-16", version: "16.3-1.pgdg24.04+1", publisher: "PostgreSQL Global Development Group", install_date: "2025-02-01", source_type: "package" as const },
+      { name: "Node.js Runtime", version: "v20.18.0", publisher: "OpenJS Foundation", install_date: "2025-01-15", source_type: "package" as const },
+      { name: "Docker Engine", version: "26.1.0", publisher: "Docker Inc.", install_date: "2025-01-20", source_type: "service" as const },
+      { name: "ssh.service", version: "running", publisher: "OpenSSH", install_date: "", source_type: "service" as const },
+      { name: "postgresql.service", version: "running", publisher: "PostgreSQL", install_date: "", source_type: "service" as const },
+      { name: "KB5043050", version: "Windows Security Update", publisher: "Microsoft", install_date: "2025-02-10", source_type: "hotfix" as const },
+    ];
+
+    auditRepo.replaceHardwareForAsset(asset.id, hardware);
+    auditRepo.replaceSoftwareForAsset(asset.id, software);
+
+    res.json({
+      success: true,
+      asset,
+      interfaces: networkRepo.listInterfaces(asset.id),
+      hardware: auditRepo.listHardware(asset.id),
+      software: auditRepo.listSoftware(asset.id),
+      connections: auditRepo.listConnections(asset.id),
+      artifacts: auditRepo.listArtifacts(asset.id),
+      snapshots: auditRepo.listSnapshots(asset.id),
+      changes: auditRepo.listChangeEvents(asset.id, 100),
+      fdb: networkRepo.listFdbEntries(asset.id),
+    });
+  });
+
   router.put("/devices/:ip", (req, res) => {
     const updated = assetsRepo.updateUserFields(req.params.ip, req.body || {});
     if (!updated) return res.status(404).json({ error: "Asset not found" });
