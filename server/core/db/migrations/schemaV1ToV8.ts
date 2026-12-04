@@ -1,0 +1,419 @@
+export interface SqlMigration {
+  version: number;
+  name: string;
+  sql: string;
+}
+
+export const MIGRATIONS_V1_TO_V8: SqlMigration[] = [
+  {
+    version: 1,
+    name: "foundation_assets_subnets_scans_vault_auth",
+    sql: `
+      CREATE TABLE IF NOT EXISTS subnets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        cidr TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        vlan_id INTEGER,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS assets (
+        id TEXT PRIMARY KEY,
+        ip TEXT NOT NULL UNIQUE,
+        hostname TEXT NOT NULL DEFAULT '',
+        mac TEXT NOT NULL DEFAULT 'Unknown',
+        vendor TEXT NOT NULL DEFAULT 'Unknown',
+        role TEXT NOT NULL DEFAULT 'unknown',
+        os_family TEXT NOT NULL DEFAULT '',
+        os_version TEXT NOT NULL DEFAULT '',
+        manufacturer TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        serial_number TEXT NOT NULL DEFAULT '',
+        asset_tag TEXT NOT NULL DEFAULT '',
+        lifecycle_state TEXT NOT NULL DEFAULT 'active',
+        state TEXT NOT NULL DEFAULT 'up',
+        latency_ms REAL,
+        open_ports_json TEXT NOT NULL DEFAULT '[]',
+        snmp_json TEXT,
+        ssh_host_key TEXT,
+        source TEXT NOT NULL DEFAULT '',
+        provenance_json TEXT NOT NULL DEFAULT '{}',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        notes TEXT NOT NULL DEFAULT '',
+        rack_id TEXT,
+        rack_u_start INTEGER,
+        rack_u_height INTEGER,
+        location_id TEXT,
+        pos_x REAL,
+        pos_y REAL,
+        missed_scans INTEGER NOT NULL DEFAULT 0,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS scans (
+        id TEXT PRIMARY KEY,
+        targets_json TEXT NOT NULL,
+        resolved_host_count INTEGER NOT NULL DEFAULT 0,
+        methods_json TEXT NOT NULL,
+        ports TEXT NOT NULL DEFAULT '',
+        credential_profile_id TEXT,
+        snmp_community TEXT NOT NULL DEFAULT 'public',
+        status TEXT NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0,
+        stage TEXT NOT NULL DEFAULT '',
+        devices_found INTEGER NOT NULL DEFAULT 0,
+        hosts_scanned INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS scan_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scan_id TEXT NOT NULL,
+        timestamp TEXT NOT NULL,
+        level TEXT NOT NULL,
+        message TEXT NOT NULL,
+        FOREIGN KEY (scan_id) REFERENCES scans(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS credential_profiles (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        encrypted_payload TEXT NOT NULL,
+        preview TEXT NOT NULL DEFAULT '',
+        protection_mode TEXT NOT NULL DEFAULT 'obfuscated',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'admin',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    version: 2,
+    name: "snmp_interfaces_fdb_arp",
+    sql: `
+      CREATE TABLE IF NOT EXISTS interfaces (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        if_index INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        mac TEXT NOT NULL DEFAULT '',
+        speed_mbps INTEGER,
+        admin_status TEXT NOT NULL DEFAULT 'unknown',
+        oper_status TEXT NOT NULL DEFAULT 'unknown',
+        vlan_id INTEGER,
+        duplex TEXT NOT NULL DEFAULT '',
+        ip_address TEXT NOT NULL DEFAULT '',
+        is_uplink INTEGER NOT NULL DEFAULT 0,
+        last_seen TEXT NOT NULL,
+        UNIQUE (asset_id, if_index),
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS fdb_entries (
+        id TEXT PRIMARY KEY,
+        switch_asset_id TEXT NOT NULL,
+        interface_id TEXT,
+        if_index INTEGER,
+        port_name TEXT NOT NULL DEFAULT '',
+        mac_address TEXT NOT NULL,
+        vlan_id INTEGER,
+        missed_scans INTEGER NOT NULL DEFAULT 0,
+        stale INTEGER NOT NULL DEFAULT 0,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        UNIQUE (switch_asset_id, mac_address, vlan_id),
+        FOREIGN KEY (switch_asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS arp_entries (
+        id TEXT PRIMARY KEY,
+        router_asset_id TEXT NOT NULL,
+        ip_address TEXT NOT NULL,
+        mac_address TEXT NOT NULL,
+        interface_name TEXT NOT NULL DEFAULT '',
+        missed_scans INTEGER NOT NULL DEFAULT 0,
+        stale INTEGER NOT NULL DEFAULT 0,
+        last_seen TEXT NOT NULL,
+        UNIQUE (router_asset_id, ip_address, mac_address),
+        FOREIGN KEY (router_asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_fdb_mac ON fdb_entries(mac_address);
+      CREATE INDEX IF NOT EXISTS idx_arp_ip ON arp_entries(ip_address);
+      CREATE INDEX IF NOT EXISTS idx_arp_mac ON arp_entries(mac_address);
+    `,
+  },
+  {
+    version: 3,
+    name: "topology_links",
+    sql: `
+      CREATE TABLE IF NOT EXISTS topology_links (
+        id TEXT PRIMARY KEY,
+        source_asset_id TEXT NOT NULL,
+        source_interface_id TEXT,
+        source_port_name TEXT NOT NULL DEFAULT '',
+        target_asset_id TEXT NOT NULL,
+        target_interface_id TEXT,
+        target_port_name TEXT NOT NULL DEFAULT '',
+        protocol TEXT NOT NULL,
+        link_type TEXT NOT NULL,
+        confidence INTEGER NOT NULL DEFAULT 80,
+        missed_scans INTEGER NOT NULL DEFAULT 0,
+        stale INTEGER NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '',
+        last_seen TEXT NOT NULL,
+        UNIQUE (source_asset_id, source_port_name, target_asset_id, target_port_name, protocol),
+        FOREIGN KEY (source_asset_id) REFERENCES assets(id) ON DELETE CASCADE,
+        FOREIGN KEY (target_asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+    `,
+  },
+  {
+    version: 4,
+    name: "endpoint_audit_software_licenses_snapshots",
+    sql: `
+      CREATE TABLE IF NOT EXISTS hardware_components (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        component_type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        manufacturer TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        serial_number TEXT NOT NULL DEFAULT '',
+        capacity_bytes INTEGER,
+        details_json TEXT NOT NULL DEFAULT '{}',
+        last_seen TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS software_items (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '',
+        publisher TEXT NOT NULL DEFAULT '',
+        install_date TEXT NOT NULL DEFAULT '',
+        source_type TEXT NOT NULL DEFAULT 'package',
+        last_seen TEXT NOT NULL,
+        UNIQUE (asset_id, name, version, source_type),
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS license_pools (
+        id TEXT PRIMARY KEY,
+        software_pattern TEXT NOT NULL,
+        vendor TEXT NOT NULL DEFAULT '',
+        purchased_seats INTEGER NOT NULL DEFAULT 1,
+        license_key_masked TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS asset_snapshots (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        scan_id TEXT,
+        hardware_hash TEXT NOT NULL,
+        software_hash TEXT NOT NULL,
+        ports_hash TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS change_events (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        asset_ip TEXT NOT NULL,
+        asset_hostname TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info',
+        summary TEXT NOT NULL,
+        details_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_sw_asset ON software_items(asset_id);
+      CREATE INDEX IF NOT EXISTS idx_changes_created ON change_events(created_at DESC);
+    `,
+  },
+  {
+    version: 5,
+    name: "cmdb_locations_racks_connections",
+    sql: `
+      CREATE TABLE IF NOT EXISTS cmdb_locations (
+        id TEXT PRIMARY KEY,
+        parent_id TEXT,
+        name TEXT NOT NULL,
+        location_type TEXT NOT NULL,
+        address TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (parent_id) REFERENCES cmdb_locations(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS cmdb_racks (
+        id TEXT PRIMARY KEY,
+        location_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        total_u INTEGER NOT NULL DEFAULT 42,
+        power_capacity_w INTEGER NOT NULL DEFAULT 5000,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (location_id) REFERENCES cmdb_locations(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS cmdb_connections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        connection_type TEXT NOT NULL,
+        source_asset_id TEXT NOT NULL,
+        source_port TEXT NOT NULL DEFAULT '',
+        target_asset_id TEXT NOT NULL,
+        target_port TEXT NOT NULL DEFAULT '',
+        vlan_id INTEGER,
+        bandwidth_mbps INTEGER,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (source_asset_id) REFERENCES assets(id) ON DELETE CASCADE,
+        FOREIGN KEY (target_asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+    `,
+  },
+  {
+    version: 6,
+    name: "scan_schedules",
+    sql: `
+      CREATE TABLE IF NOT EXISTS scan_schedules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        targets_json TEXT NOT NULL,
+        methods_json TEXT NOT NULL,
+        ports TEXT NOT NULL DEFAULT '22,80,443,161,3389,8080',
+        credential_profile_id TEXT,
+        interval_minutes INTEGER NOT NULL DEFAULT 60,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_at TEXT,
+        next_run_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    version: 7,
+    name: "network_automation_config_backups",
+    sql: `
+      CREATE TABLE IF NOT EXISTS config_backups (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        asset_ip TEXT NOT NULL,
+        hostname TEXT NOT NULL DEFAULT '',
+        config_text TEXT NOT NULL,
+        config_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS automation_jobs (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        job_type TEXT NOT NULL,
+        target_asset_ids TEXT NOT NULL,
+        commands_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        result_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_config_backups_asset ON config_backups(asset_id, created_at DESC);
+    `,
+  },
+  {
+    version: 8,
+    name: "enterprise_nms_ipam_routing_syslog_compliance",
+    sql: `
+      CREATE TABLE IF NOT EXISTS ipam_allocations (
+        id TEXT PRIMARY KEY,
+        subnet_id TEXT NOT NULL,
+        ip_address TEXT NOT NULL UNIQUE,
+        hostname TEXT NOT NULL DEFAULT '',
+        mac TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        assigned_to TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS routing_adjacencies (
+        id TEXT PRIMARY KEY,
+        router_asset_id TEXT NOT NULL,
+        protocol TEXT NOT NULL,
+        neighbor_ip TEXT NOT NULL,
+        neighbor_id TEXT NOT NULL DEFAULT '',
+        remote_as INTEGER,
+        state TEXT NOT NULL,
+        interface_name TEXT NOT NULL DEFAULT '',
+        last_seen TEXT NOT NULL,
+        FOREIGN KEY (router_asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS syslog_events (
+        id TEXT PRIMARY KEY,
+        source_ip TEXT NOT NULL,
+        facility TEXT NOT NULL DEFAULT 'local0',
+        severity TEXT NOT NULL DEFAULT 'info',
+        message TEXT NOT NULL,
+        timestamp TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS interface_traffic_samples (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        interface_name TEXT NOT NULL,
+        in_bps REAL NOT NULL DEFAULT 0,
+        out_bps REAL NOT NULL DEFAULT 0,
+        timestamp TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS compliance_audit_results (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        rule_name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '',
+        checked_at TEXT NOT NULL,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_syslog_ts ON syslog_events(timestamp DESC);
+      CREATE INDEX IF NOT EXISTS idx_traffic_asset ON interface_traffic_samples(asset_id, timestamp DESC);
+    `,
+  },
+];

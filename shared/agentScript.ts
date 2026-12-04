@@ -490,7 +490,7 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
 
         if "ports" in methods or "nmap" in methods:
             if ports:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(ports))) as ppool:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(32, len(ports))) as ppool:
                     results = list(ppool.map(lambda p: probe_tcp_port(ip, p), ports))
                 open_ports = sorted([r for r in results if r], key=lambda x: x["port"])
                 if open_ports:
@@ -530,10 +530,7 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
             scan["progress"] = min(95, max(5, int((scan["hosts_scanned"] / max(1, len(ips))) * 90)))
             scan["stage"] = f"Checked {scan['hosts_scanned']}/{len(ips)} hosts ({len(discovered)} responsive)"
 
-        if len(ips) > 16:
-            time.sleep(0.015)
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(12, max(1, len(ips)))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(64, max(1, len(ips)))) as pool:
         list(pool.map(probe_one, ips))
 
     arp_table = read_os_arp_table()
