@@ -125,6 +125,16 @@ export class OpsRepo {
       .run(scanId, entry.timestamp, entry.level, sanitizeNetworkText(entry.message, 1024));
   }
 
+  failStaleRunningScans(reason = "Interrupted by server restart"): number {
+    const now = new Date().toISOString();
+    const res = this.db
+      .prepare(
+        "UPDATE scans SET status = 'failed', stage = ?, completed_at = ? WHERE status = 'running'"
+      )
+      .run(sanitizeNetworkText(reason, 512), now);
+    return res.changes;
+  }
+
   private hydrateScan(row: any): ScanTask {
     const logs = this.db
       .prepare("SELECT timestamp, level, message FROM scan_logs WHERE scan_id = ? ORDER BY id ASC")
@@ -432,6 +442,15 @@ export class OpsRepo {
 
   deleteSession(tokenHash: string): void {
     this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
+  }
+
+  deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): number {
+    if (keepTokenHash) {
+      return this.db
+        .prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?")
+        .run(userId, keepTokenHash).changes;
+    }
+    return this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId).changes;
   }
 
   purgeExpiredSessions(): void {

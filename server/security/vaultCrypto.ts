@@ -26,11 +26,15 @@ export function initVaultCipher(dataDir: string): void {
   const keyPath = path.join(path.resolve(dataDir), ".vault.key");
   if (fs.existsSync(keyPath)) {
     const raw = fs.readFileSync(keyPath, "utf8").trim();
-    const buf = Buffer.from(raw, "hex");
-    if (buf.length === KEY_LEN) {
-      deviceCipherKey = buf;
-      return;
+    if (!/^[0-9a-fA-F]+$/.test(raw)) {
+      throw new Error(`Invalid hex format in vault key file at ${keyPath}. Refusing to overwrite existing key.`);
     }
+    const buf = Buffer.from(raw, "hex");
+    if (buf.length !== KEY_LEN) {
+      throw new Error(`Invalid key length (${buf.length} bytes) in vault key file at ${keyPath}. Expected ${KEY_LEN} bytes.`);
+    }
+    deviceCipherKey = buf;
+    return;
   }
   const generated = crypto.randomBytes(KEY_LEN);
   fs.mkdirSync(path.dirname(keyPath), { recursive: true });
@@ -52,12 +56,23 @@ export function setMasterPassphrase(passphrase: string): void {
   activeMasterKey = crypto.scryptSync(trimmed, "netvolt-vault-master-v1", KEY_LEN);
 }
 
+export function verifyMasterPassphrase(passphrase: string): boolean {
+  if (!activeMasterKey) return true;
+  const trimmed = passphrase.trim();
+  if (!trimmed) return false;
+  const derived = crypto.scryptSync(trimmed, "netvolt-vault-master-v1", KEY_LEN);
+  return crypto.timingSafeEqual(derived, activeMasterKey);
+}
+
 export function tryUnlockAndReencrypt(
   passphrase: string,
   reencryptFn: () => number
 ): number {
   const trimmed = passphrase.trim();
   const candidateKey = trimmed ? crypto.scryptSync(trimmed, "netvolt-vault-master-v1", KEY_LEN) : null;
+  if (!candidateKey && !deviceCipherKey) {
+    throw new Error("Vault cipher is not initialized. Cannot store credentials without an active key.");
+  }
   const prevKey = activeMasterKey;
   activeMasterKey = candidateKey;
   try {
@@ -94,9 +109,9 @@ export function getVaultStatus(): {
     };
   }
   return {
-    protection_mode: "device_cipher",
-    master_unlocked: true,
-    message: "AES-256-GCM vault cipher active in runtime memory.",
+    protection_mode: "obfuscated",
+    master_unlocked: false,
+    message: "Vault cipher is not initialized yet.",
   };
 }
 
@@ -108,7 +123,7 @@ export function encryptCredentialPayload(
 } {
   const protection_mode: VaultProtectionMode = activeMasterKey ? "master_key" : "device_cipher";
   if (!activeMasterKey && !deviceCipherKey) {
-    deviceCipherKey = crypto.randomBytes(KEY_LEN);
+    throw new Error("Vault cipher is not initialized. Initialize vault key or unlock with a master passphrase before saving credentials.");
   }
   const key = activeMasterKey || deviceCipherKey!;
   const iv = crypto.randomBytes(12);

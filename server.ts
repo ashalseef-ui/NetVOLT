@@ -73,6 +73,33 @@ async function bootstrap() {
   );
 
   const app = express();
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+    if (config.isStandaloneLocal) {
+      res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    }
+    const frameAncestors = config.isStandaloneLocal
+      ? "'self'"
+      : "'self' https://aistudio.google.com https://*.aistudio.google.com https://*.googleusercontent.com";
+    res.setHeader(
+      "Content-Security-Policy",
+      [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self' http://127.0.0.1:8765 http://localhost:8765",
+        `frame-ancestors ${frameAncestors}`,
+        "base-uri 'self'",
+      ].join("; ")
+    );
+    next();
+  });
   app.use(express.json({ limit: "1mb" }));
   app.use("/api/backup/import", express.json({ limit: "25mb" }));
 

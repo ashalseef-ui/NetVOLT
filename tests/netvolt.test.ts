@@ -15,7 +15,11 @@ import { CmdbRepo } from "../server/db/repositories/cmdbRepo.js";
 import { OpsRepo } from "../server/db/repositories/opsRepo.js";
 import { parseSnmpWalkFixture } from "../server/collectors/snmpCollector.js";
 import { parseSshAuditOutput } from "../server/collectors/sshCollector.js";
-import { parseWindowsAuditJson } from "../server/collectors/winrmCollector.js";
+import {
+  buildWindowsInventoryScript,
+  collectWindowsAudit,
+  parseWindowsAuditJson,
+} from "../server/collectors/winrmCollector.js";
 import { runNmapScan } from "../server/collectors/nmapCollector.js";
 import { TopologyStitcher } from "../server/engines/topologyStitcher.js";
 import { PortMapper } from "../server/engines/portMapper.js";
@@ -24,13 +28,20 @@ import { CmdbImpactEngine } from "../server/engines/cmdbImpactEngine.js";
 import { EndpointIntelEngine } from "../server/engines/endpointIntelEngine.js";
 import { AuthService, hashPassword } from "../server/security/authService.js";
 import { ScanCoordinator } from "../server/services/scanCoordinator.js";
+import { ExportService } from "../server/services/exportService.js";
+import { AiAdvisorService } from "../server/services/aiAdvisorService.js";
 import { createInventoryRouter } from "../server/routes/inventoryRoutes.js";
+import { createOpsRouter } from "../server/routes/opsRoutes.js";
+import { extractBearerToken } from "../server/routes/authRoutes.js";
+import { PYTHON_LOCAL_AGENT_SCRIPT } from "../shared/agentScript.js";
 import {
   buildCredentialPreview,
   decryptCredentialPayload,
   encryptCredentialPayload,
   initVaultCipher,
+  isVaultMasterProtected,
   setMasterPassphrase,
+  tryUnlockAndReencrypt,
 } from "../server/security/vaultCrypto.js";
 import {
   escapeCsvCell,
@@ -1228,6 +1239,199 @@ test("Mobile & LAN discovery: RFC 1035 mDNS parser with compression pointers, UP
   assert.equal(inferRoleFromPorts([{ port: 5555, protocol: "tcp", name: "adb" }]), "mobile");
   assert.equal(inferRoleFromPorts([], "Galaxy-S24-Ultra.local"), "mobile");
   assert.equal(inferRoleFromPorts([], "192.168.1.88", "OnePlus Technology"), "mobile");
+});
+
+test("Security Hardening Round 2: Agent auth/CORS, WinRM env-secrets & HTTPS, bearer header only, vault atomicity, ops RBAC, backup validation, and session revocation", async () => {
+  const { dir, dbPath } = makeTempDbPath("sec-round2");
+  let httpServer: http.Server | null = null;
+  try {
+    // 1. Local Python agent drops wildcard CORS and enforces token + Origin/Host validation
+    assert.equal(PYTHON_LOCAL_AGENT_SCRIPT.includes("Access-Control-Allow-Origin: *"), false);
+    assert.ok(PYTHON_LOCAL_AGENT_SCRIPT.includes("X-NetVOLT-Token"));
+    assert.ok(PYTHON_LOCAL_AGENT_SCRIPT.includes("hmac.compare_digest"));
+    assert.ok(PYTHON_LOCAL_AGENT_SCRIPT.includes("_is_valid_host"));
+    assert.ok(PYTHON_LOCAL_AGENT_SCRIPT.includes("_validated_origin"));
+
+    // 2. WinRM script passes credentials via env and refuses Basic over plain HTTP
+    const psScript = buildWindowsInventoryScript("10.0.0.55");
+    assert.ok(psScript.includes("$env:NETVOLT_WINRM_USER"));
+    assert.ok(psScript.includes("$env:NETVOLT_WINRM_PASS"));
+    assert.ok(psScript.includes("$env:NETVOLT_WINRM_TARGET"));
+    assert.ok(!psScript.includes("10.0.0.55"));
+
+    const httpWinrmRes = await collectWindowsAudit("10.0.0.55", {
+      username: "Administrator",
+      password: "Password123!",
+      useHttps: false,
+    });
+    assert.equal(httpWinrmRes.success, false);
+    assert.match(httpWinrmRes.error || "", /Refusing Basic authentication over unencrypted HTTP/i);
+
+    // 3. extractBearerToken rejects ?token= query params
+    assert.equal(
+      extractBearerToken({ headers: {}, query: { token: "leaked-token" } } as any),
+      null
+    );
+    assert.equal(
+      extractBearerToken({ headers: { authorization: "Bearer valid-tok" }, query: {} } as any),
+      "valid-tok"
+    );
+
+    // 4. Corrupted .vault.key fails loudly
+    const badVaultDir = path.join(dir, "bad-vault");
+    fs.mkdirSync(badVaultDir, { recursive: true });
+    fs.writeFileSync(path.join(badVaultDir, ".vault.key"), "not-valid-hex", "utf8");
+    assert.throws(() => initVaultCipher(badVaultDir), /Invalid hex format in vault key file/i);
+
+    // 5. Vault atomic unlock rollback + DB integrity & schema checks
+    initVaultCipher(dir);
+    setMasterPassphrase("");
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const assetsRepo = new AssetsRepo(db);
+    const networkRepo = new NetworkRepo(db);
+    const auditRepo = new AuditRepo(db);
+    const opsRepo = new OpsRepo(db);
+
+    const cred = opsRepo.saveCredentialProfile({
+      name: "Vault Atomic Test",
+      kind: "ssh",
+      secret: { username: "ops", password: "InitialSecretValue!" },
+    });
+    // Lock with master key
+    tryUnlockAndReencrypt("MasterPassOne!", () => opsRepo.reencryptAllCredentials());
+    assert.equal(isVaultMasterProtected(), true);
+
+    // Attempt change with WRONG previous passphrase must throw and preserve MasterPassOne! + DB payload
+    assert.throws(
+      () =>
+        tryUnlockAndReencrypt("MasterPassTwo!", () =>
+          opsRepo.reencryptAllCredentials("WrongPreviousPass!")
+        ),
+      /Unsupported state or unable to authenticate data/i
+    );
+    assert.equal(
+      opsRepo.getDecryptedCredential(cred.id)?.secret.password,
+      "InitialSecretValue!"
+    );
+    // Restore device_cipher cleanly for subsequent tests
+    tryUnlockAndReencrypt("", () => opsRepo.reencryptAllCredentials("MasterPassOne!"));
+    assert.equal(isVaultMasterProtected(), false);
+
+    // 6. Auth: per-account lockout across different IPs + changePassword invalidates other sessions
+    const testConfig = {
+      isHostedPreview: false,
+      isStandaloneLocal: true,
+      nodeVersion: process.versions.node,
+      nodeMajor: 22,
+      nodeMinor: 5,
+      supportsNodeSqlite: true,
+      bindHost: "127.0.0.1",
+      port: 0,
+      dataDir: dir,
+      dbPath,
+      logsDir: path.join(dir, "logs"),
+      vaultMasterPassphrase: "",
+      aiModel: "gemini-4-hydrogen",
+    };
+    const authService = new AuthService(opsRepo, testConfig);
+    authService.ensureDefaultAdmin();
+    opsRepo.createUser({
+      id: "usr-viewer-2",
+      username: "viewer2",
+      password_hash: hashPassword("viewerpass2"),
+      role: "viewer",
+      created_at: new Date().toISOString(),
+    });
+
+    for (let i = 0; i < 5; i++) {
+      assert.throws(
+        () => authService.login("viewer2", "wrong-pass", `192.0.2.${i + 10}`),
+        /Invalid username or password/
+      );
+    }
+    assert.throws(
+      () => authService.login("viewer2", "viewerpass2", "192.0.2.99"),
+      /Too many failed login attempts/
+    );
+    authService.clearRateLimit("192.0.2.99", "viewer2");
+
+    const s1 = authService.login("admin", "admin", "127.0.0.1");
+    const s2 = authService.login("admin", "admin", "127.0.0.2");
+    authService.changePassword(s1.user.id, "admin", "RotatedStrongPass#1", s1.token);
+    assert.ok(authService.verifySession(s1.token));
+    assert.equal(authService.verifySession(s2.token), null);
+
+    // 7. ScanCoordinator startup cleans up leftover running scans
+    opsRepo.upsertScan({
+      id: "scn-stale-boot",
+      targets: ["127.0.0.1"],
+      resolved_host_count: 1,
+      methods: ["icmp"],
+      ports: "22",
+      credential_profile_id: null,
+      snmp_community: "public",
+      status: "running",
+      progress: 40,
+      stage: "Running",
+      devices_found: 0,
+      hosts_scanned: 0,
+      logs: [],
+      created_at: new Date().toISOString(),
+    });
+    new ScanCoordinator(assetsRepo, networkRepo, auditRepo, opsRepo, testConfig);
+    const cleanedScan = opsRepo.getScan("scn-stale-boot");
+    assert.equal(cleanedScan?.status, "failed");
+
+    // 8. Backup replaceDatabase rejects forged SQLite DB lacking NetVOLT tables while keeping active DB open
+    const bogusPath = path.join(dir, "bogus.db");
+    const bogusDb = await openSqliteDatabase(bogusPath, true);
+    bogusDb.exec("CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT); INSERT INTO users VALUES ('1', 'viewer');");
+    const bogusBuf = bogusDb.exportSnapshot();
+    bogusDb.close();
+    await assert.rejects(() => db.replaceDatabase(bogusBuf), /Invalid NetVOLT backup/i);
+    assert.ok(opsRepo.countUsers() >= 2);
+
+    // 9. OpsRouter enforces admin role on credentials, settings, backup/export, and download-app
+    const viewerSession = authService.login("viewer2", "viewerpass2", "127.0.0.1");
+    const exportService = new ExportService(assetsRepo, networkRepo, auditRepo);
+    const aiAdvisor = new AiAdvisorService(assetsRepo, networkRepo, auditRepo, opsRepo, testConfig);
+    const app = express();
+    app.use(express.json());
+    app.use("/api", (req: any, res, next) => {
+      const token = extractBearerToken(req);
+      const user = token ? authService.verifySession(token) : null;
+      if (!user) return res.status(401).json({ error: "Authentication required" });
+      req.user = user;
+      next();
+    });
+    app.use("/api", createOpsRouter(opsRepo, db, exportService, aiAdvisor, testConfig));
+
+    httpServer = http.createServer(app);
+    await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", () => resolve()));
+    const addr = httpServer.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    for (const protectedPath of ["/api/credentials", "/api/settings", "/api/backup/export", "/api/download-app"]) {
+      const res = await fetch(`${baseUrl}${protectedPath}`, {
+        headers: { Authorization: `Bearer ${viewerSession.token}` },
+      });
+      assert.equal(res.status, 403, `Expected 403 for viewer on ${protectedPath}`);
+    }
+
+    const adminCredRes = await fetch(`${baseUrl}/api/credentials`, {
+      headers: { Authorization: `Bearer ${s1.token}` },
+    });
+    assert.equal(adminCredRes.status, 200);
+
+    db.close();
+  } finally {
+    setMasterPassphrase("");
+    if (httpServer) {
+      await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 

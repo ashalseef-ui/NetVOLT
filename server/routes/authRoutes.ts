@@ -3,16 +3,16 @@ import { AuthService } from "../security/authService.js";
 import { OpsRepo } from "../db/repositories/opsRepo.js";
 import {
   getVaultStatus,
+  isVaultMasterProtected,
   tryUnlockAndReencrypt,
+  verifyMasterPassphrase,
 } from "../security/vaultCrypto.js";
 
 export function extractBearerToken(req: express.Request): string | null {
   const hdr = req.headers.authorization;
   if (typeof hdr === "string" && hdr.startsWith("Bearer ")) {
-    return hdr.slice(7).trim();
-  }
-  if (typeof req.query.token === "string" && req.query.token.trim()) {
-    return req.query.token.trim();
+    const token = hdr.slice(7).trim();
+    return token || null;
   }
   return null;
 }
@@ -68,7 +68,8 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
   });
 
   router.post("/change-password", (req, res) => {
-    const status = authService.getStatus(extractBearerToken(req));
+    const token = extractBearerToken(req);
+    const status = authService.getStatus(token);
     if (!status.authenticated || !status.user) {
       return res.status(401).json({ error: "Authentication required" });
     }
@@ -77,7 +78,8 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
       const result = authService.changePassword(
         status.user.id,
         String(currentPassword || ""),
-        String(newPassword || "")
+        String(newPassword || ""),
+        token || undefined
       );
       res.json(result);
     } catch (err: any) {
@@ -123,13 +125,19 @@ export function createAuthRouter(authService: AuthService, opsRepo: OpsRepo) {
       }
       const { passphrase, previousPassphrase } = req.body || {};
       const nextPass = String(passphrase || "").trim();
+      const prevPass = previousPassphrase ? String(previousPassphrase) : "";
       if (nextPass.length > 0 && nextPass.length < 6) {
         return res.status(400).json({ error: "Master passphrase must be at least 6 characters." });
+      }
+      if (!nextPass && isVaultMasterProtected() && !verifyMasterPassphrase(prevPass)) {
+        return res.status(400).json({
+          error: "Current master passphrase is required to revert to device key encryption.",
+        });
       }
       let reencrypted = 0;
       try {
         reencrypted = tryUnlockAndReencrypt(nextPass, () =>
-          opsRepo.reencryptAllCredentials(previousPassphrase ? String(previousPassphrase) : undefined)
+          opsRepo.reencryptAllCredentials(prevPass || undefined)
         );
       } catch (err: any) {
         return res.status(400).json({

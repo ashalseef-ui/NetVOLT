@@ -20,7 +20,7 @@ export function createOpsRouter(
   const router = express.Router();
 
   // Credentials Vault (strictly masked summaries in GET; raw secrets NEVER leave server)
-  router.get("/credentials", (_req, res) => {
+  router.get("/credentials", requireAdmin, (_req, res) => {
     res.json({ profiles: opsRepo.listCredentialSummaries() });
   });
 
@@ -81,7 +81,7 @@ export function createOpsRouter(
   });
 
   // App Settings
-  router.get("/settings", (_req, res) => {
+  router.get("/settings", requireAdmin, (_req, res) => {
     res.json({
       settings: opsRepo.getAppSettings({
         aiModel: config.aiModel,
@@ -121,7 +121,7 @@ export function createOpsRouter(
   });
 
   // Database Backup Export & Import (base64 SQLite file payload)
-  router.get("/backup/export", (_req, res) => {
+  router.get("/backup/export", requireAdmin, (_req, res) => {
     try {
       const buf = db.exportSnapshot();
       res.setHeader("Content-Disposition", "attachment; filename=netvolt-backup.db");
@@ -181,7 +181,7 @@ export function createOpsRouter(
     res.json(aiAdvisor.isConfigured());
   });
 
-  router.post("/ai/analyze", async (_req, res) => {
+  router.post("/ai/analyze", requireAdmin, async (_req, res) => {
     try {
       const analysis = await aiAdvisor.analyzeInfrastructure();
       res.json({ analysis });
@@ -197,7 +197,7 @@ export function createOpsRouter(
     res.send(PYTHON_LOCAL_AGENT_SCRIPT);
   });
 
-  router.get("/download-app", (_req, res) => {
+  router.get("/download-app", requireAdmin, (_req, res) => {
     try {
       const zipBuffer = buildLocalAppZip();
       res.setHeader("Content-Disposition", "attachment; filename=netvolt-local.zip");

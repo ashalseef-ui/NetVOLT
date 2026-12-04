@@ -56,6 +56,7 @@ export class ScanCoordinator {
   ) {
     this.topologyStitcher = new TopologyStitcher(assetsRepo, networkRepo);
     this.diffEngine = new DiffEngine(auditRepo);
+    this.opsRepo.failStaleRunningScans("Interrupted by server restart");
   }
 
   async getCapabilities(): Promise<ScannerCapability[]> {

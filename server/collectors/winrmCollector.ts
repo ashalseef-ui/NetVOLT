@@ -1,6 +1,5 @@
 import { execFile } from "child_process";
 import crypto from "crypto";
-import http from "http";
 import https from "https";
 import os from "os";
 import { promisify } from "util";
@@ -30,12 +29,12 @@ export function getWinRmSupportMatrix(): WindowsSupportMatrix {
           "Windows host -> Any target via WinRM HTTP/HTTPS (ports 5985/5986)",
         ]
       : [
-          "Linux host -> Windows target via WinRM HTTP/HTTPS Basic/Digest/NTLM SOAP (ports 5985/5986)",
-          "Note: Kerberos & DCOM/WMI require running NetVOLT directly on a Windows host",
+          "Linux host -> Windows target via WinRM HTTPS Basic SOAP (port 5986)",
+          "Note: HTTP Basic (port 5985) is disabled; Kerberos/NTLM DCOM requires running NetVOLT on Windows",
         ],
     notes: isWin
-      ? "Uses powershell.exe -NoProfile -NonInteractive -EncodedCommand (zero shell interpolation)."
-      : "Pure-Node WinRM WS-Management transport active. Enable WinRM on target Windows hosts (`winrm quickconfig`).",
+      ? "Uses powershell.exe -NoProfile -NonInteractive -EncodedCommand with credentials passed via process environment."
+      : "Pure-Node WinRM HTTPS WS-Management transport active. Enable WinRM HTTPS on target Windows hosts.",
   };
 }
 
@@ -294,22 +293,17 @@ function encodePowerShellUtf16(script: string): string {
   return Buffer.from(script, "utf16le").toString("base64");
 }
 
-function psSingleQuoteEscape(value: string): string {
-  return value.replace(/'/g, "''");
-}
-
-function buildWindowsInventoryScript(targetIp: string, secret?: CredentialProfileSecret): string {
+export function buildWindowsInventoryScript(targetIp: string): string {
   if (!/^[a-zA-Z0-9.:-]+$/.test(targetIp)) {
     throw new Error("Invalid Windows target host/IP");
   }
   const isLocal =
     targetIp === "127.0.0.1" || targetIp.toLowerCase() === os.hostname().toLowerCase();
-  const fullUsername = (secret?.domain ? `${secret.domain}\\` : "") + (secret?.username || "Administrator");
   const cimSessionBlock = isLocal
     ? `$sess = $null`
-    : `$secPass = ConvertTo-SecureString '${psSingleQuoteEscape(secret?.password || "")}' -AsPlainText -Force
-$cred = New-Object System.Management.Automation.PSCredential ('${psSingleQuoteEscape(fullUsername)}', $secPass)
-$sess = New-CimSession -ComputerName '${psSingleQuoteEscape(targetIp)}' -Credential $cred -ErrorAction Stop`;
+    : `$secPass = ConvertTo-SecureString $env:NETVOLT_WINRM_PASS -AsPlainText -Force
+$cred = New-Object System.Management.Automation.PSCredential ($env:NETVOLT_WINRM_USER, $secPass)
+$sess = New-CimSession -ComputerName $env:NETVOLT_WINRM_TARGET -Credential $cred -ErrorAction Stop`;
 
   const cimArg = isLocal ? "" : "-CimSession $sess";
   return `
@@ -368,12 +362,18 @@ async function probeWinRmSoap(
   if (!/^[a-zA-Z0-9.:-]+$/.test(ip)) {
     return { success: false, error: "Invalid WinRM target host/IP", hardware: [], software: [] };
   }
-  const port = secret.useHttps ? 5986 : 5985;
-  const proto = secret.useHttps ? https : http;
+  if (!secret.useHttps) {
+    return {
+      success: false,
+      error: "Refusing Basic authentication over unencrypted HTTP (port 5985). Enable WinRM HTTPS (port 5986) or run NetVOLT on Windows for Negotiate/NTLM.",
+      hardware: [],
+      software: [],
+    };
+  }
+  const port = 5986;
   const username = secret.domain ? `${secret.domain}\\${secret.username || ""}` : secret.username || "";
   const basicAuth = Buffer.from(`${username}:${secret.password || ""}`, "utf8").toString("base64");
   const msgId = `uuid:${crypto.randomUUID()}`;
-  const scheme = secret.useHttps ? "https" : "http";
 
   const soapEnvelope = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
@@ -381,7 +381,7 @@ async function probeWinRmSoap(
   xmlns:wsman="http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"
   xmlns:wsen="http://schemas.xmlsoap.org/ws/2004/09/enumeration">
   <s:Header>
-    <wsa:To>${scheme}://${escapeXml(ip)}:${port}/wsman</wsa:To>
+    <wsa:To>https://${escapeXml(ip)}:${port}/wsman</wsa:To>
     <wsman:ResourceURI s:mustUnderstand="true">http://schemas.microsoft.com/wbem/wsman/1/wmi/root/cimv2/Win32_OperatingSystem</wsman:ResourceURI>
     <wsa:Action s:mustUnderstand="true">http://schemas.xmlsoap.org/ws/2004/09/enumeration/Enumerate</wsa:Action>
     <wsa:MessageID>${msgId}</wsa:MessageID>
@@ -391,14 +391,14 @@ async function probeWinRmSoap(
 </s:Envelope>`;
 
   return new Promise((resolve) => {
-    const req = proto.request(
+    const req = https.request(
       {
         hostname: ip,
         port,
         path: "/wsman",
         method: "POST",
         timeout: 6000,
-        rejectUnauthorized: false,
+        rejectUnauthorized: secret.allowSelfSigned === true ? false : true,
         headers: {
           "Content-Type": "application/soap+xml;charset=UTF-8",
           "Content-Length": Buffer.byteLength(soapEnvelope),
@@ -463,12 +463,22 @@ export async function collectWindowsAudit(
 ): Promise<EndpointAuditResult> {
   if (os.platform() === "win32") {
     try {
-      const psScript = buildWindowsInventoryScript(ip, secret);
+      const psScript = buildWindowsInventoryScript(ip);
       const encoded = encodePowerShellUtf16(psScript);
+      const fullUsername = (secret.domain ? `${secret.domain}\\` : "") + (secret.username || "Administrator");
       const { stdout, stderr } = await execFileAsync(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-        { timeout: 15000, maxBuffer: 5 * 1024 * 1024 }
+        {
+          timeout: 15000,
+          maxBuffer: 5 * 1024 * 1024,
+          env: {
+            ...process.env,
+            NETVOLT_WINRM_USER: fullUsername,
+            NETVOLT_WINRM_PASS: secret.password || "",
+            NETVOLT_WINRM_TARGET: ip,
+          },
+        }
       );
       if (stdout.trim()) {
         return parseWindowsAuditJson(stdout.trim());

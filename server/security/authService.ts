@@ -114,7 +114,7 @@ export class AuthService {
     };
   }
 
-  changePassword(userId: string, currentPassword: string, newPassword: string) {
+  changePassword(userId: string, currentPassword: string, newPassword: string, currentToken?: string) {
     const user = this.opsRepo.getUserById(userId);
     if (!user || !verifyPassword(currentPassword, user.password_hash)) {
       throw new Error("Current password is incorrect.");
@@ -124,39 +124,90 @@ export class AuthService {
     }
     this.opsRepo.updateUserPassword(user.id, hashPassword(newPassword));
     this.opsRepo.setSetting("using_default_admin_password", "false");
+    this.opsRepo.deleteOtherSessionsForUser(
+      user.id,
+      currentToken ? hashToken(currentToken) : undefined
+    );
     return { success: true };
   }
 
   private loginAttempts = new Map<string, { count: number; resetAt: number }>();
   private sseTickets = new Map<string, { userId: string; expiresAt: number }>();
 
-  checkRateLimit(clientIp: string): void {
+  private pruneRateLimits(now = Date.now()): void {
+    for (const [key, entry] of this.loginAttempts.entries()) {
+      if (entry.resetAt <= now) {
+        this.loginAttempts.delete(key);
+      }
+    }
+    if (this.loginAttempts.size > 5000) {
+      let toDelete = this.loginAttempts.size - 5000;
+      for (const key of this.loginAttempts.keys()) {
+        this.loginAttempts.delete(key);
+        if (--toDelete <= 0) break;
+      }
+    }
+  }
+
+  private pruneSseTickets(now = Date.now()): void {
+    for (const [key, entry] of this.sseTickets.entries()) {
+      if (entry.expiresAt <= now) {
+        this.sseTickets.delete(key);
+      }
+    }
+    if (this.sseTickets.size > 2000) {
+      let toDelete = this.sseTickets.size - 2000;
+      for (const key of this.sseTickets.keys()) {
+        this.sseTickets.delete(key);
+        if (--toDelete <= 0) break;
+      }
+    }
+  }
+
+  private getRateLimitKeys(clientIp: string, username?: string): string[] {
+    const keys = [`ip:${clientIp || "127.0.0.1"}`];
+    const cleanUser = username?.trim().toLowerCase();
+    if (cleanUser) {
+      keys.push(`acct:${cleanUser}`);
+    }
+    return keys;
+  }
+
+  checkRateLimit(clientIp: string, username?: string): void {
     const now = Date.now();
-    const entry = this.loginAttempts.get(clientIp);
-    if (entry && entry.resetAt > now) {
-      if (entry.count >= 5) {
+    this.pruneRateLimits(now);
+    for (const key of this.getRateLimitKeys(clientIp, username)) {
+      const entry = this.loginAttempts.get(key);
+      if (entry && entry.resetAt > now && entry.count >= 5) {
         throw new Error("Too many failed login attempts. Please wait 60 seconds before trying again.");
       }
     }
   }
 
-  recordFailedLogin(clientIp: string): void {
+  recordFailedLogin(clientIp: string, username?: string): void {
     const now = Date.now();
-    const entry = this.loginAttempts.get(clientIp);
-    if (!entry || entry.resetAt <= now) {
-      this.loginAttempts.set(clientIp, { count: 1, resetAt: now + 60000 });
-    } else {
-      entry.count++;
+    this.pruneRateLimits(now);
+    for (const key of this.getRateLimitKeys(clientIp, username)) {
+      const entry = this.loginAttempts.get(key);
+      if (!entry || entry.resetAt <= now) {
+        this.loginAttempts.set(key, { count: 1, resetAt: now + 60000 });
+      } else {
+        entry.count++;
+      }
     }
   }
 
-  clearRateLimit(clientIp: string): void {
-    this.loginAttempts.delete(clientIp);
+  clearRateLimit(clientIp: string, username?: string): void {
+    for (const key of this.getRateLimitKeys(clientIp, username)) {
+      this.loginAttempts.delete(key);
+    }
   }
 
   createSseTicket(userId: string): string {
+    const now = Date.now();
+    this.pruneSseTickets(now);
     const ticket = crypto.randomBytes(24).toString("base64url");
-    const expiresAt = Date.now() + 30000; // 30 seconds expiry
+    const expiresAt = now + 30000; // 30 seconds expiry
     this.sseTickets.set(ticket, { userId, expiresAt });
     return ticket;
   }
@@ -166,18 +217,20 @@ export class AuthService {
     const now = Date.now();
     const entry = this.sseTickets.get(ticket);
     this.sseTickets.delete(ticket);
+    this.pruneSseTickets(now);
     if (!entry || entry.expiresAt < now) return null;
     return this.opsRepo.getUserById(entry.userId);
   }
 
   login(username: string, password: string, clientIp = "127.0.0.1") {
-    this.checkRateLimit(clientIp);
-    const user = this.opsRepo.getUserByUsername(username.trim());
+    const cleanUser = username.trim();
+    this.checkRateLimit(clientIp, cleanUser);
+    const user = this.opsRepo.getUserByUsername(cleanUser);
     if (!user || !verifyPassword(password, user.password_hash)) {
-      this.recordFailedLogin(clientIp);
+      this.recordFailedLogin(clientIp, cleanUser);
       throw new Error("Invalid username or password.");
     }
-    this.clearRateLimit(clientIp);
+    this.clearRateLimit(clientIp, cleanUser);
     const session = this.createSession(user.id);
     return {
       token: session.token,

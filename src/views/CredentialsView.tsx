@@ -44,6 +44,8 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
   const [privProtocol, setPrivProtocol] = useState("aes");
   const [privKey, setPrivKey] = useState("");
   const [domain, setDomain] = useState("");
+  const [winrmUseHttps, setWinrmUseHttps] = useState(true);
+  const [winrmAllowSelfSigned, setWinrmAllowSelfSigned] = useState(false);
 
   const [masterPass, setMasterPass] = useState("");
   const [vaultFeedback, setVaultFeedback] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
     e.preventDefault();
     if (isViewer || !name.trim()) return;
     setCredError(null);
-    const secret: Record<string, string> = {};
+    const secret: Record<string, string | boolean> = {};
     if (kind === "snmp_v1v2") {
       secret.community = community;
     } else if (kind === "snmp_v3") {
@@ -73,6 +75,8 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
       secret.domain = domain;
       secret.username = username;
       secret.password = password;
+      secret.useHttps = winrmUseHttps;
+      secret.allowSelfSigned = winrmAllowSelfSigned;
     }
 
     try {
@@ -382,6 +386,28 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   onChange={(e) => setPassword(e.target.value)}
                   className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
                 />
+              </div>
+              <div className="flex items-center gap-4 flex-wrap text-[11px] text-slate-600 dark:text-[#94A3B8]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isViewer}
+                    checked={winrmUseHttps}
+                    onChange={(e) => setWinrmUseHttps(e.target.checked)}
+                  />
+                  <span>Use HTTPS (port 5986, required for Basic auth)</span>
+                </label>
+                {winrmUseHttps && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={isViewer}
+                      checked={winrmAllowSelfSigned}
+                      onChange={(e) => setWinrmAllowSelfSigned(e.target.checked)}
+                    />
+                    <span>Trust self-signed WinRM certificate</span>
+                  </label>
+                )}
               </div>
             </div>
           )}

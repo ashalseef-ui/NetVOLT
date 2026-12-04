@@ -65,6 +65,7 @@ export interface CredentialProfileSecret {
   privKey?: string;
   domain?: string;
   useHttps?: boolean;
+  allowSelfSigned?: boolean;
 }
 
 export interface AppSettings {

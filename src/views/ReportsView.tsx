@@ -38,12 +38,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const loadMeta = async () => {
     const [sRes, aRes, aiRes] = await Promise.all([
-      apiFetch("/api/settings"),
+      isViewer ? Promise.resolve(null) : apiFetch("/api/settings").catch(() => null),
       apiFetch("/api/auth/status"),
       apiFetch("/api/ai/status"),
     ]);
-    setSettings(sRes.settings);
-    setRuntimeInfo(sRes.runtime);
+    if (sRes) {
+      setSettings(sRes.settings);
+      setRuntimeInfo(sRes.runtime);
+    } else {
+      setSettings(null);
+      setRuntimeInfo(null);
+    }
     setAuthStatus(aRes);
     setAiStatus(aiRes);
   };
@@ -258,21 +263,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
           )}
           <div className="flex items-center gap-3 flex-wrap text-xs">
-            <button
-              type="button"
-              onClick={() => void downloadBlobFromApi("/api/backup/export", "netvolt-backup.db")}
-              className="px-3.5 py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export SQLite Backup (.db)</span>
-            </button>
+            {!isViewer ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void downloadBlobFromApi("/api/backup/export", "netvolt-backup.db")}
+                  className="px-3.5 py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export SQLite Backup (.db)</span>
+                </button>
 
-            {!isViewer && (
-              <label className="px-3.5 py-2 font-medium border border-slate-200 dark:border-white/[0.1] rounded-xl inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.04] whitespace-nowrap">
-                <Upload className="w-3.5 h-3.5" />
-                <span>Restore Backup (.db)</span>
-                <input type="file" accept=".db,.sqlite" onChange={handleFileChosen} className="hidden" />
-              </label>
+                <label className="px-3.5 py-2 font-medium border border-slate-200 dark:border-white/[0.1] rounded-xl inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.04] whitespace-nowrap">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Restore Backup (.db)</span>
+                  <input type="file" accept=".db,.sqlite" onChange={handleFileChosen} className="hidden" />
+                </label>
+              </>
+            ) : (
+              <p className="text-slate-500 dark:text-[#94A3B8]">
+                Database backup export and restore require Administrator access.
+              </p>
             )}
           </div>
         </div>
@@ -450,14 +461,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </p>
             ) : (
               <>
-                <button
-                  type="button"
-                  disabled={aiLoading}
-                  onClick={() => void handleRunAi()}
-                  className="px-3.5 py-2 font-semibold bg-violet-600 dark:bg-[#A78BFA] text-white dark:text-[#07111F] rounded-xl cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                >
-                  {aiLoading ? "Analyzing..." : "Analyze Topology & Security Posture"}
-                </button>
+                <p className="text-slate-500 dark:text-[#94A3B8]">
+                  Core discovery, topology, and CMDB run 100% offline. Clicking Analyze below sends sanitized asset/port/topology metadata (never vault credentials or raw notes) to Google Gemini.
+                </p>
+                {!isViewer && (
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => void handleRunAi()}
+                    className="px-3.5 py-2 font-semibold bg-violet-600 dark:bg-[#A78BFA] text-white dark:text-[#07111F] rounded-xl cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {aiLoading ? "Analyzing..." : "Analyze Topology & Security Posture"}
+                  </button>
+                )}
                 {aiOutput && (
                   <pre className="p-3 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl whitespace-pre-wrap max-h-60 overflow-y-auto">
                     {aiOutput}

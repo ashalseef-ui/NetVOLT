@@ -357,6 +357,17 @@ export async function probeAndAuditHost(
     (hasPort22 || openPorts.length === 0)
   ) {
     auditRes = await collectSshAudit(ip, ctx.credSecret, asset.ssh_host_key);
+    if (auditRes.sshHostKeyStatus === "first_seen" && auditRes.sshHostKey) {
+      ctx.onLog(
+        "warn",
+        `SSH TOFU warning for ${ip}: trusted first-seen host key (${auditRes.sshHostKey}); fingerprint will be pinned for future scans.`
+      );
+    } else if (auditRes.sshHostKeyStatus === "mismatch") {
+      ctx.onLog(
+        "error",
+        `SSH host key mismatch for ${ip}: host key changed since last scan (received ${auditRes.sshHostKey || "unknown"}).`
+      );
+    }
     if (auditRes.success) {
       sources.push("ssh-audit");
     } else if (auditRes.error) {

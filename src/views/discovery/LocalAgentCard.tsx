@@ -19,17 +19,29 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
   onError,
   onRefreshAll,
 }) => {
+  const [agentToken, setAgentToken] = useState("");
   const [agentStatus, setAgentStatus] = useState<any>(null);
   const [agentScan, setAgentScan] = useState<any>(null);
 
+  const authHeaders = (): Record<string, string> =>
+    agentToken.trim() ? { "X-NetVOLT-Token": agentToken.trim() } : {};
+
   const checkLocalAgent = async () => {
     try {
-      const r = await fetch("http://127.0.0.1:8765/health");
-      const d = await r.json();
+      const r = await fetch("http://127.0.0.1:8765/health", {
+        headers: authHeaders(),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setAgentStatus({ error: d.error || `Agent rejected request (${r.status})` });
+        return;
+      }
       setAgentStatus(d);
       if (d.suggested_cidr) onSuggestedTarget(d.suggested_cidr);
     } catch {
-      setAgentStatus({ error: "Local Agent not detected at http://127.0.0.1:8765" });
+      setAgentStatus({
+        error: `Local Agent not reachable at http://127.0.0.1:8765 (run with --allow-origin ${window.location.origin})`,
+      });
     }
   };
 
@@ -39,7 +51,10 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
       const targets = targetInput.split(",").map((s) => s.trim()).filter(Boolean);
       const r = await fetch("http://127.0.0.1:8765/scan", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders(),
+        },
         body: JSON.stringify({
           targets,
           methods: ["icmp", "ports", "snmp", "scapy"],
@@ -47,10 +62,16 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
           snmp_community: snmpCommunity,
         }),
       });
-      const job = await r.json();
+      const job = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        onError(job.error || `Local Agent rejected scan (${r.status})`);
+        return;
+      }
       setAgentScan(job);
       const timer = setInterval(async () => {
-        const sr = await fetch(`http://127.0.0.1:8765/scan/${job.id}`);
+        const sr = await fetch(`http://127.0.0.1:8765/scan/${job.id}`, {
+          headers: authHeaders(),
+        });
         const sd = await sr.json();
         setAgentScan(sd);
         if (sd.status !== "running") {
@@ -75,8 +96,16 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
         Local LAN Agent Bridge
       </h3>
       <p className="text-xs text-slate-600 dark:text-[#94A3B8]">
-        Run <span className="font-mono">netvolt_agent.py</span> on your workstation to scan private RFC1918 LAN IPs and sync telemetry securely.
+        Run <span className="font-mono">python3 netvolt_agent.py --allow-origin {typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:3000"}</span> on your workstation and paste the startup Agent Token below.
       </p>
+      <input
+        type="password"
+        aria-label="Local Agent startup token"
+        value={agentToken}
+        onChange={(e) => setAgentToken(e.target.value)}
+        placeholder="Paste Agent Auth Token printed at startup..."
+        className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+      />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

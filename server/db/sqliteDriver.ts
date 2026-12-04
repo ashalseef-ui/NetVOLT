@@ -20,6 +20,14 @@ export interface SqliteDriver {
 }
 
 const require = createRequire(import.meta.url);
+const REQUIRED_BACKUP_TABLES = [
+  "assets",
+  "subnets",
+  "scans",
+  "credential_profiles",
+  "users",
+  "app_settings",
+];
 
 class NodeSqliteAdapter implements SqliteDriver {
   engine: "node:sqlite" = "node:sqlite";
@@ -76,19 +84,45 @@ class NodeSqliteAdapter implements SqliteDriver {
   }
 
   async replaceDatabase(buffer: Buffer): Promise<void> {
-    this.db.close();
     const tmpPath = `${this.dbPath}.restore.tmp`;
     fs.writeFileSync(tmpPath, buffer);
-    // Verify integrity using a temporary DB handle before swapping
-    const checkDb = new this.DatabaseSyncClass(tmpPath);
+    let validated = false;
     try {
-      const row = checkDb.prepare("PRAGMA integrity_check;").get();
-      if (!row || Object.values(row)[0] !== "ok") {
-        throw new Error("Uploaded SQLite file failed integrity check");
+      const checkDb = new this.DatabaseSyncClass(tmpPath);
+      try {
+        const row = checkDb.prepare("PRAGMA integrity_check;").get();
+        if (!row || Object.values(row)[0] !== "ok") {
+          throw new Error("Uploaded SQLite file failed integrity check");
+        }
+        const tables = (
+          checkDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
+        ).map((r) => r.name);
+        for (const reqTable of REQUIRED_BACKUP_TABLES) {
+          if (!tables.includes(reqTable)) {
+            throw new Error(`Invalid NetVOLT backup: missing required table '${reqTable}'`);
+          }
+        }
+        const adminRow = checkDb
+          .prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'")
+          .get() as { cnt?: number } | undefined;
+        if (!adminRow || Number(adminRow.cnt || 0) < 1) {
+          throw new Error("Invalid NetVOLT backup: backup must include at least one admin user.");
+        }
+        validated = true;
+      } finally {
+        checkDb.close();
       }
     } finally {
-      checkDb.close();
+      if (!validated && fs.existsSync(tmpPath)) {
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
     }
+
+    this.db.close();
     for (const suffix of ["-wal", "-shm"]) {
       const sidecar = `${this.dbPath}${suffix}`;
       if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
@@ -203,6 +237,18 @@ class SqlJsWasmAdapter implements SqliteDriver {
       const val = res?.[0]?.values?.[0]?.[0];
       if (val !== "ok") {
         throw new Error("Uploaded SQLite file failed integrity check");
+      }
+      const tableRes = testDb.exec("SELECT name FROM sqlite_master WHERE type = 'table';");
+      const tables = (tableRes?.[0]?.values || []).map((row: any[]) => String(row[0]));
+      for (const reqTable of REQUIRED_BACKUP_TABLES) {
+        if (!tables.includes(reqTable)) {
+          throw new Error(`Invalid NetVOLT backup: missing required table '${reqTable}'`);
+        }
+      }
+      const adminRes = testDb.exec("SELECT COUNT(*) FROM users WHERE role = 'admin';");
+      const adminCount = Number(adminRes?.[0]?.values?.[0]?.[0] || 0);
+      if (adminCount < 1) {
+        throw new Error("Invalid NetVOLT backup: backup must include at least one admin user.");
       }
     } catch (e) {
       testDb.close();

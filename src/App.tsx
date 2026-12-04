@@ -183,7 +183,9 @@ export default function App() {
         apiFetch("/api/scans"),
         apiFetch("/api/changes"),
         apiFetch("/api/capabilities"),
-        apiFetch("/api/credentials"),
+        derivedRole === "admin"
+          ? apiFetch("/api/credentials")
+          : Promise.resolve({ profiles: [] }),
         apiFetch("/api/schedules"),
         apiFetch("/api/network-context"),
         apiFetch("/api/cmdb/state").catch(() => ({ locations: [], racks: [] })),

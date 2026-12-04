@@ -12,6 +12,7 @@ export interface EndpointAuditResult {
   success: boolean;
   error?: string;
   sshHostKey?: string;
+  sshHostKeyStatus?: "first_seen" | "verified" | "mismatch";
   osFamily?: string;
   osVersion?: string;
   kernelVersion?: string;
@@ -499,6 +500,7 @@ export async function collectSshAudit(
   return new Promise((resolve) => {
     const conn = new Client();
     let recordedHostKey: string | undefined;
+    let hostKeyStatus: "first_seen" | "verified" | "mismatch" | undefined;
     let settled = false;
 
     const finish = (res: EndpointAuditResult) => {
@@ -516,6 +518,8 @@ export async function collectSshAudit(
       finish({
         success: false,
         error: `SSH audit timeout connecting to ${ip}:${port}`,
+        sshHostKey: recordedHostKey,
+        sshHostKeyStatus: hostKeyStatus,
         hardware: [],
         software: [],
       });
@@ -529,6 +533,7 @@ export async function collectSshAudit(
             success: false,
             error: err.message,
             sshHostKey: recordedHostKey,
+            sshHostKeyStatus: hostKeyStatus,
             hardware: [],
             software: [],
           });
@@ -548,21 +553,29 @@ export async function collectSshAudit(
               success: false,
               error: sanitizeNetworkText(stderr, 256),
               sshHostKey: recordedHostKey,
+              sshHostKeyStatus: hostKeyStatus,
               hardware: [],
               software: [],
             });
           }
-          finish(parseSshAuditOutput(stdout, recordedHostKey));
+          const parsed = parseSshAuditOutput(stdout, recordedHostKey);
+          parsed.sshHostKeyStatus = hostKeyStatus;
+          finish(parsed);
         });
       });
     });
 
     conn.on("error", (err) => {
       clearTimeout(timer);
+      const errMsg =
+        hostKeyStatus === "mismatch"
+          ? `SSH host key mismatch for ${ip}: expected ${expectedHostKey}, received ${recordedHostKey}. Connection aborted.`
+          : err.message;
       finish({
         success: false,
-        error: err.message,
+        error: errMsg,
         sshHostKey: recordedHostKey,
+        sshHostKeyStatus: hostKeyStatus,
         hardware: [],
         software: [],
       });
@@ -579,10 +592,16 @@ export async function collectSshAudit(
       hostHash: "sha256",
       hostVerifier: (hash: string) => {
         recordedHostKey = `sha256:${hash}`;
-        if (expectedHostKey && expectedHostKey !== recordedHostKey) {
+        if (!expectedHostKey) {
+          hostKeyStatus = "first_seen";
+          return true; // TOFU accept on first seen (caller logs warning)
+        }
+        if (expectedHostKey !== recordedHostKey) {
+          hostKeyStatus = "mismatch";
           return false; // Reject changed SSH host key
         }
-        return true; // TOFU accept on first seen or verified match
+        hostKeyStatus = "verified";
+        return true;
       },
     });
   });

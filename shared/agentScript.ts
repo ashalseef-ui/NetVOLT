@@ -17,11 +17,13 @@ Usage:
 import argparse
 import concurrent.futures
 import datetime
+import hmac
 import ipaddress
 import json
 import os
 import platform
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -29,6 +31,10 @@ import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+AGENT_TOKEN = os.environ.get("NETVOLT_AGENT_TOKEN") or secrets.token_urlsafe(24)
+ALLOWED_ORIGINS = set()
+AGENT_PORT = 8765
 
 OUI_MAP = {
     "00:00:0C": "Cisco Systems",
@@ -570,31 +576,91 @@ class AgentHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def _send_cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Private-Network", "true")
+    def _is_valid_host(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        allowed_hosts = {
+            f"127.0.0.1:{AGENT_PORT}",
+            f"localhost:{AGENT_PORT}",
+            f"[::1]:{AGENT_PORT}",
+            "127.0.0.1",
+            "localhost",
+            "[::1]",
+        }
+        return host in allowed_hosts
 
-    def _json(self, code, payload):
+    def _validated_origin(self):
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return None
+        parsed = urllib.parse.urlparse(origin)
+        norm = f"{parsed.scheme}://{parsed.netloc}".lower()
+        if norm in ALLOWED_ORIGINS:
+            return origin
+        if parsed.scheme in ("http", "https") and parsed.hostname in ("127.0.0.1", "localhost", "::1"):
+            return origin
+        return "__INVALID__"
+
+    def _send_cors(self, validated_origin=None):
+        if validated_origin and validated_origin != "__INVALID__":
+            self.send_header("Access-Control-Allow-Origin", validated_origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-NetVOLT-Token")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def _check_request_security(self, require_token=True):
+        if not self._is_valid_host():
+            self._json(403, {"error": "Invalid Host header"}, None)
+            return False, None
+        origin = self._validated_origin()
+        if origin == "__INVALID__":
+            self._json(403, {"error": "Origin not allowed. Restart agent with --allow-origin <url>."}, None)
+            return False, None
+        if require_token:
+            auth_hdr = (self.headers.get("Authorization") or "").strip()
+            token = ""
+            if auth_hdr.startswith("Bearer "):
+                token = auth_hdr[7:].strip()
+            if not token:
+                token = (self.headers.get("X-NetVOLT-Token") or "").strip()
+            if not token or not hmac.compare_digest(token, AGENT_TOKEN):
+                self._json(401, {"error": "Unauthorized: missing or invalid NetVOLT agent token."}, origin)
+                return False, origin
+        return True, origin
+
+    def _json(self, code, payload, validated_origin=None):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(code)
-        self._send_cors()
+        self._send_cors(validated_origin)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_OPTIONS(self):
+        if not self._is_valid_host():
+            self.send_response(403)
+            self.end_headers()
+            return
+        origin = self._validated_origin()
+        if origin == "__INVALID__":
+            self.send_response(403)
+            self.end_headers()
+            return
         self.send_response(204)
-        self._send_cors()
+        self._send_cors(origin)
         self.end_headers()
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/" or parsed.path == "/index.html":
+            ok, origin = self._check_request_security(require_token=False)
+            if not ok:
+                return
             local_ip = get_primary_local_ip()
             suggested = get_suggested_cidr(local_ip)
+            token_js = json.dumps(AGENT_TOKEN)
             html = f"""<!doctype html>
 <html>
 <head>
@@ -619,7 +685,7 @@ class AgentHandler(BaseHTTPRequestHandler):
   <div class="card">
     <h1>NetVOLT Local Agent is running</h1>
     <p>Local IP: <strong>{local_ip}</strong> &middot; Suggested Subnet: <strong>{suggested}</strong> &middot; Host: <strong>{socket.gethostname()}</strong></p>
-    <p>Return to your NetVOLT web tab, choose <strong>Local LAN Agent</strong>, and click <strong>Refresh Agent</strong> &rarr; <strong>Start Local LAN Scan</strong>. You can also run a quick local scan directly below:</p>
+    <p>Return to your NetVOLT web tab, paste your Agent Token, and run a local LAN scan. You can also run a quick local scan directly below:</p>
     <div class="row">
       <input id="target" value="{suggested}" placeholder="10.10.102.0/24" />
       <button onclick="runScan()">Scan Local Network</button>
@@ -632,6 +698,7 @@ class AgentHandler(BaseHTTPRequestHandler):
     </table>
   </div>
   <script>
+    const AGENT_TOKEN = {token_js};
     let lastDevices = [];
     async function runScan() {{
       const target = document.getElementById('target').value.trim();
@@ -643,12 +710,16 @@ class AgentHandler(BaseHTTPRequestHandler):
       dl.style.display = 'none';
       const res = await fetch('/scan', {{
         method: 'POST',
-        headers: {{ 'Content-Type': 'application/json' }},
+        headers: {{ 'Content-Type': 'application/json', 'X-NetVOLT-Token': AGENT_TOKEN }},
         body: JSON.stringify({{ targets: [target], methods: ['icmp', 'ports', 'snmp', 'scapy'], ports: '22,80,443,161,3000,3389,5432,8080' }})
       }});
       const job = await res.json();
+      if (!res.ok) {{
+        st.textContent = job.error || 'Scan rejected';
+        return;
+      }}
       const poll = setInterval(async () => {{
-        const r = await fetch('/scan/' + job.id);
+        const r = await fetch('/scan/' + job.id, {{ headers: {{ 'X-NetVOLT-Token': AGENT_TOKEN }} }});
         const s = await r.json();
         st.textContent = s.progress + '% - ' + s.stage;
         if (s.status !== 'running') {{
@@ -672,11 +743,16 @@ class AgentHandler(BaseHTTPRequestHandler):
 </html>"""
             body = html.encode("utf-8")
             self.send_response(200)
-            self._send_cors()
+            self._send_cors(origin)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+
+        ok, origin = self._check_request_security(require_token=True)
+        if not ok:
             return
 
         if parsed.path == "/health":
@@ -687,7 +763,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 "suggested_cidr": get_suggested_cidr(local_ip),
                 "hostname": socket.gethostname(),
                 "platform": platform.system(),
-            })
+            }, origin)
             return
 
         if parsed.path.startswith("/scan/"):
@@ -695,21 +771,27 @@ class AgentHandler(BaseHTTPRequestHandler):
             with SCANS_LOCK:
                 scan = SCANS.get(scan_id)
             if not scan:
-                self._json(404, {"error": "Scan not found"})
+                self._json(404, {"error": "Scan not found"}, origin)
             else:
-                self._json(200, scan)
+                self._json(200, scan, origin)
             return
 
-        self._json(404, {"error": "Not found"})
+        self._json(404, {"error": "Not found"}, origin)
 
     def do_POST(self):
+        ok, origin = self._check_request_security(require_token=True)
+        if not ok:
+            return
         parsed = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length", "0"))
+        if length < 0 or length > 1_048_576:
+            self._json(413, {"error": "Payload too large"}, origin)
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             body = json.loads(raw.decode("utf-8"))
         except Exception:
-            self._json(400, {"error": "Invalid JSON"})
+            self._json(400, {"error": "Invalid JSON"}, origin)
             return
 
         if parsed.path == "/scan":
@@ -718,7 +800,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             ports = body.get("ports") or "22,80,443,161,3000,3389,5432,8080"
             snmp_comm = body.get("snmp_community") or "public"
             if not targets:
-                self._json(400, {"error": "No targets specified"})
+                self._json(400, {"error": "No targets specified"}, origin)
                 return
 
             scan_id = f"local-{int(time.time() * 1000)}"
@@ -746,7 +828,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 daemon=True,
             )
             t.start()
-            self._json(202, SCANS[scan_id])
+            self._json(202, SCANS[scan_id], origin)
             return
 
         if parsed.path.endswith("/cancel") and parsed.path.startswith("/scan/"):
@@ -755,21 +837,35 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if scan_id in SCANS:
                     SCANS[scan_id]["status"] = "cancelled"
                     SCANS[scan_id]["stage"] = "Cancelled by operator"
-                    self._json(200, {"success": True})
+                    self._json(200, {"success": True}, origin)
                     return
-            self._json(404, {"error": "Scan not found"})
+            self._json(404, {"error": "Scan not found"}, origin)
             return
 
-        self._json(404, {"error": "Not found"})
+        self._json(404, {"error": "Not found"}, origin)
 
 
 def main():
+    global AGENT_PORT
     parser = argparse.ArgumentParser(description="NetVOLT Local LAN Scanner Agent")
     parser.add_argument("--port", type=int, default=8765, help="Loopback HTTP port (default: 8765)")
+    parser.add_argument("--allow-origin", action="append", default=[], help="Explicit NetVOLT UI origin URL to allow via CORS (e.g. https://...)")
     parser.add_argument("--scan", type=str, help="Run a one-off CLI scan (e.g. 10.10.102.0/24) and exit")
     parser.add_argument("--ports", type=str, default="22,80,443,161,3000,3389,5432,8080")
     parser.add_argument("--out", type=str, help="Write CLI scan devices JSON to file")
     args = parser.parse_args()
+    AGENT_PORT = args.port
+
+    for orig in args.allow_origin:
+        p = urllib.parse.urlparse(orig.strip())
+        if p.scheme in ("http", "https") and p.netloc:
+            ALLOWED_ORIGINS.add(f"{p.scheme}://{p.netloc}".lower())
+    env_origin = os.environ.get("NETVOLT_AGENT_ALLOW_ORIGIN", "").strip()
+    if env_origin:
+        for orig in env_origin.split(","):
+            p = urllib.parse.urlparse(orig.strip())
+            if p.scheme in ("http", "https") and p.netloc:
+                ALLOWED_ORIGINS.add(f"{p.scheme}://{p.netloc}".lower())
 
     local_ip = get_primary_local_ip()
     suggested = get_suggested_cidr(local_ip)
@@ -807,6 +903,11 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", args.port), AgentHandler)
     print(f"NetVOLT Local Agent listening on http://127.0.0.1:{args.port}")
     print(f"Detected Local IP: {local_ip} (Suggested LAN subnet: {suggested})")
+    print(f"Agent Auth Token (paste into NetVOLT UI): {AGENT_TOKEN}")
+    if ALLOWED_ORIGINS:
+        print(f"Allowed UI Origins: {', '.join(sorted(ALLOWED_ORIGINS))}")
+    else:
+        print("Allowed UI Origins: localhost / 127.0.0.1 only (pass --allow-origin <NetVOLT URL> for remote web UI)")
     print("Keep this terminal open and select 'Local Agent' in the NetVOLT web UI.")
     try:
         server.serve_forever()
