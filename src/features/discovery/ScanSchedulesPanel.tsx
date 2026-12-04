@@ -59,9 +59,9 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-4">
+    <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-4">
       <div className="flex items-center gap-2">
-        <CalendarClock className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
+        <CalendarClock className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8]" />
         <h2 className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
           Recurring Task Scheduler
         </h2>
@@ -78,14 +78,14 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
           placeholder="Schedule name (e.g. Hourly Core Poll)"
           value={schName}
           onChange={(e) => setSchName(e.target.value)}
-          className="px-3 py-2 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+          className="px-3 py-2 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         />
         <input
           type="text"
           placeholder="Target CIDR (<network>/<prefix>)"
           value={schTarget}
           onChange={(e) => setSchTarget(e.target.value)}
-          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         />
         <input
           type="number"
@@ -93,11 +93,11 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
           value={schInterval}
           onChange={(e) => setSchInterval(Number(e.target.value))}
           placeholder="Interval (min)"
-          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         />
         <button
           type="submit"
-          className="px-4 py-2 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl cursor-pointer"
+          className="px-4 py-2 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer"
         >
           Create Schedule
         </button>
@@ -105,9 +105,9 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
 
       {schedules.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-t border-slate-200 dark:border-white/[0.08]">
+          <table className="w-full text-left text-xs border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
             <thead>
-              <tr className="text-slate-500 dark:text-[#94A3B8] border-b border-slate-200 dark:border-white/[0.08]">
+              <tr className="text-slate-500 dark:text-[#94A3B8] border-b border-slate-200 dark:border-[#38BDF8]/[0.16]">
                 <th className="py-2.5 pr-4">Name</th>
                 <th className="py-2.5 pr-4">Targets</th>
                 <th className="py-2.5 pr-4">Interval</th>

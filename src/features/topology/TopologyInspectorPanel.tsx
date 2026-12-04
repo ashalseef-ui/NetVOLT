@@ -61,7 +61,7 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
 }) => {
   return (
     <div className="space-y-4">
-      <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             {switchInsight.impactedAssetIds && switchInsight.impactedAssetIds.size > 0
@@ -97,14 +97,14 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
             <button
               type="button"
               onClick={() => onOpenAssetDrawer(primarySelectedAsset.ip)}
-              className="w-full py-2 px-3 rounded-xl bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Open Asset Drawer</span>
             </button>
 
             {switchInsight.uplinkPeers.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1">
                 <div className="font-medium text-emerald-700 dark:text-[#34D399]">
                   1. Uplinks ({switchInsight.uplinkPeers.length})
                 </div>
@@ -122,8 +122,8 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
             )}
 
             {switchInsight.downstreamDevices.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
-                <div className="font-medium text-cyan-700 dark:text-[#22D3EE]">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1">
+                <div className="font-medium text-cyan-700 dark:text-[#38BDF8]">
                   2. Downstream Devices ({switchInsight.downstreamDevices.length})
                 </div>
                 <div className="max-h-28 overflow-y-auto space-y-1">
@@ -132,7 +132,7 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
                       key={`${asset.id}-${port}`}
                       type="button"
                       onClick={() => onOpenAssetDrawer(asset.ip)}
-                      className="w-full text-left font-mono text-[11px] flex justify-between gap-2 hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
+                      className="w-full text-left font-mono text-[11px] flex justify-between gap-2 hover:text-cyan-600 dark:hover:text-[#38BDF8] cursor-pointer"
                     >
                       <span className="truncate">{asset.hostname || asset.ip}</span>
                       <span className="text-slate-500 shrink-0">{port}</span>
@@ -142,7 +142,7 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08]">
+            <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
               <div className="font-medium text-slate-800 dark:text-[#E2E8F0] mb-1.5">
                 3. Switch Interfaces ({interfaces.filter((i) => i.asset_id === primarySelectedAsset.id).length})
               </div>
@@ -190,17 +190,17 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
           <div className="space-y-2.5 text-xs">
             <div className="font-mono text-slate-900 dark:text-[#F8FAFC]">
               {assetById.get(selectedLink.source_asset_id)?.hostname || selectedLink.source_asset_id}{" "}
-              <span className="text-cyan-600 dark:text-[#22D3EE]">[{selectedLink.source_port_name}]</span>
+              <span className="text-cyan-600 dark:text-[#38BDF8]">[{selectedLink.source_port_name}]</span>
             </div>
             <div className="text-slate-500 dark:text-[#94A3B8] flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-cyan-500 dark:text-[#22D3EE]" />
+              <Activity className="w-3.5 h-3.5 text-cyan-500 dark:text-[#38BDF8]" />
               <span>
                 {selectedLink.protocol} ({selectedLink.link_type}) · {selectedLink.confidence}% confidence
               </span>
             </div>
             <div className="font-mono text-slate-900 dark:text-[#F8FAFC]">
               {assetById.get(selectedLink.target_asset_id)?.hostname || selectedLink.target_asset_id}{" "}
-              <span className="text-cyan-600 dark:text-[#22D3EE]">[{selectedLink.target_port_name}]</span>
+              <span className="text-cyan-600 dark:text-[#38BDF8]">[{selectedLink.target_port_name}]</span>
             </div>
             {selectedLink.notes && (
               <div className="p-2 rounded-lg border border-amber-400/35 bg-amber-50/70 dark:bg-amber-500/10 text-[11px] text-amber-800 dark:text-[#FBBF24]">
@@ -228,7 +228,7 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
       {!isViewer && (
         <form
           onSubmit={onAddManualLink}
-          className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-2.5"
+          className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-2.5"
         >
           <h3 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             Add Manual Topology Link
@@ -237,7 +237,7 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
             aria-label="Source device"
             value={srcId}
             onChange={(e) => onSetSrcId(e.target.value)}
-            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           >
             <option value="">Source Asset...</option>
             {assets.map((a) => (
@@ -251,13 +251,13 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
             value={srcPort}
             onChange={(e) => onSetSrcPort(e.target.value)}
             placeholder="Source Port"
-            className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           />
           <select
             aria-label="Target device"
             value={tgtId}
             onChange={(e) => onSetTgtId(e.target.value)}
-            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           >
             <option value="">Target Asset...</option>
             {assets.map((a) => (
@@ -271,11 +271,11 @@ export const TopologyInspectorPanel: React.FC<TopologyInspectorPanelProps> = ({
             value={tgtPort}
             onChange={(e) => onSetTgtPort(e.target.value)}
             placeholder="Target Port"
-            className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           />
           <button
             type="submit"
-            className="w-full py-2 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer"
+            className="w-full py-2 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Link Devices</span>

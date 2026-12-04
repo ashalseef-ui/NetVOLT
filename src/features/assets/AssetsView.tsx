@@ -290,7 +290,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   if (sectionTab === "endpoint_intel") {
     return (
       <div className="space-y-5">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
           <button
             type="button"
             onClick={() => setSectionTab("inventory")}
@@ -302,7 +302,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           <button
             type="button"
             onClick={() => setSectionTab("endpoint_intel")}
-            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
           >
             <Cpu className="w-3.5 h-3.5" />
             <span>Endpoint Intelligence &amp; Drift</span>
@@ -322,11 +322,11 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
             <button
               type="button"
               onClick={() => setSectionTab("inventory")}
-              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
             >
               <Server className="w-3.5 h-3.5" />
               <span>Device Inventory ({assets.length})</span>
@@ -356,19 +356,19 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             <button
               type="button"
               onClick={onClearHighlight}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1 cursor-pointer"
             >
               <span>AI Match ({highlightAssetIds.size})</span>
               <X className="w-3 h-3" />
             </button>
           )}
-          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-[11px]">
+          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-[11px]">
             <button
               type="button"
               onClick={() => setLayoutView("table")}
               className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
                 layoutView === "table"
-                  ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] font-semibold"
+                  ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] font-semibold"
                   : "text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
@@ -380,7 +380,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
               onClick={() => setLayoutView("cards")}
               className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
                 layoutView === "cards"
-                  ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] font-semibold"
+                  ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] font-semibold"
                   : "text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
@@ -392,7 +392,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
               onClick={() => setLayoutView("subnets")}
               className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
                 layoutView === "subnets"
-                  ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] font-semibold"
+                  ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] font-semibold"
                   : "text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
@@ -405,9 +405,9 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter IP, host, MAC, OS, firmware, OT..."
-            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg w-56 text-slate-900 dark:text-[#F8FAFC]"
+            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg w-56 text-slate-900 dark:text-[#F8FAFC]"
           />
-          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-[11px]">
+          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-[11px]">
             {(
               [
                 { id: "all", label: "All" },
@@ -421,7 +421,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                 onClick={() => setStateFilter(opt.id)}
                 className={`px-2.5 py-1 rounded-md font-medium cursor-pointer whitespace-nowrap ${
                   stateFilter === opt.id
-                    ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE]"
+                    ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8]"
                     : "text-slate-600 dark:text-[#94A3B8]"
                 }`}
               >
@@ -433,7 +433,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             aria-label="Sort assets"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as "ip" | "hostname" | "role")}
-            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           >
             <option value="ip">Sort by IP Address</option>
             <option value="hostname">Sort by Hostname</option>
@@ -443,7 +443,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             aria-label="Filter assets by role"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           >
             <option value="all">All Roles</option>
             <option value="server">Server</option>
@@ -465,9 +465,9 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           <button
             type="button"
             onClick={() => setShowPresetForm((v) => !v)}
-            className="px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] hover:border-cyan-500/40 rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap text-slate-700 dark:text-[#E2E8F0]"
+            className="px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] hover:border-cyan-500/40 rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap text-slate-700 dark:text-[#E2E8F0]"
           >
-            <BookmarkPlus className="w-3.5 h-3.5 text-cyan-600 dark:text-[#22D3EE]" />
+            <BookmarkPlus className="w-3.5 h-3.5 text-cyan-600 dark:text-[#38BDF8]" />
             <span>Save Filter</span>
           </button>
         </div>
@@ -476,18 +476,18 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       {showPresetForm && (
         <form
           onSubmit={handleSavePreset}
-          className="flex items-center gap-2 flex-wrap p-3 bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-xl text-xs"
+          className="flex items-center gap-2 flex-wrap p-3 bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-xs"
         >
           <input
             type="text"
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
             placeholder="Preset name (e.g. Offline Switches)"
-            className="px-3 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg w-60"
+            className="px-3 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg w-60"
           />
           <button
             type="submit"
-            className="px-3 py-1.5 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-lg cursor-pointer whitespace-nowrap"
+            className="px-3 py-1.5 font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-lg cursor-pointer whitespace-nowrap"
           >
             Save Preset
           </button>
@@ -509,12 +509,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
               {savedPresets.map((preset) => (
                 <span
                   key={preset.id}
-                  className="inline-flex items-center gap-1 bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg overflow-hidden"
+                  className="inline-flex items-center gap-1 bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg overflow-hidden"
                 >
                   <button
                     type="button"
                     onClick={() => applyPreset(preset)}
-                    className="px-2.5 py-1 font-medium text-slate-700 dark:text-[#E2E8F0] hover:text-cyan-700 dark:hover:text-[#22D3EE] cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1 font-medium text-slate-700 dark:text-[#E2E8F0] hover:text-cyan-700 dark:hover:text-[#38BDF8] cursor-pointer whitespace-nowrap"
                   >
                     {preset.name}
                   </button>
@@ -540,7 +540,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                   key={r.ip}
                   type="button"
                   onClick={() => setSelectedIp(r.ip)}
-                  className="px-2 py-1 font-mono bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] hover:border-cyan-500/40 rounded-lg text-slate-700 dark:text-[#E2E8F0] cursor-pointer whitespace-nowrap"
+                  className="px-2 py-1 font-mono bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] hover:border-cyan-500/40 rounded-lg text-slate-700 dark:text-[#E2E8F0] cursor-pointer whitespace-nowrap"
                 >
                   {r.hostname !== r.ip ? `${r.hostname} (${r.ip})` : r.ip}
                 </button>
@@ -559,10 +559,10 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         <div className="xl:col-span-2">
           {layoutView === "table" ? (
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                  <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                     <th className="px-4 py-3">IP &amp; Hostname</th>
                     <th className="px-4 py-3">Role &amp; OS / Firmware</th>
                     <th className="px-4 py-3">Hardware &amp; MAC</th>
@@ -578,7 +578,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                       onClick={() => setSelectedIp(a.ip)}
                       className={`cursor-pointer transition-colors ${
                         selectedIp === a.ip
-                          ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
+                          ? "bg-cyan-50/70 dark:bg-[#38BDF8]/10"
                           : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
                       }`}
                     >
@@ -648,7 +648,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                               }}
                               title="Open slide-over drawer"
                               aria-label={`Inspect ${a.ip} in drawer`}
-                              className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
+                              className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-[#38BDF8] cursor-pointer"
                             >
                               <PanelRightOpen className="w-3.5 h-3.5" />
                             </button>
@@ -681,8 +681,8 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                   onClick={() => setSelectedIp(a.ip)}
                   className={`p-4 rounded-2xl border cursor-pointer transition-colors space-y-2.5 ${
                     selectedIp === a.ip
-                      ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10 border-cyan-500/45 dark:border-[#22D3EE]/45"
-                      : "bg-white dark:bg-[#0D1B2A] border-slate-200 dark:border-white/[0.08] hover:border-cyan-500/35"
+                      ? "bg-cyan-50/70 dark:bg-[#38BDF8]/10 border-cyan-500/45 dark:border-[#38BDF8]/45"
+                      : "bg-white dark:bg-[#0A1838] border-slate-200 dark:border-[#38BDF8]/[0.16] hover:border-cyan-500/35"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -690,7 +690,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                       <div className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
                         {a.hostname || a.ip}
                       </div>
-                      <div className="text-xs font-mono text-cyan-700 dark:text-[#22D3EE]">{a.ip}</div>
+                      <div className="text-xs font-mono text-cyan-700 dark:text-[#38BDF8]">{a.ip}</div>
                     </div>
                     <StatusLabel
                       tone={a.state === "down" ? "critical" : "nominal"}
@@ -725,7 +725,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                           e.stopPropagation();
                           onOpenAssetDrawer(a.ip);
                         }}
-                        className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                        className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                       >
                         Drawer →
                       </button>
@@ -739,10 +739,10 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
               {subnetGroups.map(([cidr, members]) => (
                 <div
                   key={cidr}
-                  className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-hidden"
+                  className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-hidden"
                 >
-                  <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between">
-                    <div className="font-mono text-xs font-semibold text-cyan-700 dark:text-[#22D3EE]">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] flex items-center justify-between">
+                    <div className="font-mono text-xs font-semibold text-cyan-700 dark:text-[#38BDF8]">
                       {cidr}
                     </div>
                     <div className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8] tabular-nums">
@@ -756,7 +756,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                         onClick={() => setSelectedIp(m.ip)}
                         className={`px-4 py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer ${
                           selectedIp === m.ip
-                            ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
+                            ? "bg-cyan-50/70 dark:bg-[#38BDF8]/10"
                             : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
                         }`}
                       >
@@ -780,7 +780,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                                 e.stopPropagation();
                                 onOpenAssetDrawer(m.ip);
                               }}
-                              className="p-1 text-slate-400 hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
+                              className="p-1 text-slate-400 hover:text-cyan-600 dark:hover:text-[#38BDF8] cursor-pointer"
                             >
                               <PanelRightOpen className="w-3.5 h-3.5" />
                             </button>

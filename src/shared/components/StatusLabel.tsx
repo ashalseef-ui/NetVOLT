@@ -13,7 +13,7 @@ const TONE_CLASSES: Record<StatusTone, string> = {
   nominal: "text-emerald-700 dark:text-[#34D399]",
   warning: "text-amber-700 dark:text-[#FBBF24]",
   critical: "text-rose-700 dark:text-[#FB7185]",
-  accent: "text-cyan-700 dark:text-[#22D3EE]",
+  accent: "text-cyan-700 dark:text-[#38BDF8]",
   info: "text-violet-700 dark:text-[#A78BFA]",
   neutral: "text-slate-600 dark:text-[#94A3B8]",
 };

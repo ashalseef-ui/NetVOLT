@@ -78,7 +78,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   if (section === "drift_ghosts") {
     return (
       <div className="space-y-5">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
           <button
             type="button"
             onClick={() => setSection("findings")}
@@ -90,7 +90,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           <button
             type="button"
             onClick={() => setSection("drift_ghosts")}
-            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
           >
             <Ghost className="w-3.5 h-3.5" />
             <span>Ghost Software &amp; Drift</span>
@@ -111,11 +111,11 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
             <button
               type="button"
               onClick={() => setSection("findings")}
-              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
               <span>Posture Findings ({findings.length})</span>
@@ -143,7 +143,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           <button
             type="button"
             onClick={() => onHighlightOnTopology(affectedAssetIds)}
-            className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-cyan-500/40 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Share2 className="w-3.5 h-3.5" />
             <span>Highlight {affectedAssetIds.length} on Topology</span>
@@ -158,7 +158,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           className={`p-4 rounded-2xl border text-left cursor-pointer transition-colors ${
             severityFilter === "critical"
               ? "border-rose-500 bg-rose-50/70 dark:bg-rose-500/10"
-              : "bg-white dark:bg-[#0D1B2A] border-slate-200 dark:border-white/[0.08]"
+              : "bg-white dark:bg-[#0A1838] border-slate-200 dark:border-[#38BDF8]/[0.16]"
           }`}
         >
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Critical Risks</div>
@@ -173,7 +173,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           className={`p-4 rounded-2xl border text-left cursor-pointer transition-colors ${
             severityFilter === "warning"
               ? "border-amber-500 bg-amber-50/70 dark:bg-amber-500/10"
-              : "bg-white dark:bg-[#0D1B2A] border-slate-200 dark:border-white/[0.08]"
+              : "bg-white dark:bg-[#0A1838] border-slate-200 dark:border-[#38BDF8]/[0.16]"
           }`}
         >
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Warnings</div>
@@ -187,12 +187,12 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           onClick={() => setSeverityFilter((s) => (s === "exposure" ? "all" : "exposure"))}
           className={`p-4 rounded-2xl border text-left cursor-pointer transition-colors ${
             severityFilter === "exposure"
-              ? "border-cyan-500 bg-cyan-50/70 dark:bg-[#22D3EE]/10"
-              : "bg-white dark:bg-[#0D1B2A] border-slate-200 dark:border-white/[0.08]"
+              ? "border-cyan-500 bg-cyan-50/70 dark:bg-[#38BDF8]/10"
+              : "bg-white dark:bg-[#0A1838] border-slate-200 dark:border-[#38BDF8]/[0.16]"
           }`}
         >
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Service Exposures</div>
-          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-cyan-700 dark:text-[#22D3EE]">
+          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-cyan-700 dark:text-[#38BDF8]">
             {counts.exposure}
           </div>
         </button>
@@ -203,7 +203,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           className={`p-4 rounded-2xl border text-left cursor-pointer transition-colors ${
             categoryFilter === "Unknown Device"
               ? "border-amber-500 bg-amber-50/70 dark:bg-amber-500/10"
-              : "bg-white dark:bg-[#0D1B2A] border-slate-200 dark:border-white/[0.08]"
+              : "bg-white dark:bg-[#0A1838] border-slate-200 dark:border-[#38BDF8]/[0.16]"
           }`}
         >
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Unknown Devices</div>
@@ -212,7 +212,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           </div>
         </button>
 
-        <div className="p-3 rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A] flex items-center justify-center">
+        <div className="p-3 rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] flex items-center justify-center">
           <SecurityFindingsRingChart
             critical={counts.critical}
             warning={counts.warning}
@@ -231,13 +231,13 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filter by IP, hostname, port, or issue..."
-          className="px-3 py-2 text-xs font-mono bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-xl w-64 text-slate-900 dark:text-[#F8FAFC]"
+          className="px-3 py-2 text-xs font-mono bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl w-64 text-slate-900 dark:text-[#F8FAFC]"
         />
         <select
           aria-label="Filter findings by category"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="px-3 py-2 text-xs bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+          className="px-3 py-2 text-xs bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         >
           <option value="all">All Categories</option>
           {categories.map((cat) => (
@@ -254,7 +254,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
               setCategoryFilter("all");
               setSearch("");
             }}
-            className="text-xs text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+            className="text-xs text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
           >
             Reset filters
           </button>
@@ -274,10 +274,10 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           onAction={assets.length === 0 ? () => onNavigate("discovery") : undefined}
         />
       ) : (
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+              <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                 <th className="px-4 py-3">Severity</th>
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Host</th>
@@ -302,7 +302,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenAssetDrawer(f.asset_ip)}
-                        className="text-cyan-700 dark:text-[#22D3EE] hover:underline font-medium cursor-pointer text-left"
+                        className="text-cyan-700 dark:text-[#38BDF8] hover:underline font-medium cursor-pointer text-left"
                       >
                         <div>{f.asset_hostname}</div>
                         <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">{f.asset_ip}</div>

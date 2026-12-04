@@ -46,7 +46,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
   return (
     <div className="space-y-5">
       {/* Why this matters + parity distribution bar */}
-      <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-[#94A3B8] max-w-2xl">
           <Info className="w-4 h-4 text-violet-600 dark:text-[#A78BFA] shrink-0 mt-0.5" />
           <span>
@@ -71,13 +71,13 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Peer Cohorts (2+ Hosts)</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {twinData?.cohorts.length ?? 0}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Clustered Endpoints</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {clustered}{" "}
@@ -86,13 +86,13 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
             </span>
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Aligned Twins</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-emerald-600 dark:text-[#34D399] mt-1">
             {aligned}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Drifted Outliers</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-amber-600 dark:text-[#FBBF24] mt-1">
             {drifted}
@@ -110,7 +110,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl divide-y divide-slate-200 dark:divide-white/[0.06] self-start overflow-hidden">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl divide-y divide-slate-200 dark:divide-white/[0.06] self-start overflow-hidden">
             <div className="px-4 py-3 text-xs font-semibold text-slate-800 dark:text-[#F8FAFC]">
               Detected Hardware &amp; OS Cohorts
             </div>
@@ -123,7 +123,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                   onClick={() => onSelectCohort(cohort.cohort_key)}
                   className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
                     selected
-                      ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
+                      ? "bg-cyan-50/70 dark:bg-[#38BDF8]/10"
                       : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
                   }`}
                 >
@@ -157,7 +157,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
 
           {activeCohort && (
             <div className="lg:col-span-2 space-y-5">
-              <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+              <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div>
                     <h2 className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -177,7 +177,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                       type="button"
                       disabled={pinBusy}
                       onClick={() => void onUnpinGolden(activeCohort.cohort_key)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <PinOff className="w-3.5 h-3.5" />
                       <span>Reset to Fleet Consensus</span>
@@ -185,7 +185,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-white/[0.08]">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   <div>
                     <div className="text-slate-500 dark:text-[#64748B]">OS Target</div>
                     <div className="font-mono mt-0.5 truncate text-slate-900 dark:text-[#F8FAFC]">
@@ -294,8 +294,8 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                 ];
 
                 return (
-                  <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
-                    <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                  <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                         Side-by-Side Comparison Matrix
                       </span>
@@ -305,15 +305,15 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                     </div>
                     <table className="w-full text-left text-[11px]">
                       <thead>
-                        <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                        <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                           <th className="px-4 py-2.5">Attribute</th>
-                          <th className="px-4 py-2.5 text-cyan-700 dark:text-[#22D3EE]">Baseline</th>
+                          <th className="px-4 py-2.5 text-cyan-700 dark:text-[#38BDF8]">Baseline</th>
                           {matrixMembers.map((m) => (
                             <th key={m.asset_id} className="px-4 py-2.5 font-mono">
                               <button
                                 type="button"
                                 onClick={() => onOpenAssetDrawer?.(m.ip)}
-                                className="hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer text-left"
+                                className="hover:text-cyan-600 dark:hover:text-[#38BDF8] cursor-pointer text-left"
                               >
                                 <div className="text-slate-900 dark:text-[#F8FAFC] font-semibold">
                                   {m.hostname || m.ip}
@@ -330,7 +330,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                             <td className="px-4 py-2 font-sans font-medium text-slate-600 dark:text-[#94A3B8] whitespace-nowrap">
                               {row.label}
                             </td>
-                            <td className="px-4 py-2 text-cyan-800 dark:text-[#22D3EE] max-w-[160px] truncate" title={row.baseline}>
+                            <td className="px-4 py-2 text-cyan-800 dark:text-[#38BDF8] max-w-[160px] truncate" title={row.baseline}>
                               {row.baseline}
                             </td>
                             {row.cells.map((cell, idx) => (
@@ -359,10 +359,10 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                 );
               })()}
 
-              <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+              <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                    <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                       <th className="px-4 py-3">Endpoint</th>
                       <th className="px-4 py-3">Alignment</th>
                       <th className="px-4 py-3">Checks</th>
@@ -379,7 +379,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                             onClick={() => onOpenAssetDrawer?.(m.ip)}
                             className="text-left group cursor-pointer"
                           >
-                            <div className="font-mono font-medium text-cyan-700 dark:text-[#22D3EE] group-hover:underline">
+                            <div className="font-mono font-medium text-cyan-700 dark:text-[#38BDF8] group-hover:underline">
                               {m.ip}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">{m.hostname}</div>
@@ -453,7 +453,7 @@ export const GoldenTwinDriftPanel: React.FC<GoldenTwinDriftPanelProps> = ({
                               type="button"
                               disabled={pinBusy}
                               onClick={() => void onPinGolden(activeCohort.cohort_key, m.asset_id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer"
                             >
                               <Pin className="w-3 h-3" />
                               <span>Pin Master</span>

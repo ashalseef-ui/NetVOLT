@@ -128,7 +128,7 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl overflow-x-auto">
           {[
             { id: "drift" as IntelTab, label: "Golden-Twin Drift", icon: GitCompare },
             { id: "dependencies" as IntelTab, label: "App Dependency Map", icon: Activity },
@@ -144,7 +144,7 @@ export const EndpointIntelView: React.FC<EndpointIntelViewProps> = ({
                 onClick={() => setSubTab(tab.id)}
                 className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] border border-slate-200 dark:border-white/[0.08]"
+                    ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] border border-slate-200 dark:border-[#38BDF8]/[0.16]"
                     : "text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC]"
                 }`}
               >

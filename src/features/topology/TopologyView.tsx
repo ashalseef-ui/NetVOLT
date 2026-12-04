@@ -623,7 +623,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     return (
       <div className="space-y-5">
         <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
             <button
               type="button"
               onClick={() => setWorkspaceSection("map")}
@@ -635,7 +635,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             <button
               type="button"
               onClick={() => setWorkspaceSection("trace")}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
             >
               <Route className="w-3.5 h-3.5" />
               <span>Port &amp; L3 Path Trace</span>
@@ -660,7 +660,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     <div
       className={
         fullscreen
-          ? "fixed inset-0 z-50 bg-slate-50 dark:bg-[#07111F] p-5 overflow-y-auto space-y-4"
+          ? "fixed inset-0 z-50 bg-slate-50 dark:bg-[#050E22] p-5 overflow-y-auto space-y-4"
           : "space-y-5"
       }
     >
@@ -677,11 +677,11 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
             <button
               type="button"
               onClick={() => setWorkspaceSection("map")}
-              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>Map</span>
@@ -696,7 +696,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             </button>
           </div>
 
-          <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.1] text-xs font-semibold">
+          <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.18] text-xs font-semibold">
             <button
               type="button"
               onClick={() => {
@@ -732,7 +732,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             <button
               type="button"
               onClick={onClearHighlight}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1 cursor-pointer"
             >
               <span>Highlighted ({highlightAssetIds.size})</span>
               <X className="w-3 h-3" />
@@ -743,7 +743,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             type="button"
             onClick={() => setFullscreen((f) => !f)}
             title={fullscreen ? "Exit Fullscreen" : "Fullscreen Topology"}
-            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer inline-flex items-center gap-1"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] rounded-lg cursor-pointer inline-flex items-center gap-1"
           >
             {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             <span>{fullscreen ? "Exit" : "Fullscreen"}</span>
@@ -751,21 +751,21 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
           <button
             type="button"
             onClick={handleExportSvg}
-            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             SVG
           </button>
           <button
             type="button"
             onClick={handleExportPng}
-            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             PNG
           </button>
           <button
             type="button"
             onClick={handleExportPdf}
-            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] rounded-lg cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>PDF</span>
@@ -777,7 +777,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 (err: unknown) => setTopoError(formatHumanError(err, "Failed to download GraphML"))
               )
             }
-            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             GraphML
           </button>
@@ -788,7 +788,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 (err: unknown) => setTopoError(formatHumanError(err, "Failed to download JSON export"))
               )
             }
-            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             JSON
           </button>
@@ -801,7 +801,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
         </div>
       )}
 
-      <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 space-y-3">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-1 flex-wrap">
             {(
@@ -820,7 +820,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 onClick={() => setPerspective(mode.id)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap transition-colors ${
                   perspective === mode.id
-                    ? "bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F]"
+                    ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm"
                     : "text-slate-600 dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                 }`}
               >
@@ -841,8 +841,8 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                   aria-pressed={active}
                   className={`px-2.5 py-1 text-[11px] font-mono rounded-lg border cursor-pointer whitespace-nowrap transition-colors ${
                     active
-                      ? "border-cyan-500/40 dark:border-[#22D3EE]/40 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE]"
-                      : "border-slate-200 dark:border-white/[0.08] text-slate-400 dark:text-[#64748B]"
+                      ? "border-cyan-500/40 dark:border-[#38BDF8]/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8]"
+                      : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-400 dark:text-[#64748B]"
                   }`}
                 >
                   {proto}
@@ -861,10 +861,10 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               value={focusQuery}
               onChange={(e) => setFocusQuery(e.target.value)}
               placeholder="Search & focus host, IP, MAC..."
-              className="w-full pl-8 pr-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
             />
             {focusMatches.length > 0 && (
-              <div className="absolute left-0 right-0 top-9 z-20 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#0D1B2A] shadow-xl divide-y divide-slate-200 dark:divide-white/[0.06]">
+              <div className="absolute left-0 right-0 top-9 z-20 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#0A1838] shadow-xl divide-y divide-slate-200 dark:divide-white/[0.06]">
                 {focusMatches.map((m) => (
                   <button
                     key={m.id}
@@ -874,12 +874,12 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                       setSelectedAssetIds(new Set([m.id]));
                       setFocusQuery("");
                     }}
-                    className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-[#12263A] flex items-center justify-between gap-2 cursor-pointer"
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-[#112654] flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <span className="truncate font-medium text-slate-900 dark:text-[#F8FAFC]">
                       {m.hostname || m.ip}
                     </span>
-                    <span className="font-mono text-[11px] text-cyan-600 dark:text-[#22D3EE]">
+                    <span className="font-mono text-[11px] text-cyan-600 dark:text-[#38BDF8]">
                       {m.ip}
                     </span>
                   </button>
@@ -892,7 +892,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             aria-label="Filter by role"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
+            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
           >
             <option value="all">Role: All</option>
             {uniqueRoles.map((r) => (
@@ -906,7 +906,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             aria-label="Filter by VLAN"
             value={vlanFilter}
             onChange={(e) => setVlanFilter(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
+            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
           >
             <option value="all">VLAN: All</option>
             {uniqueVlans.map((v) => (
@@ -920,7 +920,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             aria-label="Filter by health"
             value={healthFilter}
             onChange={(e) => setHealthFilter(e.target.value as "all" | "up" | "down")}
-            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
+            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
           >
             <option value="all">Status: All</option>
             <option value="up">Online Only</option>
@@ -940,7 +940,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 setLayoutMode(v as "force" | "hierarchical");
               }
             }}
-            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
+            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
           >
             <option value="force">Force Graph</option>
             <option value="hierarchical">Hierarchical</option>
@@ -958,8 +958,8 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               title="Collapse endpoint clusters behind switches"
               className={`px-2 py-1.5 text-xs font-medium rounded-lg border cursor-pointer whitespace-nowrap ${
                 collapseEndpoints
-                  ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE]"
-                  : "border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8]"
+                  ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8]"
+                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -975,7 +975,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
                 impactMode
                   ? "border-rose-400/50 bg-rose-500/15 text-rose-600 dark:text-[#FB7185]"
-                  : "border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8]"
+                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
               <Crosshair className="w-3.5 h-3.5" />
@@ -987,8 +987,8 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               title="Switch between graph canvas and link table"
               className={`px-2 py-1.5 text-xs font-medium border rounded-lg inline-flex items-center cursor-pointer ${
                 viewMode === "table"
-                  ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE]"
-                  : "border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8]"
+                  ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8]"
+                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
               <Table className="w-3.5 h-3.5" />
@@ -1013,7 +1013,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 onClick={() => setViewMode(tab.id)}
                 className={`px-2.5 py-1 text-[11px] font-medium rounded-md cursor-pointer whitespace-nowrap transition-colors ${
                   viewMode === tab.id
-                    ? "bg-slate-900 dark:bg-[#12263A] text-white dark:text-[#22D3EE] border border-slate-700 dark:border-[#22D3EE]/40"
+                    ? "bg-slate-900 dark:bg-[#112654] text-white dark:text-[#38BDF8] border border-slate-700 dark:border-[#38BDF8]/40"
                     : "text-slate-600 dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-white/[0.05] border border-transparent"
                 }`}
               >
@@ -1032,7 +1032,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               aria-label="Filter by lifecycle"
               value={lifecycleFilter}
               onChange={(e) => setLifecycleFilter(e.target.value)}
-              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-md text-slate-700 dark:text-[#E2E8F0]"
+              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-md text-slate-700 dark:text-[#E2E8F0]"
             >
               <option value="all">Lifecycle: All</option>
               <option value="active">Active</option>
@@ -1044,7 +1044,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               aria-label="Filter by source"
               value={sourceFilter}
               onChange={(e) => setSourceFilter(e.target.value)}
-              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-md text-slate-700 dark:text-[#E2E8F0]"
+              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-md text-slate-700 dark:text-[#E2E8F0]"
             >
               <option value="all">Source: All</option>
               {uniqueSources.map((s) => (
@@ -1056,12 +1056,12 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             {savedPresets.map((p) => (
               <span
                 key={p.id}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#12263A] text-[11px]"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50 dark:bg-[#112654] text-[11px]"
               >
                 <button
                   type="button"
                   onClick={() => handleApplyPreset(p)}
-                  className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                  className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                 >
                   {p.name}
                 </button>
@@ -1083,15 +1083,15 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               value={presetNameDraft}
               onChange={(e) => setPresetNameDraft(e.target.value)}
               placeholder="Save filter view..."
-              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-md w-32 text-slate-900 dark:text-[#F8FAFC]"
+              className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-md w-32 text-slate-900 dark:text-[#F8FAFC]"
             />
             <button
               type="button"
               onClick={handleSavePreset}
               disabled={!presetNameDraft.trim()}
-              className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-white/[0.1] hover:border-cyan-500/40 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.18] hover:border-cyan-500/40 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
             >
-              <BookmarkPlus className="w-3 h-3 text-cyan-600 dark:text-[#22D3EE]" />
+              <BookmarkPlus className="w-3 h-3 text-cyan-600 dark:text-[#38BDF8]" />
               <span>Save Filter</span>
             </button>
           </div>
@@ -1109,7 +1109,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 key={asset.id}
                 type="button"
                 onClick={() => onOpenAssetDrawer(asset.ip)}
-                className="w-full text-left p-4 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A] flex items-center justify-between gap-3 cursor-pointer"
+                className="w-full text-left p-4 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] flex items-center justify-between gap-3 cursor-pointer"
               >
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">

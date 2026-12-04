@@ -151,13 +151,13 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
           <button
             type="button"
             onClick={() => setTraceMode("l2")}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
               traceMode === "l2"
-                ? "bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F]"
+                ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm"
                 : "text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC]"
             }`}
           >
@@ -169,7 +169,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
             onClick={() => setTraceMode("l3")}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
               traceMode === "l3"
-                ? "bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F]"
+                ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm"
                 : "text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC]"
             }`}
           >
@@ -181,7 +181,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
 
       {traceMode === "l2" ? (
         <>
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 dark:text-[#64748B] absolute left-3.5 top-3.5" />
               <input
@@ -198,7 +198,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                   }
                 }}
                 placeholder="Search by MAC (00:1E:67:...), IP, Hostname, Serial Number, Asset Tag, VLAN, or Switch Port (Gi1/0/12)..."
-                className="w-full pl-10 pr-4 py-2.5 text-sm font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
+                className="w-full pl-10 pr-4 py-2.5 text-sm font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
               />
             </div>
 
@@ -213,7 +213,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                     key={item}
                     type="button"
                     onClick={() => setQuery(item)}
-                    className="px-2.5 py-1 text-[11px] font-mono rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#12263A] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
+                    className="px-2.5 py-1 text-[11px] font-mono rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50 dark:bg-[#112654] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 cursor-pointer"
                   >
                     {item}
                   </button>
@@ -228,7 +228,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                     Tracing switch FDB, Q-BRIDGE VLANs, LLDP trunks, and ARP tables...
                   </div>
                 ) : results.length === 0 ? (
-                  <div className="p-4 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08] text-xs text-slate-500 dark:text-[#94A3B8]">
+                  <div className="p-4 rounded-xl border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.16] text-xs text-slate-500 dark:text-[#94A3B8]">
                     No switchport entries matched <span className="font-mono text-slate-900 dark:text-[#F8FAFC]">{query}</span>. Poll switches with SNMP (BRIDGE-MIB / Q-BRIDGE-MIB) to populate MAC tables.
                   </div>
                 ) : (
@@ -240,11 +240,11 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                       return (
                         <div
                           key={`${r.matched_mac}-${r.switch_asset_id}-${r.port_name}-${i}`}
-                          className="p-4 rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12263A]/65 space-y-3"
+                          className="p-4 rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#112654]/65 space-y-3"
                         >
                           <div className="flex items-center justify-between gap-3 flex-wrap">
                             <div className="flex items-center gap-2.5 text-xs text-slate-500 dark:text-[#94A3B8] flex-wrap">
-                              <Activity className="w-3.5 h-3.5 text-cyan-600 dark:text-[#22D3EE]" />
+                              <Activity className="w-3.5 h-3.5 text-cyan-600 dark:text-[#38BDF8]" />
                               <span>SNMP BRIDGE-MIB / Q-BRIDGE / LLDP</span>
                               <span>·</span>
                               <span className="font-mono tabular-nums">
@@ -261,7 +261,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
 
                           <div className="overflow-x-auto pb-1">
                             <div className="flex items-stretch gap-2 min-w-[780px]">
-                              <div className="flex-1 min-w-[130px] p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#07111F]">
+                              <div className="flex-1 min-w-[130px] p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#050E22]">
                                 <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
                                   MAC Address
                                 </div>
@@ -275,16 +275,16 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                                 </div>
                               </div>
 
-                              <div className="flex items-center text-cyan-600 dark:text-[#22D3EE]">
+                              <div className="flex items-center text-cyan-600 dark:text-[#38BDF8]">
                                 <ArrowRight className="w-4 h-4" />
                               </div>
 
                               <button
                                 type="button"
                                 onClick={() => onOpenAssetDrawer?.(r.switch_ip)}
-                                className="flex-1 min-w-[135px] text-left p-3 rounded-xl border border-cyan-500/30 dark:border-[#22D3EE]/35 bg-white dark:bg-[#07111F] hover:border-cyan-500 dark:hover:border-[#22D3EE] cursor-pointer"
+                                className="flex-1 min-w-[135px] text-left p-3 rounded-xl border border-cyan-500/30 dark:border-[#38BDF8]/35 bg-white dark:bg-[#050E22] hover:border-cyan-500 dark:hover:border-[#38BDF8] cursor-pointer"
                               >
-                                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-cyan-700 dark:text-[#22D3EE]">
+                                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-cyan-700 dark:text-[#38BDF8]">
                                   <Network className="w-3 h-3" />
                                   <span>Access Switch</span>
                                 </div>
@@ -296,15 +296,15 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                                 </div>
                               </button>
 
-                              <div className="flex items-center text-cyan-600 dark:text-[#22D3EE]">
+                              <div className="flex items-center text-cyan-600 dark:text-[#38BDF8]">
                                 <ArrowRight className="w-4 h-4" />
                               </div>
 
-                              <div className="flex-1 min-w-[165px] p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#07111F]">
+                              <div className="flex-1 min-w-[165px] p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#050E22]">
                                 <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
                                   Access Port · L1 / L2
                                 </div>
-                                <div className="mt-1 text-xs font-mono font-semibold text-cyan-700 dark:text-[#22D3EE] truncate">
+                                <div className="mt-1 text-xs font-mono font-semibold text-cyan-700 dark:text-[#38BDF8] truncate">
                                   {r.port_name} · VLAN {r.vlan_id ?? 1}
                                   {r.lag_group ? ` · ${r.lag_group}` : ""}
                                 </div>
@@ -327,7 +327,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                                 <ArrowRight className="w-4 h-4" />
                               </div>
 
-                              <div className="flex-1 min-w-[155px] p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#07111F]">
+                              <div className="flex-1 min-w-[155px] p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#050E22]">
                                 <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-[#64748B]">
                                   Uplink &amp; Core Switch
                                 </div>
@@ -357,7 +357,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => r.matched_ip && onOpenAssetDrawer?.(r.matched_ip)}
-                                className="flex-1 min-w-[150px] text-left p-3 rounded-xl border border-emerald-500/30 dark:border-[#34D399]/35 bg-white dark:bg-[#07111F] hover:border-emerald-500 dark:hover:border-[#34D399] cursor-pointer"
+                                className="flex-1 min-w-[150px] text-left p-3 rounded-xl border border-emerald-500/30 dark:border-[#34D399]/35 bg-white dark:bg-[#050E22] hover:border-emerald-500 dark:hover:border-[#34D399] cursor-pointer"
                               >
                                 <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-emerald-600 dark:text-[#34D399]">
                                   <Server className="w-3 h-3" />
@@ -400,7 +400,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
               {heatmaps.map((sw) => (
                 <div
                   key={sw.switch_asset_id}
-                  className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3"
+                  className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
@@ -408,12 +408,12 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenAssetDrawer?.(sw.switch_ip)}
-                          className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
+                          className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] hover:text-cyan-600 dark:hover:text-[#38BDF8] cursor-pointer"
                         >
                           {sw.switch_name}
                         </button>
                         {sw.stp_is_root && (
-                          <span className="text-[11px] font-mono font-medium text-cyan-700 dark:text-[#22D3EE]">
+                          <span className="text-[11px] font-mono font-medium text-cyan-700 dark:text-[#38BDF8]">
                             · STP Root
                           </span>
                         )}
@@ -441,13 +441,13 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
 
                       const bg =
                         p.oper_status !== "up"
-                          ? "bg-slate-100 dark:bg-[#07111F] border-slate-200 dark:border-white/[0.06] text-slate-400 dark:text-[#64748B]"
+                          ? "bg-slate-100 dark:bg-[#050E22] border-slate-200 dark:border-white/[0.06] text-slate-400 dark:text-[#64748B]"
                           : hasErr
                           ? "bg-amber-50 dark:bg-amber-500/12 border-amber-400/60 dark:border-[#FBBF24]/55 text-amber-800 dark:text-[#FBBF24]"
                           : isBlocking
                           ? "bg-violet-50 dark:bg-violet-500/12 border-violet-400/60 dark:border-[#A78BFA]/55 text-violet-800 dark:text-[#A78BFA]"
                           : p.is_uplink
-                          ? "bg-cyan-50 dark:bg-[#22D3EE]/12 border-cyan-400/50 dark:border-[#22D3EE]/45 text-cyan-800 dark:text-[#22D3EE]"
+                          ? "bg-cyan-50 dark:bg-[#38BDF8]/12 border-cyan-400/50 dark:border-[#38BDF8]/45 text-cyan-800 dark:text-[#38BDF8]"
                           : "bg-emerald-50 dark:bg-[#34D399]/10 border-emerald-400/50 dark:border-[#34D399]/40 text-emerald-800 dark:text-[#34D399]";
 
                       const tooltip = [
@@ -502,7 +502,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
         <div className="space-y-5">
           <form
             onSubmit={(e) => void handleTraceL3Path(e)}
-            className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4"
+            className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4"
           >
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
@@ -516,7 +516,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                   id="l3-source-select"
                   value={l3SourceIp}
                   onChange={(e) => setL3SourceIp(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
                 >
                   <option value="">Auto-select default router / host</option>
                   {assets.map((a) => (
@@ -541,7 +541,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                   value={l3DestIp}
                   onChange={(e) => setL3DestIp(e.target.value)}
                   placeholder="Enter destination IPv4 or hostname"
-                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
                 />
               </div>
 
@@ -558,7 +558,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                 <button
                   type="submit"
                   disabled={l3Loading || !l3DestIp.trim()}
-                  className="ml-auto px-4 py-2 text-xs font-semibold rounded-xl bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="ml-auto px-4 py-2 text-xs font-semibold rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   {l3Loading ? "Tracing L3..." : "Trace L3 Path"}
                 </button>
@@ -573,8 +573,8 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
           </form>
 
           {l3Result ? (
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-slate-200 dark:border-white/[0.08]">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-slate-200 dark:border-[#38BDF8]/[0.16]">
                 <div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     {l3Result.source_ip} → {l3Result.destination_ip}
@@ -597,7 +597,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                      <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                         <th className="px-3 py-2.5">Hop</th>
                         <th className="px-3 py-2.5">Router / Node</th>
                         <th className="px-3 py-2.5">Matched Route CIDR</th>
@@ -610,7 +610,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                     <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06] font-mono tabular-nums">
                       {l3Result.hops.map((hop) => (
                         <tr key={`${hop.hop_number}-${hop.ip}`} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
-                          <td className="px-3 py-2.5 text-cyan-700 dark:text-[#22D3EE] font-semibold">
+                          <td className="px-3 py-2.5 text-cyan-700 dark:text-[#38BDF8] font-semibold">
                             #{hop.hop_number}
                           </td>
                           <td className="px-3 py-2.5">
@@ -618,7 +618,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onOpenAssetDrawer(hop.ip)}
-                                className="text-slate-900 dark:text-[#F8FAFC] hover:text-cyan-600 dark:hover:text-[#22D3EE] hover:underline cursor-pointer"
+                                className="text-slate-900 dark:text-[#F8FAFC] hover:text-cyan-600 dark:hover:text-[#38BDF8] hover:underline cursor-pointer"
                               >
                                 {hop.hostname || hop.ip}
                               </button>

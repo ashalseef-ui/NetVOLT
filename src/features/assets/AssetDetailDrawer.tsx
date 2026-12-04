@@ -383,13 +383,13 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
       onClick={onClose}
     >
       <aside
-        className="w-full md:max-w-[540px] h-full bg-white dark:bg-[#0D1B2A] border-l border-slate-200 dark:border-white/[0.08] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full md:max-w-[540px] h-full bg-white dark:bg-[#0A1838] border-l border-slate-200 dark:border-[#38BDF8]/[0.16] shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12263A]/85 space-y-3 shrink-0">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#112654]/85 space-y-3 shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-cyan-500/12 dark:bg-[#22D3EE]/12 border border-cyan-500/25 dark:border-[#22D3EE]/25 flex items-center justify-center shrink-0 text-cyan-600 dark:text-[#22D3EE]">
+              <div className="w-10 h-10 rounded-xl bg-cyan-500/12 dark:bg-[#38BDF8]/12 border border-cyan-500/25 dark:border-[#38BDF8]/25 flex items-center justify-center shrink-0 text-cyan-600 dark:text-[#38BDF8]">
                 <RoleIcon className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -447,9 +447,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   onClose();
                   onTraceDevice(query);
                 }}
-                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Activity className="w-3.5 h-3.5 text-cyan-600 dark:text-[#22D3EE]" />
+                <Activity className="w-3.5 h-3.5 text-cyan-600 dark:text-[#38BDF8]" />
                 <span>Trace MAC</span>
               </button>
 
@@ -458,7 +458,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 disabled={scanning || isViewer}
                 onClick={() => void handleScanAgain()}
                 title={isViewer ? "Admin role required to launch host scans" : "Run targeted host audit"}
-                className="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] hover:opacity-95 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                className="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm hover:opacity-95 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${scanning ? "animate-spin" : ""}`} />
                 <span>{scanning ? "Auditing..." : "Scan Again"}</span>
@@ -472,7 +472,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
                     isTrusted
                       ? "border-emerald-500/40 bg-emerald-50 dark:bg-[#34D399]/12 text-emerald-700 dark:text-[#34D399]"
-                      : "border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-700 dark:text-[#E2E8F0]"
+                      : "border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-700 dark:text-[#E2E8F0]"
                   }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -490,7 +490,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                     setTab("dependencies");
                   }
                 }}
-                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <GitCompare className="w-3.5 h-3.5 text-violet-600 dark:text-[#A78BFA]" />
                 <span>Baseline &amp; Map</span>
@@ -499,7 +499,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               <button
                 type="button"
                 onClick={handleExportDossier}
-                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export Dossier</span>
@@ -512,7 +512,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   onClose();
                   onOpenFullAsset(ip);
                 }}
-                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ml-auto"
+                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ml-auto"
               >
                 <span>Full Asset</span>
                 <ExternalLink className="w-3 h-3" />
@@ -529,7 +529,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 id="drawer-cred-select"
                 value={selectedCredId}
                 onChange={(e) => setSelectedCredId(e.target.value)}
-                className="flex-1 min-w-0 px-2.5 py-1 text-[11px] bg-white dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-md text-slate-800 dark:text-[#E2E8F0]"
+                className="flex-1 min-w-0 px-2.5 py-1 text-[11px] bg-white dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-md text-slate-800 dark:text-[#E2E8F0]"
               >
                 <option value="">Auto-match encrypted vault profile</option>
                 {credentials.map((c) => (
@@ -546,7 +546,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               className={`px-3 py-2 text-xs rounded-lg border ${
                 scanTone === "error"
                   ? "bg-rose-50 dark:bg-rose-500/10 border-rose-300 dark:border-rose-500/30 text-rose-700 dark:text-[#FB7185]"
-                  : "bg-cyan-50 dark:bg-[#22D3EE]/10 border-cyan-200 dark:border-[#22D3EE]/25 text-cyan-800 dark:text-[#22D3EE]"
+                  : "bg-cyan-50 dark:bg-[#38BDF8]/10 border-cyan-200 dark:border-[#38BDF8]/25 text-cyan-800 dark:text-[#38BDF8]"
               }`}
             >
               {scanStatus}
@@ -555,7 +555,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
         </div>
 
         {dossier && (
-          <div className="px-5 py-2 border-b border-slate-200 dark:border-white/[0.08] flex items-center gap-1 overflow-x-auto shrink-0 bg-white dark:bg-[#0D1B2A]">
+          <div className="px-5 py-2 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] flex items-center gap-1 overflow-x-auto shrink-0 bg-white dark:bg-[#0A1838]">
             {(
               [
                 { id: "summary", label: "Summary" },
@@ -574,7 +574,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 onClick={() => setTab(item.id)}
                 className={`px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   tab === item.id
-                    ? "bg-cyan-600/12 dark:bg-[#22D3EE]/15 text-cyan-700 dark:text-[#22D3EE]"
+                    ? "bg-cyan-600/12 dark:bg-[#38BDF8]/15 text-cyan-700 dark:text-[#38BDF8]"
                     : "text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-white/[0.04]"
                 }`}
               >
@@ -600,7 +600,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
           {!loading && dossier && tab === "summary" && (
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-2.5">
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.08]">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#112654] border border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">Latency</div>
                   <div className="mt-1 text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-[#F8FAFC]">
                     {dossier.asset.latency_ms !== null && dossier.asset.latency_ms !== undefined
@@ -608,13 +608,13 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                       : "N/A"}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.08]">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#112654] border border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">Open Ports</div>
                   <div className="mt-1 text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-[#F8FAFC]">
                     {dossier.asset.open_ports.length}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.08]">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#112654] border border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">Software Items</div>
                   <div className="mt-1 text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-[#F8FAFC]">
                     {dossier.software.length}
@@ -622,7 +622,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 p-4 space-y-2.5 text-xs">
+              <div className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 p-4 space-y-2.5 text-xs">
                 <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">Hardware &amp; OS Identity</div>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                   <div>
@@ -676,7 +676,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               </div>
 
               {dossier.hardware.length > 0 ? (
-                <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 p-4 space-y-2 text-xs">
+                <div className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 p-4 space-y-2 text-xs">
                   <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     Hardware Components ({dossier.hardware.length})
                   </div>
@@ -696,7 +696,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#12263A]/40 p-3.5 text-xs space-y-1.5">
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#112654]/40 p-3.5 text-xs space-y-1.5">
                   <div className="font-semibold text-slate-800 dark:text-[#F8FAFC]">
                     {dossier.asset.role === "mobile" || /ios|ipados|android/i.test(dossier.asset.os_family || "")
                       ? "Mobile Endpoint Security Boundary"
@@ -713,7 +713,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                         type="button"
                         disabled={scanning}
                         onClick={() => void handleScanAgain()}
-                        className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-cyan-600/12 dark:bg-[#22D3EE]/15 text-cyan-700 dark:text-[#22D3EE] hover:bg-cyan-600/20 cursor-pointer disabled:opacity-50"
+                        className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-cyan-600/12 dark:bg-[#38BDF8]/15 text-cyan-700 dark:text-[#38BDF8] hover:bg-cyan-600/20 cursor-pointer disabled:opacity-50"
                       >
                         {scanning ? "Auditing..." : "Run Live Audit Now"}
                       </button>
@@ -724,7 +724,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                           onClose();
                           onOpenFullAsset(ip);
                         }}
-                        className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 cursor-pointer"
+                        className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.18] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 cursor-pointer"
                       >
                         Open Full Asset View
                       </button>
@@ -734,7 +734,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               )}
 
               {twinMatch && (
-                <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 p-3.5 flex items-center justify-between gap-3 text-xs">
+                <div className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 p-3.5 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
                       Golden Twin · {twinMatch.cohortLabel}
@@ -766,7 +766,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 </div>
               )}
 
-              <form onSubmit={handleSaveNoteAndTags} className="rounded-xl border border-slate-200 dark:border-white/[0.08] p-4 space-y-2.5">
+              <form onSubmit={handleSaveNoteAndTags} className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="drawer-quick-tags" className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     Tags &amp; Operator Notes
@@ -784,7 +784,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   value={tagsDraft}
                   onChange={(e) => setTagsDraft(e.target.value)}
                   placeholder="trusted, core-switch, rack-a1"
-                  className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+                  className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
                 />
                 <textarea
                   id="drawer-quick-note"
@@ -793,7 +793,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
                   placeholder="Document maintenance owner, switch cabinet details, or escalation contacts..."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
                 />
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[11px] text-emerald-600 dark:text-[#34D399] inline-flex items-center gap-1">
@@ -807,7 +807,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   <button
                     type="submit"
                     disabled={savingNote || isViewer}
-                    className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-900 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:opacity-90 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                    className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-900 dark:bg-[#112654] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:opacity-90 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                   >
                     {savingNote ? "Saving..." : "Save Tags & Note"}
                   </button>
@@ -819,7 +819,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
           {!loading && dossier && tab === "interfaces" && (
             <div className="space-y-3">
               {dossier.stpBridge && (
-                <div className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12263A]/70 text-xs space-y-1">
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#112654]/70 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                       Spanning Tree Bridge (STP)
@@ -837,7 +837,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               )}
 
               {dossier.interfaces.length === 0 ? (
-                <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08]">
+                <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   No L1/L2/L3 interfaces collected yet. Run an audit with SNMP, SSH, or WinRM enabled.
                 </div>
               ) : (
@@ -847,7 +847,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   return (
                     <div
                       key={iface.id}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 space-y-1.5"
+                      className="p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
@@ -857,7 +857,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                             </span>
                             {iface.is_uplink && <StatusLabel tone="accent" label="Uplink" />}
                             {iface.lag_group && (
-                              <span className="text-[11px] font-mono text-cyan-700 dark:text-[#22D3EE]">
+                              <span className="text-[11px] font-mono text-cyan-700 dark:text-[#38BDF8]">
                                 · LAG {iface.lag_group}
                               </span>
                             )}
@@ -926,16 +926,16 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               )}
 
               {(dossier.vlans || []).length > 0 && (
-                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     VLAN Database ({dossier.vlans!.length})
                   </div>
                   {dossier.vlans!.slice(0, 15).map((v) => (
                     <div
                       key={v.vlan_id}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/50 font-mono text-[11px] flex justify-between gap-2"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/50 dark:bg-[#112654]/50 font-mono text-[11px] flex justify-between gap-2"
                     >
-                      <span className="text-cyan-700 dark:text-[#22D3EE] font-semibold">
+                      <span className="text-cyan-700 dark:text-[#38BDF8] font-semibold">
                         VLAN {v.vlan_id} ({v.name || `VLAN${v.vlan_id}`})
                       </span>
                       <span className="text-slate-500 dark:text-[#94A3B8] truncate">
@@ -947,14 +947,14 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               )}
 
               {(dossier.routes || []).length > 0 && (
-                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     IP Routing Table ({dossier.routes!.length})
                   </div>
                   {dossier.routes!.slice(0, 18).map((r) => (
                     <div
                       key={r.id}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/50 font-mono text-[11px] flex justify-between gap-2 tabular-nums"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/50 dark:bg-[#112654]/50 font-mono text-[11px] flex justify-between gap-2 tabular-nums"
                     >
                       <span className="text-slate-900 dark:text-[#F8FAFC] font-semibold">
                         {r.cidr} → {r.next_hop || "direct"}
@@ -968,14 +968,14 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               )}
 
               {(dossier.routingPeers || []).length > 0 && (
-                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     Dynamic Routing &amp; Redundancy Peers ({dossier.routingPeers!.length})
                   </div>
                   {dossier.routingPeers!.map((p) => (
                     <div
                       key={p.id}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/50 font-mono text-[11px] flex justify-between gap-2"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/50 dark:bg-[#112654]/50 font-mono text-[11px] flex justify-between gap-2"
                     >
                       <span className="text-slate-900 dark:text-[#F8FAFC]">
                         {p.protocol} · {p.neighbor_ip || p.neighbor_id}
@@ -988,7 +988,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               )}
 
               {(dossier.arp || []).length > 0 && (
-                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     ARP / Neighbor Cache ({dossier.arp!.length})
                   </div>
@@ -1013,14 +1013,14 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   Open Services &amp; TLS Banners ({dossier.asset.open_ports.length})
                 </div>
                 {dossier.asset.open_ports.length === 0 ? (
-                  <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08]">
+                  <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.16]">
                     No open ports detected on last probe.
                   </div>
                 ) : (
                   dossier.asset.open_ports.map((p) => (
                     <div
                       key={`${p.protocol}:${p.port}`}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 space-y-1"
+                      className="p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] tabular-nums">
@@ -1048,7 +1048,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               </div>
 
               {dossier.software.length > 0 ? (
-                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-white/[0.08]">
+                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     Installed Software Packages ({dossier.software.length})
                   </div>
@@ -1056,7 +1056,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                     {dossier.software.slice(0, 18).map((sw) => (
                       <div
                         key={sw.id}
-                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 flex items-center justify-between gap-2 text-xs"
+                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 flex items-center justify-between gap-2 text-xs"
                       >
                         <span className="font-medium text-slate-800 dark:text-[#E2E8F0] truncate">
                           {sw.name}
@@ -1069,8 +1069,8 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08]">
-                  <div className="p-3 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.1] text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
+                  <div className="p-3 rounded-xl border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.18] text-[11px] text-slate-500 dark:text-[#94A3B8]">
                     {dossier.asset.role === "mobile" || /ios|ipados|android/i.test(dossier.asset.os_family || "")
                       ? "Installed apps are not exposed by mobile OSes over Wi-Fi without MDM or authorized ADB."
                       : "No installed software audited yet. Run a Live Audit with an SSH, WinRM HTTPS, or SNMP hrSWInstalled Vault profile."}
@@ -1079,14 +1079,14 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               )}
 
               {(dossier.asset.industrial_info || []).length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-white/[0.08]">
+                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
                     OT / Industrial &amp; BMC Protocols ({dossier.asset.industrial_info.length})
                   </div>
                   {dossier.asset.industrial_info.map((ind, idx) => (
                     <div
                       key={`${ind.protocol}-${ind.port}-${idx}`}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 text-xs space-y-1"
+                      className="p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 text-xs space-y-1"
                     >
                       <div className="font-mono font-semibold text-violet-700 dark:text-[#A78BFA]">
                         {ind.protocol.toUpperCase()} · {ind.transport.toUpperCase()}/{ind.port}
@@ -1106,14 +1106,14 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
           {!loading && dossier && tab === "changes" && (
             <div className="space-y-2.5">
               {dossier.changes.length === 0 ? (
-                <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08]">
+                <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   No configuration, port, or software drift recorded across snapshots yet.
                 </div>
               ) : (
                 dossier.changes.map((c) => (
                   <div
                     key={c.id}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 space-y-1"
+                    className="p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <StatusLabel
@@ -1143,7 +1143,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               {assetDependencies.outbound.length === 0 &&
               assetDependencies.inbound.length === 0 &&
               (dossier.artifacts || []).length === 0 ? (
-                <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08]">
+                <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.16]">
                   No live socket dependencies or endpoint artifacts captured for this host yet. Audit endpoints with SSH or WinRM enabled.
                 </div>
               ) : (
@@ -1156,12 +1156,12 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                       {assetDependencies.outbound.slice(0, 25).map((edge) => (
                         <div
                           key={edge.id}
-                          className="p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 text-xs flex items-center justify-between gap-2"
+                          className="p-2.5 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 text-xs flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <div className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
                               {edge.process_name || "process"}{" "}
-                              <ArrowRight className="w-3 h-3 inline mx-1 text-cyan-500 dark:text-[#22D3EE]" />{" "}
+                              <ArrowRight className="w-3 h-3 inline mx-1 text-cyan-500 dark:text-[#38BDF8]" />{" "}
                               {edge.target_hostname || edge.remote_ip}:{edge.remote_port ?? "*"}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
@@ -1181,7 +1181,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                       {assetDependencies.inbound.slice(0, 25).map((edge) => (
                         <div
                           key={edge.id}
-                          className="p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 text-xs"
+                          className="p-2.5 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 text-xs"
                         >
                           <div className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC]">
                             {edge.source_hostname || edge.source_ip} ({edge.process_name})
@@ -1202,7 +1202,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                       {(dossier.artifacts || []).slice(0, 20).map((art) => (
                         <div
                           key={art.id}
-                          className="p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 text-xs flex items-center justify-between gap-2"
+                          className="p-2.5 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 text-xs flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <div className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">

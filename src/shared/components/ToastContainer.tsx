@@ -37,13 +37,13 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismis
             ? "text-amber-600 dark:text-[#FBBF24] border-amber-400/35"
             : toast.tone === "error"
             ? "text-rose-600 dark:text-[#FB7185] border-rose-400/40"
-            : "text-cyan-600 dark:text-[#22D3EE] border-cyan-400/35";
+            : "text-cyan-600 dark:text-[#38BDF8] border-cyan-400/35";
 
         return (
           <div
             key={toast.id}
             role="status"
-            className={`pointer-events-auto rounded-xl border bg-white dark:bg-[#0D1B2A] shadow-xl px-4 py-3 flex items-start gap-3 ${accent}`}
+            className={`pointer-events-auto rounded-xl border bg-white dark:bg-[#0A1838] shadow-xl px-4 py-3 flex items-start gap-3 ${accent}`}
           >
             <Icon className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="min-w-0 flex-1">

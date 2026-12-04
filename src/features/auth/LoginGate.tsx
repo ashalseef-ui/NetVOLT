@@ -29,9 +29,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({ authState, onSignIn }) => 
 
   if (!authState.checked) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-[#07111F] text-slate-600 dark:text-[#94A3B8] text-sm">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-[#050E22] text-slate-600 dark:text-[#94A3B8] text-sm">
         <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
-          <span className="w-2.5 h-2.5 rounded-sm bg-[#22D3EE] animate-pulse" aria-hidden="true" />
+          <span className="w-2.5 h-2.5 rounded-sm bg-[#38BDF8] animate-pulse" aria-hidden="true" />
         </div>
         <span>Initializing NetVOLT Collector &amp; SQLite Inventory...</span>
       </div>
@@ -39,7 +39,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ authState, onSignIn }) => 
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#07111F] p-6 relative overflow-hidden">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#050E22] p-6 relative overflow-hidden">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-25 dark:opacity-35"
@@ -51,14 +51,14 @@ export const LoginGate: React.FC<LoginGateProps> = ({ authState, onSignIn }) => 
       />
       <form
         onSubmit={handleAuthSubmit}
-        className="relative w-full max-w-sm bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-4 shadow-2xl"
+        className="relative w-full max-w-sm bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-4 shadow-2xl"
       >
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/12 border border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-[#22D3EE] shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/12 border border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-[#38BDF8] shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-[11px] font-mono uppercase tracking-wider text-cyan-700 dark:text-[#22D3EE]">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-cyan-700 dark:text-[#38BDF8]">
               NetVOLT Infrastructure Cockpit
             </div>
             <h1 className="text-lg font-semibold text-slate-900 dark:text-[#F8FAFC] mt-0.5">
@@ -71,7 +71,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ authState, onSignIn }) => 
         </div>
 
         {authState.using_default_password && !authState.needs_admin_setup && (
-          <div className="p-3 text-xs text-slate-700 dark:text-[#E2E8F0] bg-slate-50 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.08] rounded-xl">
+          <div className="p-3 text-xs text-slate-700 dark:text-[#E2E8F0] bg-slate-50 dark:bg-[#112654] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl">
             Default credentials: <span className="font-mono font-semibold">admin</span> /{" "}
             <span className="font-mono font-semibold">admin</span>. Rotate immediately under Settings.
           </div>
@@ -99,7 +99,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ authState, onSignIn }) => 
               onChange={(e) => setLoginUser(e.target.value)}
               autoComplete="username"
               disabled={authSubmitting}
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#22D3EE]"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#38BDF8]"
             />
           </div>
           <div>
@@ -114,7 +114,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ authState, onSignIn }) => 
               onChange={(e) => setLoginPass(e.target.value)}
               autoComplete="current-password"
               disabled={authSubmitting}
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#22D3EE]"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#38BDF8]"
             />
           </div>
         </div>
@@ -122,7 +122,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ authState, onSignIn }) => 
         <button
           type="submit"
           disabled={authSubmitting}
-          className="w-full py-2.5 text-sm font-semibold bg-[#22D3EE] hover:bg-cyan-300 text-[#07111F] rounded-xl cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+          className="w-full py-2.5 text-sm font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-[0_4px_14px_rgba(37,99,235,0.35)] rounded-xl cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
         >
           {authSubmitting
             ? "Authenticating..."

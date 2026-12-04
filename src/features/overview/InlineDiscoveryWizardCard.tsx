@@ -216,7 +216,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                   setTargetInput(e.target.value);
                 }}
                 placeholder="Enter IPv4 CIDR or host range"
-                className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-900 dark:text-[#F8FAFC]"
               />
               {externalNics.length > 0 && (
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -228,7 +228,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                         setTargetDirty(true);
                         setTargetInput(nic.cidr || "");
                       }}
-                      className="px-2 py-0.5 text-[10px] font-mono rounded border border-cyan-500/30 text-cyan-700 dark:text-[#22D3EE] hover:bg-cyan-500/10 cursor-pointer"
+                      className="px-2 py-0.5 text-[10px] font-mono rounded border border-cyan-500/30 text-cyan-700 dark:text-[#38BDF8] hover:bg-cyan-500/10 cursor-pointer"
                     >
                       {nic.cidr}
                     </button>
@@ -250,7 +250,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                     onClick={() => handleChooseProfile(pid)}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       selected
-                        ? "border-cyan-500/50 bg-cyan-50 dark:bg-[#22D3EE]/12 text-slate-900 dark:text-[#F8FAFC]"
+                        ? "border-cyan-500/50 bg-cyan-50 dark:bg-[#38BDF8]/12 text-slate-900 dark:text-[#F8FAFC]"
                         : "border-transparent hover:bg-white dark:hover:bg-white/[0.04] text-slate-600 dark:text-[#94A3B8]"
                     }`}
                   >
@@ -273,7 +273,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                     type="text"
                     value={snmpCommunity}
                     onChange={(e) => setSnmpCommunity(e.target.value)}
-                    className="w-full px-2 py-1 text-[11px] font-mono rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-900 dark:text-[#F8FAFC]"
+                    className="w-full px-2 py-1 text-[11px] font-mono rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-900 dark:text-[#F8FAFC]"
                   />
                 </div>
                 <div>
@@ -284,7 +284,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                     aria-label="Vault credential profile"
                     value={selectedCredId}
                     onChange={(e) => setSelectedCredId(e.target.value)}
-                    className="w-full px-2 py-1 text-[11px] rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-900 dark:text-[#F8FAFC]"
+                    className="w-full px-2 py-1 text-[11px] rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-900 dark:text-[#F8FAFC]"
                   >
                     <option value="">None (Unauth)</option>
                     {credentials.map((c) => (
@@ -303,7 +303,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                   type="text"
                   value={ports}
                   onChange={(e) => setPorts(e.target.value)}
-                  className="w-full px-2 py-1 text-[11px] font-mono rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-900 dark:text-[#F8FAFC]"
+                  className="w-full px-2 py-1 text-[11px] font-mono rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-900 dark:text-[#F8FAFC]"
                 />
               </div>
             </div>
@@ -319,21 +319,21 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 dark:text-[#94A3B8]">Profile:</span>
-                <span className="font-medium text-cyan-700 dark:text-[#22D3EE]">
+                <span className="font-medium text-cyan-700 dark:text-[#38BDF8]">
                   {PROFILE_PRESETS[profile].label}
                 </span>
               </div>
               {activeScan && (
-                <div className="pt-1 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+                <div className="pt-1 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1">
                   <div className="flex items-center justify-between text-[10px] font-mono">
-                    <span className="text-cyan-600 dark:text-[#22D3EE]">
+                    <span className="text-cyan-600 dark:text-[#38BDF8]">
                       {activeScan.status === "paused" ? "Scan Paused" : "Live Scan Running"}
                     </span>
                     <span className="tabular-nums">{activeScan.progress}% · {activeScan.devices_found} found</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-slate-200 dark:bg-white/[0.1] overflow-hidden">
                     <div
-                      className="h-full bg-[#22D3EE] transition-all"
+                      className="h-full bg-[#38BDF8] transition-all"
                       style={{ width: `${Math.max(4, activeScan.progress)}%` }}
                     />
                   </div>
@@ -358,7 +358,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
               <button
                 type="button"
                 onClick={() => void launchScan(true)}
-                className="px-2 py-1 rounded bg-amber-500 text-[#07111F] font-semibold cursor-pointer"
+                className="px-2 py-1 rounded bg-amber-500 text-[#040B1C] font-semibold cursor-pointer"
               >
                 Confirm Scan
               </button>

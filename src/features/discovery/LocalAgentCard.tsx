@@ -91,7 +91,7 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+    <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
       <h3 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
         Local LAN Agent Bridge
       </h3>
@@ -104,20 +104,20 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
         value={agentToken}
         onChange={(e) => setAgentToken(e.target.value)}
         placeholder="Paste Agent Auth Token printed at startup..."
-        className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+        className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
       />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => downloadTextFile("netvolt_agent.py", PYTHON_LOCAL_AGENT_SCRIPT, "text/x-python")}
-          className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.05] cursor-pointer"
+          className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.05] cursor-pointer"
         >
           Download Agent (.py)
         </button>
         <button
           type="button"
           onClick={() => void checkLocalAgent()}
-          className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.05] cursor-pointer"
+          className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.05] cursor-pointer"
         >
           Check Agent
         </button>
@@ -125,7 +125,7 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
           <button
             type="button"
             onClick={() => void runLocalAgentScan()}
-            className="px-3 py-1.5 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-lg cursor-pointer"
+            className="px-3 py-1.5 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-lg cursor-pointer"
           >
             Run Via Agent
           </button>
@@ -139,7 +139,7 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
         </div>
       )}
       {agentScan && (
-        <div className="text-xs font-mono text-cyan-700 dark:text-[#22D3EE]">
+        <div className="text-xs font-mono text-cyan-700 dark:text-[#38BDF8]">
           Agent: {agentScan.progress}% — {agentScan.stage}
         </div>
       )}

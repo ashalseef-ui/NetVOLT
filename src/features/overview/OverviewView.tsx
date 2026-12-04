@@ -2,13 +2,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   BarChart3,
   Bot,
   CheckCircle2,
   ChevronRight,
   Cpu,
   Download,
+  GripVertical,
   LayoutDashboard,
   Layers,
   Lightbulb,
@@ -16,6 +20,7 @@ import {
   Minimize2,
   Network,
   Radar,
+  RotateCcw,
   Server,
   ShieldAlert,
   ShieldCheck,
@@ -45,6 +50,8 @@ import { TopologyCanvas3D } from "../topology/TopologyCanvas3D";
 import {
   DistributionDonutChart,
   HealthArcGauge,
+  HorizontalBarChart,
+  HorizontalBarItem,
   NetworkActivityChart,
   SecurityFindingsRingChart,
   SecurityRiskTierRingChart,
@@ -92,10 +99,26 @@ interface OverviewViewProps {
 }
 
 const WIDGET_PREFS_KEY = "netvolt_dashboard_widgets_v1";
+const WIDGET_ORDER_KEY = "netvolt_dashboard_order_v1";
 const DASHBOARD_MODE_KEY = "netvolt_dashboard_screen_mode_v1";
 
 type DashboardScreenMode = "command" | "explorer";
 type ExplorerLayerFilter = "all" | "l3" | "l2" | "l1";
+type CommandSectionKey = "kpiRow" | "mainWorkspace" | "portsAndSubnets" | "moduleStrip";
+
+const DEFAULT_SECTION_ORDER: CommandSectionKey[] = [
+  "kpiRow",
+  "mainWorkspace",
+  "portsAndSubnets",
+  "moduleStrip",
+];
+
+const SECTION_LABELS: Record<CommandSectionKey, string> = {
+  kpiRow: "KPI & Health Row",
+  mainWorkspace: "Topology, Traffic & Insights",
+  portsAndSubnets: "Open Ports & Subnets Charts",
+  moduleStrip: "Quick Module Strip",
+};
 
 interface WidgetPrefs {
   topology: boolean;
@@ -104,6 +127,8 @@ interface WidgetPrefs {
   security: boolean;
   recentActivity: boolean;
   aiInsights: boolean;
+  openPorts: boolean;
+  subnetsChart: boolean;
   moduleStrip: boolean;
 }
 
@@ -114,6 +139,8 @@ const DEFAULT_PREFS: WidgetPrefs = {
   security: true,
   recentActivity: true,
   aiInsights: true,
+  openPorts: true,
+  subnetsChart: true,
   moduleStrip: true,
 };
 
@@ -185,6 +212,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }>({ mode: "scan_activity", series: [] });
   const [insights, setInsights] = useState<AiInsightSummary[]>([]);
   const [showCustomize, setShowCustomize] = useState(false);
+  const [draggingSection, setDraggingSection] = useState<CommandSectionKey | null>(null);
+  const [sectionOrder, setSectionOrder] = useState<CommandSectionKey[]>(() => {
+    try {
+      const raw = localStorage.getItem(WIDGET_ORDER_KEY);
+      if (!raw) return DEFAULT_SECTION_ORDER;
+      const parsed = JSON.parse(raw) as CommandSectionKey[];
+      const valid = parsed.filter((k) => DEFAULT_SECTION_ORDER.includes(k));
+      for (const defKey of DEFAULT_SECTION_ORDER) {
+        if (!valid.includes(defKey)) valid.push(defKey);
+      }
+      return valid;
+    } catch {
+      return DEFAULT_SECTION_ORDER;
+    }
+  });
+
   const [prefs, setPrefs] = useState<WidgetPrefs>(() => {
     try {
       const raw = localStorage.getItem(WIDGET_PREFS_KEY);
@@ -193,6 +236,46 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       return DEFAULT_PREFS;
     }
   });
+
+  const persistSectionOrder = (next: CommandSectionKey[]) => {
+    setSectionOrder(next);
+    try {
+      localStorage.setItem(WIDGET_ORDER_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const moveSection = (key: CommandSectionKey, dir: -1 | 1) => {
+    const idx = sectionOrder.indexOf(key);
+    const targetIdx = idx + dir;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= sectionOrder.length) return;
+    const next = [...sectionOrder];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    persistSectionOrder(next);
+  };
+
+  const reorderSections = (fromKey: CommandSectionKey, toKey: CommandSectionKey) => {
+    if (fromKey === toKey) return;
+    const fromIdx = sectionOrder.indexOf(fromKey);
+    const toIdx = sectionOrder.indexOf(toKey);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const next = [...sectionOrder];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    persistSectionOrder(next);
+  };
+
+  const resetDashboardLayout = () => {
+    setPrefs(DEFAULT_PREFS);
+    persistSectionOrder(DEFAULT_SECTION_ORDER);
+    try {
+      localStorage.setItem(WIDGET_PREFS_KEY, JSON.stringify(DEFAULT_PREFS));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const updatePref = (key: keyof WidgetPrefs) => {
     setPrefs((prev) => {
@@ -240,12 +323,75 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const onlineCount = useMemo(() => assets.filter((a) => a.state === "up").length, [assets]);
   const offlineCount = assets.length - onlineCount;
+  const unknownCount = useMemo(
+    () =>
+      assets.filter(
+        (a) =>
+          a.role === "unknown" ||
+          !a.vendor ||
+          a.vendor === "Unknown" ||
+          a.vendor === "Unknown Vendor" ||
+          a.vendor === "N/A"
+      ).length,
+    [assets]
+  );
   const subnetCount = useMemo(() => {
     const cidrs = new Set<string>();
     for (const s of subnets) cidrs.add(s.cidr);
     for (const l of l3Subnets) cidrs.add(l.cidr);
     return cidrs.size;
   }, [subnets, l3Subnets]);
+
+  const topOpenPortsData = useMemo<HorizontalBarItem[]>(() => {
+    const counts = new Map<string, { label: string; count: number; port: number }>();
+    for (const a of assets) {
+      for (const p of a.open_ports) {
+        const key = `${p.port}/${p.protocol || "tcp"}`;
+        const cur = counts.get(key);
+        if (cur) {
+          cur.count += 1;
+        } else {
+          counts.set(key, {
+            label: `${p.port}/${p.protocol || "tcp"}${p.name ? ` · ${p.name}` : ""}`,
+            count: 1,
+            port: p.port,
+          });
+        }
+      }
+    }
+    const palette = ["#38BDF8", "#3B82F6", "#22C55E", "#A855F7", "#F59E0B"];
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1].count - a[1].count)
+      .slice(0, 5)
+      .map(([key, item], idx) => ({
+        key,
+        label: item.label,
+        value: item.count,
+        color: palette[idx % palette.length],
+      }));
+  }, [assets]);
+
+  const subnetBarData = useMemo<HorizontalBarItem[]>(() => {
+    if (l3Subnets.length > 0) {
+      return [...l3Subnets]
+        .sort((a, b) => b.host_count - a.host_count)
+        .slice(0, 5)
+        .map((s) => ({
+          key: s.cidr,
+          label: s.cidr,
+          value: s.host_count,
+          hint: s.vlan_ids?.length ? `VLAN ${s.vlan_ids.join(", ")}` : s.gateway_ip || undefined,
+          color: "#8B5CF6",
+        }));
+    }
+    return subnets.slice(0, 5).map((s) => ({
+      key: s.cidr,
+      label: `${s.name} (${s.cidr})`,
+      value: 0,
+      hint: s.vlan_id ? `VLAN ${s.vlan_id}` : undefined,
+      color: "#8B5CF6",
+    }));
+  }, [l3Subnets, subnets]);
 
   const findings = useMemo(
     () => computeSecurityFindings(assets, changes, vaultStatus.master_unlocked),
@@ -591,12 +737,24 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
         </div>
 
-        <div className="relative flex items-center gap-2">
+        <div className="relative flex items-center gap-2 flex-wrap">
+          {unknownCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateDevicesFiltered({ state: "all", role: "unknown" })}
+              title="Inspect unclassified or unknown vendor devices"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-400/45 bg-amber-50 dark:bg-amber-500/12 text-amber-700 dark:text-[#F59E0B] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span className="font-mono tabular-nums">{unknownCount}</span>
+              <span>Unknown</span>
+            </button>
+          )}
           {externalNics[0]?.cidr && !isViewer && (
             <button
               type="button"
               onClick={() => onQuickTargetScan(externalNics[0].cidr!)}
-              className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.2] bg-white dark:bg-[#0B1A36] text-blue-700 dark:text-[#38BDF8] hover:border-blue-500/50 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.2] bg-white dark:bg-[#0A1838] text-blue-700 dark:text-[#38BDF8] hover:border-blue-500/50 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Wifi className="w-3.5 h-3.5" />
               <span>{externalNics[0].cidr}</span>
@@ -606,7 +764,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <button
               type="button"
               onClick={() => setShowCustomize((v) => !v)}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.2] bg-white dark:bg-[#0B1A36] text-slate-600 dark:text-[#93A8C8] hover:text-slate-900 dark:hover:text-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.2] bg-white dark:bg-[#0A1838] text-slate-600 dark:text-[#93A8C8] hover:text-slate-900 dark:hover:text-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Widgets</span>
@@ -614,31 +772,93 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
 
           {showCustomize && screenMode === "command" && (
-            <div className="absolute right-0 top-10 z-20 w-56 rounded-xl border border-slate-200 dark:border-[#38BDF8]/25 bg-white dark:bg-[#0B1A36] shadow-xl p-3 space-y-2 text-xs">
-              <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
-                Visible Dashboard Widgets
+            <div className="absolute right-0 top-10 z-30 w-72 rounded-2xl border border-slate-200 dark:border-[#38BDF8]/25 bg-white dark:bg-[#0A1838] shadow-2xl p-3.5 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                  Customize Dashboard
+                </span>
+                <button
+                  type="button"
+                  onClick={resetDashboardLayout}
+                  className="text-[11px] text-blue-600 dark:text-[#38BDF8] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
               </div>
-              {(
-                [
-                  ["topology", "Network Topology (2D/3D)"],
-                  ["activityChart", "Network Activity Chart"],
-                  ["distribution", "Device Distribution"],
-                  ["security", "Security Findings"],
-                  ["recentActivity", "Recent Activity"],
-                  ["aiInsights", "AI Network Insights"],
-                  ["moduleStrip", "Quick Module Launcher"],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-[#E2E8F0]">
-                  <input
-                    type="checkbox"
-                    checked={prefs[key]}
-                    onChange={() => updatePref(key)}
-                    className="accent-[#38BDF8]"
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
+
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-[#7B93B8]">
+                  Visible Widgets
+                </div>
+                {(
+                  [
+                    ["topology", "Network Topology (2D/3D)"],
+                    ["activityChart", "Network Activity Chart"],
+                    ["distribution", "Device Distribution"],
+                    ["security", "Security Findings"],
+                    ["recentActivity", "Recent Activity"],
+                    ["aiInsights", "AI Network Insights"],
+                    ["openPorts", "Top Open Ports Bar Chart"],
+                    ["subnetsChart", "Discovered Subnets Chart"],
+                    ["moduleStrip", "Quick Module Launcher"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-[#E2E8F0]">
+                    <input
+                      type="checkbox"
+                      checked={prefs[key]}
+                      onChange={() => updatePref(key)}
+                      className="accent-[#38BDF8]"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.14] space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-[#7B93B8]">
+                  Section Order (Drag or Reorder)
+                </div>
+                {sectionOrder.map((secKey, idx) => (
+                  <div
+                    key={secKey}
+                    draggable
+                    onDragStart={() => setDraggingSection(secKey)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (draggingSection) reorderSections(draggingSection, secKey);
+                      setDraggingSection(null);
+                    }}
+                    className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.14] bg-slate-50 dark:bg-[#050E22] cursor-grab"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-[#E2E8F0] truncate">
+                      <GripVertical className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span className="truncate">{SECTION_LABELS[secKey]}</span>
+                    </span>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveSection(secKey, -1)}
+                        aria-label={`Move ${SECTION_LABELS[secKey]} up`}
+                        className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-[#112654] disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === sectionOrder.length - 1}
+                        onClick={() => moveSection(secKey, 1)}
+                        aria-label={`Move ${SECTION_LABELS[secKey]} down`}
+                        className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-[#112654] disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -972,27 +1192,232 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               />
             </div>
           </div>
+
+          {/* 4. Screen 2 Bottom Quick-Action Capabilities Strip */}
+          <section
+            aria-label="Platform Capabilities"
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"
+          >
+            {[
+              { title: "Interactive Topology", sub: `${links.length} live links`, tab: "topology" as WorkspaceTab, tone: "nv-kpi-blue", icon: Network },
+              { title: "Real-Time Discovery", sub: `${scans.length} scan runs`, tab: "discovery" as WorkspaceTab, tone: "nv-kpi-cyan", icon: Radar },
+              { title: "AI-Powered Insights", sub: "Natural-language Q&A", tab: "ai" as WorkspaceTab, tone: "nv-kpi-amber", icon: Sparkles },
+              { title: "Security Exposure", sub: `${findings.length} active findings`, tab: "security" as WorkspaceTab, tone: "nv-kpi-red", icon: ShieldAlert },
+              { title: "Visual Analytics", sub: "Traffic & OS mix", tab: "analytics" as WorkspaceTab, tone: "nv-kpi-purple", icon: BarChart3 },
+              { title: "Full Asset Inventory", sub: `${assets.length} endpoints`, tab: "devices" as WorkspaceTab, tone: "nv-kpi-green", icon: Server },
+            ].map((cap) => {
+              const Icon = cap.icon;
+              return (
+                <button
+                  key={cap.title}
+                  type="button"
+                  onClick={() => onNavigate(cap.tab)}
+                  className={`text-left px-3 py-2.5 rounded-xl ${cap.tone} hover:brightness-110 cursor-pointer transition-all flex items-center gap-2.5`}
+                >
+                  <Icon className="w-4 h-4 shrink-0 text-slate-800 dark:text-[#F8FAFC]" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                      {cap.title}
+                    </div>
+                    <div className="text-[10px] text-slate-600 dark:text-[#CBD5E1] truncate">
+                      {cap.sub}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </section>
         </div>
       ) : (
         /* ===================================================================== */
-        /* SCREEN 1: COMMAND CENTER WORKSPACE                                    */
+        /* SCREEN 1: COMMAND CENTER WORKSPACE (REORDERABLE SECTIONS)             */
         /* ===================================================================== */
-        <>
-          {/* 1. Top 4 Colored KPI Cards + Network Health Arc Gauge */}
-          <section aria-label="Network KPIs" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 items-stretch">
-            {renderKpiRow(false)}
+        <div className="space-y-4">
+          {sectionOrder.map((secKey) => {
+            if (secKey === "kpiRow") {
+              return (
+                <section
+                  key="kpiRow"
+                  aria-label="Network KPIs"
+                  className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 items-stretch"
+                >
+                  {renderKpiRow(false)}
 
-            <div className="col-span-2 sm:col-span-1">
-              <HealthArcGauge
-                score={health.score}
-                label={health.label}
-                onClick={() => onNavigate(findings.length > 0 ? "security" : "analytics")}
-              />
-            </div>
-          </section>
+                  <div className="col-span-2 sm:col-span-1">
+                    <HealthArcGauge
+                      score={health.score}
+                      label={health.label}
+                      onClick={() => onNavigate(findings.length > 0 ? "security" : "analytics")}
+                    />
+                  </div>
+                </section>
+              );
+            }
 
-          {/* 2. Main NOC Workspace Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            if (secKey === "portsAndSubnets") {
+              if (!prefs.openPorts && !prefs.subnetsChart) return null;
+              return (
+                <div key="portsAndSubnets" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {prefs.openPorts && (
+                    <section className="rounded-2xl nv-noc-card p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <BarChart3 className="w-4 h-4 text-blue-600 dark:text-[#38BDF8]" />
+                          <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                            Top Open Ports
+                          </h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate("analytics")}
+                          className="text-xs font-medium text-blue-600 dark:text-[#38BDF8] inline-flex items-center gap-1 hover:underline cursor-pointer"
+                        >
+                          <span>Full Breakdown</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <HorizontalBarChart
+                        items={topOpenPortsData}
+                        unit="hosts"
+                        emptyLabel="Run a port or service scan to map open TCP/UDP services."
+                        onBarClick={() => onNavigate("devices")}
+                      />
+                    </section>
+                  )}
+
+                  {prefs.subnetsChart && (
+                    <section className="rounded-2xl nv-noc-card p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Waypoints className="w-4 h-4 text-violet-600 dark:text-[#A855F7]" />
+                          <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                            Discovered Subnets
+                          </h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate("subnets")}
+                          className="text-xs font-medium text-blue-600 dark:text-[#38BDF8] inline-flex items-center gap-1 hover:underline cursor-pointer"
+                        >
+                          <span>Explore Subnets</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <HorizontalBarChart
+                        items={subnetBarData}
+                        unit="devices"
+                        emptyLabel="No L3 subnets discovered yet. Launch a subnet sweep to map CIDRs."
+                        onBarClick={() => onNavigate("subnets")}
+                      />
+                    </section>
+                  )}
+                </div>
+              );
+            }
+
+            if (secKey === "moduleStrip") {
+              if (!prefs.moduleStrip) return null;
+              return (
+                <section
+                  key="moduleStrip"
+                  aria-label="Quick Module Navigation"
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("topology")}
+                    className="text-left p-3.5 rounded-2xl nv-kpi-blue hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-blue-600 dark:text-[#38BDF8] shrink-0">
+                      <Network className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        Interactive Topology Maps
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-[#BFD6F6] truncate">
+                        Explore {links.length} L2/L3 links
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("security")}
+                    className="text-left p-3.5 rounded-2xl nv-kpi-green hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-600 dark:text-[#22C55E] shrink-0">
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        Advanced Security Analysis
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-[#A7F3D0] truncate">
+                        {findings.length} finding{findings.length === 1 ? "" : "s"} active
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("analytics")}
+                    className="text-left p-3.5 rounded-2xl nv-kpi-purple hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-violet-500/20 border border-violet-400/40 flex items-center justify-center text-violet-600 dark:text-[#A855F7] shrink-0">
+                      <BarChart3 className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        Real-Time Monitoring
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-[#DDD6FE] truncate">
+                        Traffic &amp; OS breakdown
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("ai")}
+                    className="text-left p-3.5 rounded-2xl nv-kpi-amber hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-600 dark:text-[#F59E0B] shrink-0">
+                      <Bot className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        AI-Powered Intelligence
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-[#FDE68A] truncate">
+                        Natural-language insights
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("discovery")}
+                    className="text-left p-3.5 rounded-2xl nv-kpi-cyan hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-700 dark:text-[#38BDF8] shrink-0">
+                      <Radar className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        Guided Discovery Console
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-[#BAE6FD] truncate">
+                        {subnetCount} subnet{subnetCount === 1 ? "" : "s"} indexed
+                      </div>
+                    </div>
+                  </button>
+                </section>
+              );
+            }
+
+            return (
+          <div key="mainWorkspace" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Left/Center: Interactive 2D/3D Network Topology + Recent Activity + AI Insights */}
             <div className="lg:col-span-7 space-y-4">
               {prefs.topology && (
@@ -1292,105 +1717,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             </div>
           </div>
-
-          {/* 3. Interactive Bottom Quick-Module Strip (Matching Screen 1's 5 Colored Cards) */}
-          {prefs.moduleStrip && (
-            <section
-              aria-label="Quick Module Navigation"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
-            >
-              <button
-                type="button"
-                onClick={() => onNavigate("topology")}
-                className="text-left p-3.5 rounded-2xl nv-kpi-blue hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
-              >
-                <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-blue-600 dark:text-[#38BDF8] shrink-0">
-                  <Network className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                    Interactive Topology Maps
-                  </div>
-                  <div className="text-[11px] text-slate-600 dark:text-[#93A8C8] truncate">
-                    Explore {links.length} L2/L3 links
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate("security")}
-                className="text-left p-3.5 rounded-2xl nv-kpi-green hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
-              >
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-600 dark:text-[#22C55E] shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                    Advanced Security Analysis
-                  </div>
-                  <div className="text-[11px] text-slate-600 dark:text-[#A7F3D0] truncate">
-                    {findings.length} finding{findings.length === 1 ? "" : "s"} active
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate("analytics")}
-                className="text-left p-3.5 rounded-2xl nv-kpi-purple hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
-              >
-                <div className="w-10 h-10 rounded-xl bg-violet-500/20 border border-violet-400/40 flex items-center justify-center text-violet-600 dark:text-[#A855F7] shrink-0">
-                  <BarChart3 className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                    Real-Time Analytics
-                  </div>
-                  <div className="text-[11px] text-slate-600 dark:text-[#DDD6FE] truncate">
-                    Traffic &amp; OS breakdown
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate("ai")}
-                className="text-left p-3.5 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50/70 dark:from-[#3D240B] dark:to-[#241406] border border-amber-500/40 hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
-              >
-                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-600 dark:text-[#F59E0B] shrink-0">
-                  <Bot className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                    AI-Powered Intelligence
-                  </div>
-                  <div className="text-[11px] text-slate-600 dark:text-[#FDE68A] truncate">
-                    Natural-language insights
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate("discovery")}
-                className="text-left p-3.5 rounded-2xl bg-gradient-to-br from-cyan-50 to-sky-50/70 dark:from-[#0A2E47] dark:to-[#071D2E] border border-cyan-500/40 hover:brightness-110 cursor-pointer transition-all flex items-center gap-3"
-              >
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-700 dark:text-[#38BDF8] shrink-0">
-                  <Radar className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                    Guided Discovery Console
-                  </div>
-                  <div className="text-[11px] text-slate-600 dark:text-[#BAE6FD] truncate">
-                    {subnetCount} subnet{subnetCount === 1 ? "" : "s"} indexed
-                  </div>
-                </div>
-              </button>
-            </section>
-          )}
-        </>
+            );
+          })}
+        </div>
       )}
     </div>
   );

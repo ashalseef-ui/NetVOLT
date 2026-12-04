@@ -42,7 +42,7 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-[#94A3B8] max-w-2xl">
           <Info className="w-4 h-4 text-amber-500 dark:text-[#FBBF24] shrink-0 mt-0.5" />
           <span>
@@ -67,25 +67,25 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Total Discovered Artifacts</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {totalArtifacts}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Unmanaged Ghost Binaries</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-amber-600 dark:text-[#FBBF24] mt-1">
             {unmanaged}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Hosts With Ghosts</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {ghostData?.summary.hosts_with_ghosts ?? 0}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Timers &amp; Scheduled Tasks</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {(ghostData?.summary.by_kind?.scheduled_task ?? 0) +
@@ -103,7 +103,7 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
           onAction={() => onNavigate("discovery")}
         />
       ) : (
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <h2 className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
               Non-Installer Runtimes, Portable Executables &amp; Tasks ({filteredGhosts.length})
@@ -122,7 +122,7 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
                 aria-label="Filter ghost artifact kind"
                 value={ghostKindFilter}
                 onChange={(e) => setGhostKindFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
               >
                 <option value="all">All Kinds</option>
                 <option value="runtime">Runtimes</option>
@@ -135,7 +135,7 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
                 value={ghostSearch}
                 onChange={(e) => setGhostSearch(e.target.value)}
                 placeholder="Filter binary, path, host..."
-                className="px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg w-56 text-slate-900 dark:text-[#F8FAFC]"
+                className="px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg w-56 text-slate-900 dark:text-[#F8FAFC]"
               />
             </div>
           </div>
@@ -143,7 +143,7 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
           <div className="overflow-x-auto max-h-[440px]">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                   <th className="py-2.5 pr-4">Endpoint</th>
                   <th className="py-2.5 pr-4">Artifact &amp; Version</th>
                   <th className="py-2.5 pr-4">Kind</th>
@@ -161,7 +161,7 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
                         onClick={() => onOpenAssetDrawer?.(g.asset_ip)}
                         className="text-left group cursor-pointer"
                       >
-                        <div className="font-mono font-medium text-cyan-700 dark:text-[#22D3EE] group-hover:underline">
+                        <div className="font-mono font-medium text-cyan-700 dark:text-[#38BDF8] group-hover:underline">
                           {g.asset_ip}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">

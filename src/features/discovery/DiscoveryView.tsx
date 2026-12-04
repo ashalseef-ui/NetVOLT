@@ -276,7 +276,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* 5-Step Wizard Panel */}
         <div className="xl:col-span-2 space-y-5">
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-5">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-5">
             {/* Step Progress Rail */}
             <nav aria-label="Discovery wizard steps" className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {WIZARD_STEPS.map((s) => {
@@ -291,16 +291,16 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
                     onClick={() => setStep(s.id)}
                     className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
                       isCurrent
-                        ? "border-cyan-500 dark:border-[#22D3EE] bg-cyan-50/70 dark:bg-[#22D3EE]/12"
+                        ? "border-cyan-500 dark:border-[#38BDF8] bg-cyan-50/70 dark:bg-[#38BDF8]/12"
                         : isPast
                         ? "border-emerald-400/40 dark:border-[#34D399]/35 bg-emerald-50/40 dark:bg-[#34D399]/8"
-                        : "border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/40"
+                        : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/50 dark:bg-[#112654]/40"
                     }`}
                   >
                     <div className="text-[10px] font-mono text-slate-500 dark:text-[#64748B] flex items-center justify-between gap-1">
                       <span>STEP {s.id}</span>
                       {isLiveRunning && (
-                        <span className="text-cyan-600 dark:text-[#22D3EE] font-semibold">
+                        <span className="text-cyan-600 dark:text-[#38BDF8] font-semibold">
                           {activeScan.progress}%
                         </span>
                       )}
@@ -308,7 +308,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
                     <div
                       className={`text-xs font-semibold mt-0.5 truncate ${
                         isCurrent
-                          ? "text-cyan-700 dark:text-[#22D3EE]"
+                          ? "text-cyan-700 dark:text-[#38BDF8]"
                           : "text-slate-800 dark:text-[#E2E8F0]"
                       }`}
                     >
@@ -395,12 +395,12 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
             )}
 
             {/* Wizard Navigation Footer */}
-            <div className="pt-4 border-t border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
+            <div className="pt-4 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] flex items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={step === 1}
                 onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4 | 5) : s))}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] text-slate-700 dark:text-[#E2E8F0] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 <span>Previous</span>
@@ -409,16 +409,16 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setStep((s) => (s < 5 ? ((s + 1) as 1 | 2 | 3 | 4 | 5) : s))}
-                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-[#112654] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Continue</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#22D3EE]" />
+                  <ChevronRight className="w-3.5 h-3.5 text-[#38BDF8]" />
                 </button>
               ) : step === 4 && activeScan ? (
                 <button
                   type="button"
                   onClick={() => setStep(5)}
-                  className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>View Live Scan ({activeScan.progress}%)</span>
                   <ChevronRight className="w-3.5 h-3.5" />

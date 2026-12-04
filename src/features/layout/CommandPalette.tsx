@@ -229,9 +229,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-[#22D3EE]/30 rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-[#F8FAFC]">
-        <div className="flex items-center px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] gap-3">
-          <Search className="w-5 h-5 text-cyan-600 dark:text-[#22D3EE] shrink-0" />
+      <div className="w-full max-w-2xl bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/30 rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-[#F8FAFC]">
+        <div className="flex items-center px-4 py-3 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] gap-3">
+          <Search className="w-5 h-5 text-cyan-600 dark:text-[#38BDF8] shrink-0" />
           <input
             type="text"
             autoFocus
@@ -264,12 +264,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onSelectAsset(item.ip);
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#12263A] flex items-center justify-between gap-3 cursor-pointer group"
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#112654] flex items-center justify-between gap-3 cursor-pointer group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Clock className="w-3.5 h-3.5 text-cyan-600 dark:text-[#22D3EE] shrink-0" />
+                    <Clock className="w-3.5 h-3.5 text-cyan-600 dark:text-[#38BDF8] shrink-0" />
                     <div className="min-w-0">
-                      <div className="font-mono font-medium text-xs text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#22D3EE] truncate">
+                      <div className="font-mono font-medium text-xs text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#38BDF8] truncate">
                         {item.ip} <span className="font-sans text-slate-500 dark:text-[#94A3B8]">· {item.hostname}</span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] uppercase">
@@ -302,12 +302,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     }
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#12263A] flex items-center justify-between gap-3 cursor-pointer group"
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#112654] flex items-center justify-between gap-3 cursor-pointer group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Bookmark className="w-3.5 h-3.5 text-violet-600 dark:text-[#A78BFA] shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#22D3EE] truncate">
+                      <div className="text-xs font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#38BDF8] truncate">
                         {preset.name}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] uppercase">
@@ -336,10 +336,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onSelectAsset(a.ip);
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#12263A] flex items-center justify-between gap-3 cursor-pointer group transition-colors"
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#112654] flex items-center justify-between gap-3 cursor-pointer group transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="font-mono font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#22D3EE] text-xs">
+                    <div className="font-mono font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#38BDF8] text-xs">
                       {a.ip} <span className="text-slate-500 dark:text-[#94A3B8] font-sans">· {a.hostname}</span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate mt-0.5">
@@ -375,11 +375,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onNavigate("discovery");
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#12263A] flex items-center gap-3 cursor-pointer group"
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#112654] flex items-center gap-3 cursor-pointer group"
                 >
-                  <CalendarClock className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE] shrink-0" />
+                  <CalendarClock className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8] shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-xs font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#22D3EE]">
+                    <div className="text-xs font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#38BDF8]">
                       {item.title}
                     </div>
                     <div className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8] truncate">
@@ -404,7 +404,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onSelectAsset(ev.asset_ip);
                     onClose();
                   }}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#12263A] flex items-center gap-3 cursor-pointer group"
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#112654] flex items-center gap-3 cursor-pointer group"
                 >
                   <Activity className="w-4 h-4 text-amber-600 dark:text-[#FBBF24] shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -435,13 +435,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       onNavigate(item.tab);
                       onClose();
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#12263A] flex items-center gap-3 cursor-pointer group transition-colors"
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#112654] flex items-center gap-3 cursor-pointer group transition-colors"
                   >
-                    <div className="p-2 rounded-lg bg-slate-100 dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] shrink-0">
+                    <div className="p-2 rounded-lg bg-slate-100 dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] shrink-0">
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#22D3EE]">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#38BDF8]">
                         {item.label}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate">
@@ -461,11 +461,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#07111F] border-t border-slate-200 dark:border-white/[0.08] flex items-center justify-between text-[11px] text-slate-500 dark:text-[#94A3B8]">
+        <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#050E22] border-t border-slate-200 dark:border-[#38BDF8]/[0.16] flex items-center justify-between text-[11px] text-slate-500 dark:text-[#94A3B8]">
           <span>
             Press <kbd className="px-1.5 py-0.5 bg-slate-200 dark:bg-white/10 rounded font-mono">Esc</kbd> to close
           </span>
-          <span className="font-mono text-cyan-700 dark:text-[#22D3EE]">NetVOLT Cockpit</span>
+          <span className="font-mono text-cyan-700 dark:text-[#38BDF8]">NetVOLT Cockpit</span>
         </div>
       </div>
     </div>

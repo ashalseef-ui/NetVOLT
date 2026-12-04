@@ -52,14 +52,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] shadow-2xl p-5 space-y-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] shadow-2xl p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div
               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                 isDestructive
                   ? "bg-rose-500/12 text-rose-600 dark:text-[#FB7185] border border-rose-500/30"
-                  : "bg-cyan-500/12 text-cyan-600 dark:text-[#22D3EE] border border-cyan-500/30"
+                  : "bg-cyan-500/12 text-cyan-600 dark:text-[#38BDF8] border border-cyan-500/30"
               }`}
             >
               <AlertTriangle className="w-4 h-4" />
@@ -82,12 +82,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/[0.08]">
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
           <button
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] hover:bg-slate-50 dark:hover:bg-[#12263A] cursor-pointer whitespace-nowrap disabled:opacity-50"
+            className="px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.18] text-slate-700 dark:text-[#E2E8F0] hover:bg-slate-50 dark:hover:bg-[#112654] cursor-pointer whitespace-nowrap disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -98,7 +98,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             className={`px-4 py-2 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap disabled:opacity-60 ${
               isDestructive
                 ? "bg-rose-600 hover:bg-rose-500 text-white"
-                : "bg-[#22D3EE] hover:bg-cyan-300 text-[#07111F]"
+                : "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-[0_4px_14px_rgba(37,99,235,0.35)]"
             }`}
           >
             {busy ? "Working..." : confirmLabel}

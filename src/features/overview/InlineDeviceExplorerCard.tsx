@@ -189,14 +189,14 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
 
         {/* Body: Table or Cards */}
         {pageItems.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-500 dark:text-[#94A3B8] border border-dashed border-slate-200 dark:border-white/[0.08] rounded-xl">
+          <div className="py-8 text-center text-xs text-slate-500 dark:text-[#94A3B8] border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl">
             No devices match the active filter.
           </div>
         ) : viewMode === "table" ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                   <th className="py-2 pr-2 font-medium">Status</th>
                   <th className="py-2 px-2 font-medium">Hostname</th>
                   <th className="py-2 px-2 font-medium">IP Address</th>
@@ -240,7 +240,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                       <td className="py-2 px-2 font-medium text-slate-900 dark:text-[#F8FAFC] truncate max-w-[160px]">
                         {a.hostname && a.hostname !== a.ip ? a.hostname : "N/A"}
                         {groupByRole && (
-                          <span className="ml-1.5 text-[10px] font-mono text-cyan-600 dark:text-[#22D3EE]">
+                          <span className="ml-1.5 text-[10px] font-mono text-cyan-600 dark:text-[#38BDF8]">
                             ({a.role})
                           </span>
                         )}
@@ -270,7 +270,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                 key={a.id}
                 type="button"
                 onClick={() => onOpenAssetDrawer(a.ip)}
-                className="text-left p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#07111F] hover:border-cyan-500/45 cursor-pointer space-y-1 transition-colors"
+                className="text-left p-2.5 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#050E22] hover:border-cyan-500/45 cursor-pointer space-y-1 transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-xs text-slate-900 dark:text-[#F8FAFC] truncate">
@@ -282,7 +282,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                     }`}
                   />
                 </div>
-                <div className="text-[11px] font-mono text-cyan-700 dark:text-[#22D3EE] tabular-nums">
+                <div className="text-[11px] font-mono text-cyan-700 dark:text-[#38BDF8] tabular-nums">
                   {a.ip} · {a.role}
                 </div>
                 <div className="text-[10px] text-slate-500 dark:text-[#94A3B8] truncate">
@@ -309,7 +309,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
             disabled={safePage <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             aria-label="Previous page"
-            className="w-6 h-6 rounded-md border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            className="w-6 h-6 rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.16] flex items-center justify-center text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
@@ -335,7 +335,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
             disabled={safePage >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             aria-label="Next page"
-            className="w-6 h-6 rounded-md border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            className="w-6 h-6 rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.16] flex items-center justify-center text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>

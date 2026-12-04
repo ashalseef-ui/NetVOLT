@@ -41,9 +41,9 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-[#94A3B8] max-w-2xl">
-          <Info className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE] shrink-0 mt-0.5" />
+          <Info className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8] shrink-0 mt-0.5" />
           <span>
             <strong className="text-slate-900 dark:text-[#F8FAFC]">Why this matters:</strong>{" "}
             Live socket telemetry proves which processes actually depend on internal databases, controllers, or external SaaS peers before you reboot a server or isolate a VLAN.
@@ -52,12 +52,12 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
         {totalEdges > 0 && (
           <div className="w-full lg:w-72 shrink-0 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-              <span className="text-cyan-700 dark:text-[#22D3EE]">{resolvedEdges} internal peers ({resolvedPct}%)</span>
+              <span className="text-cyan-700 dark:text-[#38BDF8]">{resolvedEdges} internal peers ({resolvedPct}%)</span>
               <span className="text-slate-500 dark:text-[#94A3B8]">{totalEdges - resolvedEdges} external</span>
             </div>
-            <div className="h-2 rounded-full bg-slate-200 dark:bg-[#12263A] overflow-hidden">
+            <div className="h-2 rounded-full bg-slate-200 dark:bg-[#112654] overflow-hidden">
               <div
-                className="h-full bg-cyan-500 dark:bg-[#22D3EE]"
+                className="h-full bg-cyan-500 dark:bg-[#38BDF8]"
                 style={{ width: `${resolvedPct}%` }}
               />
             </div>
@@ -66,25 +66,25 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Active Peer Edges</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {totalEdges}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Resolved Discovered Peers</div>
-          <div className="text-2xl font-mono tabular-nums font-semibold text-cyan-600 dark:text-[#22D3EE] mt-1">
+          <div className="text-2xl font-mono tabular-nums font-semibold text-cyan-600 dark:text-[#38BDF8] mt-1">
             {resolvedEdges}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Distinct Processes</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {depMap?.summary.unique_processes ?? 0}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
           <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Listening Sockets</div>
           <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
             {depMap?.summary.listening_ports_count ?? 0}
@@ -160,7 +160,7 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
             />;
           })()}
 
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-4 flex-wrap">
               <h2 className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Process-to-Peer Connections ({filteredEdges.length})
@@ -180,7 +180,7 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
                   value={depSearch}
                   onChange={(e) => setDepSearch(e.target.value)}
                   placeholder="Filter process, IP, port, service..."
-                  className="px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg w-64 text-slate-900 dark:text-[#F8FAFC]"
+                  className="px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg w-64 text-slate-900 dark:text-[#F8FAFC]"
                 />
               </div>
             </div>
@@ -193,7 +193,7 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
               <div className="overflow-x-auto max-h-[380px]">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                    <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                       <th className="py-2.5 pr-4">Source Endpoint</th>
                       <th className="py-2.5 pr-4">Process (PID)</th>
                       <th className="py-2.5 pr-4">Target Peer</th>
@@ -210,7 +210,7 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
                             onClick={() => onOpenAssetDrawer?.(edge.source_ip)}
                             className="text-left cursor-pointer group"
                           >
-                            <div className="font-mono font-medium text-cyan-700 dark:text-[#22D3EE] group-hover:underline">
+                            <div className="font-mono font-medium text-cyan-700 dark:text-[#38BDF8] group-hover:underline">
                               {edge.source_ip}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
@@ -231,7 +231,7 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
                               onClick={() => onOpenAssetDrawer?.(edge.remote_ip)}
                               className="text-left cursor-pointer group"
                             >
-                              <div className="font-mono text-cyan-700 dark:text-[#22D3EE] group-hover:underline">
+                              <div className="font-mono text-cyan-700 dark:text-[#38BDF8] group-hover:underline">
                                 {edge.remote_ip}
                               </div>
                               {edge.target_hostname && (
@@ -261,14 +261,14 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
             )}
           </div>
 
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
             <h2 className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
               Listening Process Ports &amp; Inbound Dependents ({depMap.listening_services.length})
             </h2>
             <div className="overflow-x-auto max-h-[300px]">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                  <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                     <th className="py-2 pr-4">Endpoint</th>
                     <th className="py-2 pr-4">Process (PID)</th>
                     <th className="py-2 pr-4">Listening Socket</th>
@@ -282,7 +282,7 @@ export const AppDependencyPanel: React.FC<AppDependencyPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenAssetDrawer?.(svc.ip)}
-                          className="font-mono font-medium text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                          className="font-mono font-medium text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                         >
                           {svc.ip}
                         </button>
@@ -367,7 +367,7 @@ const DependencyMapVisual: React.FC<DependencyMapVisualProps> = ({
     : 0;
 
   return (
-    <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+    <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -378,7 +378,7 @@ const DependencyMapVisual: React.FC<DependencyMapVisualProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-3 text-[11px] font-mono">
-          <span className="text-cyan-600 dark:text-[#22D3EE]">— Internal Flow</span>
+          <span className="text-cyan-600 dark:text-[#38BDF8]">— Internal Flow</span>
           <span className="text-violet-600 dark:text-[#A78BFA]">— DB Socket</span>
           <span className="text-slate-400">— External Peer</span>
         </div>
@@ -397,7 +397,7 @@ const DependencyMapVisual: React.FC<DependencyMapVisualProps> = ({
                 className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer transition-colors ${
                   active
                     ? "border-violet-400 bg-violet-500/15 text-violet-700 dark:text-[#A78BFA]"
-                    : "border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#12263A]/60 text-slate-700 dark:text-[#E2E8F0]"
+                    : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50 dark:bg-[#112654]/60 text-slate-700 dark:text-[#E2E8F0]"
                 }`}
               >
                 {proc}
@@ -408,11 +408,11 @@ const DependencyMapVisual: React.FC<DependencyMapVisualProps> = ({
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
-        <div className="xl:col-span-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#07111F] overflow-hidden">
+        <div className="xl:col-span-2 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50 dark:bg-[#050E22] overflow-hidden">
           <svg viewBox="0 0 720 310" className="w-full h-64 sm:h-72 select-none" role="img" aria-label="Service dependency graph">
             <defs>
               <marker id="dep-arrow-cyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#22D3EE" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8" />
               </marker>
               <marker id="dep-arrow-violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="#A78BFA" />
@@ -490,7 +490,7 @@ const DependencyMapVisual: React.FC<DependencyMapVisualProps> = ({
         </div>
 
         {/* Highlighted Selection Summary */}
-        <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12263A]/60 p-4 space-y-3 text-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#112654]/60 p-4 space-y-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
               {selectedProcess
@@ -503,7 +503,7 @@ const DependencyMapVisual: React.FC<DependencyMapVisualProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenAssetDrawer(selectedNode.ip)}
-                className="text-[11px] font-medium text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer shrink-0"
+                className="text-[11px] font-medium text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer shrink-0"
               >
                 Open Drawer
               </button>
@@ -530,7 +530,7 @@ const DependencyMapVisual: React.FC<DependencyMapVisualProps> = ({
             </div>
             <div>
               <dt className="text-slate-500 dark:text-[#64748B]">Inbound Dependents</dt>
-              <dd className="font-mono font-semibold text-cyan-700 dark:text-[#22D3EE] tabular-nums">
+              <dd className="font-mono font-semibold text-cyan-700 dark:text-[#38BDF8] tabular-nums">
                 {inboundCount}
               </dd>
             </div>

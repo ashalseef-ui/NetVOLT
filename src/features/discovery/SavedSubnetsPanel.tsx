@@ -52,7 +52,7 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+    <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
       <h3 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
         Saved Subnets &amp; VLANs
       </h3>
@@ -67,7 +67,7 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
           placeholder="Subnet Name (e.g. Corp LAN)"
           value={subnetName}
           onChange={(e) => setSubnetName(e.target.value)}
-          className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+          className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
         />
         <div className="flex gap-2">
           <input
@@ -75,21 +75,21 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
             placeholder="Target CIDR (<network>/<prefix>)"
             value={subnetCidr}
             onChange={(e) => setSubnetCidr(e.target.value)}
-            className="flex-1 px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="flex-1 px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           />
           <input
             type="number"
             placeholder="VLAN"
             value={subnetVlan}
             onChange={(e) => setSubnetVlan(e.target.value)}
-            className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           />
         </div>
         <button
           type="submit"
-          className="w-full py-2 text-xs font-semibold bg-slate-900 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer"
+          className="w-full py-2 text-xs font-semibold bg-slate-900 dark:bg-[#112654] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer"
         >
-          <Plus className="w-3.5 h-3.5 text-[#22D3EE]" />
+          <Plus className="w-3.5 h-3.5 text-[#38BDF8]" />
           <span>Add Subnet</span>
         </button>
       </form>
@@ -102,7 +102,7 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
               onClick={() => onSelectCidr(s.cidr)}
               className="text-left min-w-0 flex-1 cursor-pointer group"
             >
-              <div className="font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-600 dark:group-hover:text-[#22D3EE] truncate">
+              <div className="font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-600 dark:group-hover:text-[#38BDF8] truncate">
                 {s.name}
               </div>
               <div className="font-mono text-slate-500 dark:text-[#94A3B8]">

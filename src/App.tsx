@@ -94,7 +94,7 @@ export default function App() {
   const hasRunningScan = workspace.scans.some((s) => s.status === "running");
 
   return (
-    <div className="min-h-screen flex bg-[#EEF4FC] dark:bg-[#050C1B] text-slate-900 dark:text-[#F8FAFC]">
+    <div className="min-h-screen flex bg-[#EEF4FC] dark:bg-transparent text-slate-900 dark:text-[#F8FAFC]">
       <Sidebar
         activeTab={activeTab}
         onSelect={setActiveTab}

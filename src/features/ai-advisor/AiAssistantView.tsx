@@ -165,7 +165,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
               type="button"
               disabled={auditLoading}
               onClick={() => void handleFullAudit()}
-              className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-violet-600 dark:bg-[#A78BFA] text-white dark:text-[#07111F] cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-violet-600 dark:bg-[#A78BFA] text-white dark:text-[#040B1C] cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>{auditLoading ? "Running Posture Audit..." : "Generate Full AI Posture Report"}</span>
@@ -175,7 +175,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
       </div>
 
       {auditOutput && (
-        <div className="bg-white dark:bg-[#0D1B2A] border border-violet-400/40 rounded-2xl p-5 space-y-2">
+        <div className="bg-white dark:bg-[#0A1838] border border-violet-400/40 rounded-2xl p-5 space-y-2">
           <div className="text-xs font-semibold text-violet-700 dark:text-[#A78BFA]">
             Gemini Topology &amp; Security Posture Brief
           </div>
@@ -187,7 +187,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Main Conversation Workspace */}
-        <div className="lg:col-span-2 bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl flex flex-col min-h-[540px]">
+        <div className="lg:col-span-2 bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl flex flex-col min-h-[540px]">
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-white/[0.06] flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2">
               <Bot className="w-4 h-4 text-indigo-600 dark:text-[#A78BFA]" />
@@ -199,7 +199,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
               aria-label="Context device for AI query"
               value={contextAssetId}
               onChange={(e) => setContextAssetId(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg max-w-[240px]"
+              className="px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg max-w-[240px]"
             >
               <option value="">Context: Entire Network ({assets.length})</option>
               {assets.map((a) => (
@@ -218,12 +218,12 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
                     {m.text}
                   </div>
                 ) : (
-                  <div className="p-4 rounded-2xl rounded-tl-sm bg-slate-50 dark:bg-[#0F1E36] border border-slate-200 dark:border-white/[0.08] space-y-3">
+                  <div className="p-4 rounded-2xl rounded-tl-sm bg-slate-50 dark:bg-[#0F1E36] border border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-3">
                     <div className="flex items-start gap-2.5 text-xs text-slate-800 dark:text-[#E2E8F0] leading-relaxed">
                       {m.matchedAssets && m.matchedAssets.length > 0 ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-[#34D399] mt-0.5 shrink-0" />
                       ) : (
-                        <Sparkles className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE] mt-0.5 shrink-0" />
+                        <Sparkles className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8] mt-0.5 shrink-0" />
                       )}
                       <span className="whitespace-pre-wrap">{m.text}</span>
                     </div>
@@ -235,9 +235,9 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
                             key={a.id}
                             type="button"
                             onClick={() => onOpenAssetDrawer(a.ip)}
-                            className="text-left p-2.5 rounded-xl bg-white dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] hover:border-cyan-500/45 dark:hover:border-[#22D3EE]/45 cursor-pointer transition-colors"
+                            className="text-left p-2.5 rounded-xl bg-white dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] hover:border-cyan-500/45 dark:hover:border-[#38BDF8]/45 cursor-pointer transition-colors"
                           >
-                            <div className="text-xs font-mono font-semibold text-cyan-700 dark:text-[#22D3EE] truncate">
+                            <div className="text-xs font-mono font-semibold text-cyan-700 dark:text-[#38BDF8] truncate">
                               {a.ip} {a.hostname && a.hostname !== a.ip ? `· ${a.hostname}` : ""}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate">
@@ -253,7 +253,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onViewOnTopology(m.highlightIds || [], "topology")}
-                          className="px-3 py-1.5 rounded-xl border border-cyan-500/40 bg-white dark:bg-[#12263A] text-xs font-medium text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl border border-cyan-500/40 bg-white dark:bg-[#112654] text-xs font-medium text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <Share2 className="w-3.5 h-3.5" />
                           <span>View on Topology ({m.highlightIds.length})</span>
@@ -263,7 +263,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onNavigate(m.suggestedTab!)}
-                          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#12263A] text-xs font-medium text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#112654] text-xs font-medium text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
                         >
                           Open {m.suggestedTab}
                         </button>
@@ -287,7 +287,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
             }}
             className="p-4 border-t border-slate-200 dark:border-white/[0.06]"
           >
-            <div className="flex items-center gap-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl p-1.5 focus-within:border-cyan-500 dark:focus-within:border-[#22D3EE]">
+            <div className="flex items-center gap-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl p-1.5 focus-within:border-cyan-500 dark:focus-within:border-[#38BDF8]">
               <input
                 type="text"
                 value={input}
@@ -309,7 +309,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
 
         {/* Right: Suggested Prompts & Proactive Network Insights */}
         <div className="space-y-5">
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
               Suggested Questions
             </h2>
@@ -319,7 +319,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
                   key={q}
                   type="button"
                   onClick={() => void submitQuestion(q)}
-                  className="w-full text-left px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#07111F] hover:border-cyan-500/45 text-xs text-slate-700 dark:text-[#E2E8F0] cursor-pointer transition-colors"
+                  className="w-full text-left px-3 py-2 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#050E22] hover:border-cyan-500/45 text-xs text-slate-700 dark:text-[#E2E8F0] cursor-pointer transition-colors"
                 >
                   {q}
                 </button>
@@ -327,7 +327,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
               Live Network Insights ({insights.length})
             </h2>
@@ -340,7 +340,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
                 {insights.map((ins) => (
                   <div
                     key={ins.id}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#07111F] space-y-1.5 text-xs"
+                    className="p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#050E22] space-y-1.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -367,7 +367,7 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
                           onNavigate(ins.target_tab);
                         }
                       }}
-                      className="text-[11px] font-medium text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                      className="text-[11px] font-medium text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                     >
                       {ins.action_label || "Investigate"} →
                     </button>

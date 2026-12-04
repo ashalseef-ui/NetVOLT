@@ -82,54 +82,56 @@ export const HealthArcGauge: React.FC<HealthArcGaugeProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className="w-full h-full text-left px-4 py-3 rounded-2xl nv-noc-card hover:border-cyan-500/45 dark:hover:border-[#38BDF8]/50 cursor-pointer transition-colors flex items-center justify-between gap-3"
+      className="w-full h-full text-left px-4 py-3 rounded-2xl nv-noc-card hover:border-cyan-500/45 dark:hover:border-[#38BDF8]/50 cursor-pointer transition-colors flex flex-col justify-between gap-1.5"
     >
-      <div className="flex flex-col justify-between h-full min-w-0">
+      <div className="flex items-center justify-between gap-2 w-full">
         <span className="text-xs font-semibold text-slate-800 dark:text-[#F8FAFC] whitespace-nowrap">
           Network Health
         </span>
-        <div className="flex items-center gap-1.5 mt-2">
-          <CheckCircle2 className={`w-4 h-4 shrink-0 ${textTone}`} />
-          <span className={`text-xs font-semibold ${textTone}`}>{label}</span>
+        <div className="inline-flex items-center gap-1">
+          <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${textTone}`} />
+          <span className={`text-[11px] font-semibold ${textTone}`}>{label}</span>
         </div>
       </div>
 
-      <svg viewBox="0 0 110 62" className="w-28 h-16 shrink-0" aria-label={`Network Health ${clamped}%`}>
-        <defs>
-          <linearGradient id="nv-health-grad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#10B981" />
-            <stop offset="55%" stopColor="#22C55E" />
-            <stop offset="82%" stopColor="#F59E0B" />
-            <stop offset="100%" stopColor="#EF4444" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M 13 54 A 42 42 0 0 1 97 54"
-          fill="none"
-          stroke="currentColor"
-          className="text-slate-200 dark:text-white/[0.1]"
-          strokeWidth="10"
-          strokeLinecap="round"
-        />
-        <path
-          d="M 13 54 A 42 42 0 0 1 97 54"
-          fill="none"
-          stroke="url(#nv-health-grad)"
-          strokeWidth="10"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="transition-all duration-500"
-        />
-        <text
-          x="55"
-          y="50"
-          textAnchor="middle"
-          className="fill-slate-900 dark:fill-[#F8FAFC] font-mono font-bold text-[18px]"
-        >
-          {clamped}%
-        </text>
-      </svg>
+      <div className="flex items-center justify-center w-full">
+        <svg viewBox="0 0 110 60" className="w-28 h-14 shrink-0" aria-label={`Network Health ${clamped}%`}>
+          <defs>
+            <linearGradient id="nv-health-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#10B981" />
+              <stop offset="55%" stopColor="#22C55E" />
+              <stop offset="82%" stopColor="#F59E0B" />
+              <stop offset="100%" stopColor="#EF4444" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 13 52 A 42 42 0 0 1 97 52"
+            fill="none"
+            stroke="currentColor"
+            className="text-slate-200 dark:text-white/[0.1]"
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 13 52 A 42 42 0 0 1 97 52"
+            fill="none"
+            stroke="url(#nv-health-grad)"
+            strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+            className="transition-all duration-500"
+          />
+          <text
+            x="55"
+            y="49"
+            textAnchor="middle"
+            className="fill-slate-900 dark:fill-[#F8FAFC] font-mono font-bold text-[19px]"
+          >
+            {clamped}%
+          </text>
+        </svg>
+      </div>
     </button>
   );
 };
@@ -177,7 +179,7 @@ export const NetworkActivityChart: React.FC<NetworkActivityChartProps> = ({
 
   const w = 440;
   const h = height;
-  const padL = 42;
+  const padL = 58;
   const padR = 12;
   const padT = 12;
   const padB = 24;
@@ -236,11 +238,11 @@ export const NetworkActivityChart: React.FC<NetworkActivityChartProps> = ({
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto overflow-visible">
         <defs>
           <linearGradient id="nv-grad-in" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.42" />
+            <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.45" />
             <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.02" />
           </linearGradient>
           <linearGradient id="nv-grad-out" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#22C55E" stopOpacity="0.34" />
+            <stop offset="0%" stopColor="#22C55E" stopOpacity="0.36" />
             <stop offset="100%" stopColor="#22C55E" stopOpacity="0.02" />
           </linearGradient>
         </defs>
@@ -263,9 +265,9 @@ export const NetworkActivityChart: React.FC<NetworkActivityChartProps> = ({
                 x={padL - 6}
                 y={y + 3}
                 textAnchor="end"
-                className="fill-slate-400 dark:fill-[#7B93B8] font-mono text-[9px]"
+                className="fill-slate-400 dark:fill-[#7B93B8] font-mono text-[8.5px]"
               >
-                {val}
+                {mode === "snmp_octets" ? `${val} Mbps` : val}
               </text>
             </g>
           );

@@ -18,7 +18,7 @@ interface Vec3 {
 }
 
 const LAYER_META = [
-  { tier: 0, label: "CORE / EDGE", y: -125, color: "rgba(34,211,238,0.18)" },
+  { tier: 0, label: "CORE / EDGE", y: -125, color: "rgba(56,189,248,0.18)" },
   { tier: 1, label: "DISTRIBUTION / SWITCH", y: 0, color: "rgba(52,211,153,0.14)" },
   { tier: 2, label: "SERVERS & ENDPOINTS", y: 125, color: "rgba(167,139,250,0.14)" },
 ];
@@ -125,9 +125,9 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
   const hoveredAsset = hoveredId ? projectedById.get(hoveredId)?.asset || null : null;
 
   return (
-    <div className="relative rounded-2xl bg-[#07111F] border border-slate-200 dark:border-white/[0.08] overflow-hidden select-none">
+    <div className="relative rounded-2xl bg-[#040B1C] border border-slate-200 dark:border-[#38BDF8]/[0.16] overflow-hidden select-none">
       {/* Controls */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-[#0D1B2A]/95 border border-white/[0.12] rounded-xl p-1 shadow-lg">
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-[#0A1838]/95 border border-white/[0.12] rounded-xl p-1 shadow-lg">
         <button
           type="button"
           onClick={() => setZoom((z) => Math.min(1.8, +(z + 0.15).toFixed(2)))}
@@ -159,16 +159,16 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
         </button>
       </div>
 
-      <div className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-[#0D1B2A]/90 border border-white/[0.1] text-[11px] text-[#94A3B8] pointer-events-none">
+      <div className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-[#0A1838]/90 border border-white/[0.1] text-[11px] text-[#94A3B8] pointer-events-none">
         3D Isometric Layer View · Drag to rotate · Click node to inspect
       </div>
 
       {hoveredAsset && (
-        <div className="absolute top-3 left-3 z-10 pointer-events-none px-3 py-2 rounded-xl bg-[#0D1B2A]/95 border border-white/[0.12] text-xs shadow-lg">
+        <div className="absolute top-3 left-3 z-10 pointer-events-none px-3 py-2 rounded-xl bg-[#0A1838]/95 border border-white/[0.12] text-xs shadow-lg">
           <div className="font-semibold text-[#F8FAFC]">
             {hoveredAsset.hostname || hoveredAsset.ip}
           </div>
-          <div className="font-mono text-[11px] text-[#22D3EE]">
+          <div className="font-mono text-[11px] text-[#38BDF8]">
             {hoveredAsset.ip} · {hoveredAsset.role.toUpperCase()} · {hoveredAsset.state.toUpperCase()}
           </div>
         </div>
@@ -196,7 +196,7 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
       >
         <defs>
           <radialGradient id="nv-3d-glow" cx="50%" cy="45%" r="55%">
-            <stop offset="0%" stopColor="rgba(34,211,238,0.14)" />
+            <stop offset="0%" stopColor="rgba(56,189,248,0.14)" />
             <stop offset="100%" stopColor="rgba(7,17,31,0)" />
           </radialGradient>
         </defs>
@@ -290,7 +290,7 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
                   rx={w * 0.78}
                   ry={h * 0.88}
                   fill="none"
-                  stroke="#22D3EE"
+                  stroke="#38BDF8"
                   strokeWidth={2}
                   opacity={0.9}
                 />

@@ -159,7 +159,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
       <div
         className={`p-5 border rounded-2xl flex items-start justify-between gap-4 flex-wrap ${
           vaultStatus.protection_mode !== "obfuscated"
-            ? "bg-white dark:bg-[#0D1B2A] border-slate-200 dark:border-white/[0.08]"
+            ? "bg-white dark:bg-[#0A1838] border-slate-200 dark:border-[#38BDF8]/[0.16]"
             : "bg-amber-50 dark:bg-amber-500/10 border-amber-400/50"
         }`}
       >
@@ -184,7 +184,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
               />
             </div>
             <p className="text-slate-600 dark:text-[#94A3B8]">{vaultStatus.message}</p>
-            {vaultFeedback && <p className="font-mono text-cyan-700 dark:text-[#22D3EE]">{vaultFeedback}</p>}
+            {vaultFeedback && <p className="font-mono text-cyan-700 dark:text-[#38BDF8]">{vaultFeedback}</p>}
           </div>
         </div>
 
@@ -195,11 +195,11 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
               placeholder="New/Active Master Passphrase"
               value={masterPass}
               onChange={(e) => setMasterPass(e.target.value)}
-              className="px-3 py-1.5 text-xs bg-white dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+              className="px-3 py-1.5 text-xs bg-white dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             />
             <button
               type="submit"
-              className="px-3 py-1.5 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-lg cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-lg cursor-pointer whitespace-nowrap"
             >
               Set / Unlock Key
             </button>
@@ -210,7 +210,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <form
           onSubmit={handleSaveProfile}
-          className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-3 text-xs"
+          className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-3 text-xs"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
@@ -236,13 +236,13 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
               placeholder="Profile Name (e.g. Core Switch SNMPv3)"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+              className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
             />
             <select
               disabled={isViewer}
               value={kind}
               onChange={(e) => setKind(e.target.value as CredentialSummary["kind"])}
-              className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+              className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
             >
               <option value="snmp_v1v2">SNMP v1 / v2c</option>
               <option value="snmp_v3">SNMP v3 (USM)</option>
@@ -258,7 +258,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
               placeholder="Community string"
               value={community}
               onChange={(e) => setCommunity(e.target.value)}
-              className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+              className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
             />
           )}
 
@@ -278,13 +278,13 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="USM Username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="col-span-2 px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="col-span-2 px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
                 <select
                   disabled={isViewer}
                   value={authProtocol}
                   onChange={(e) => setAuthProtocol(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 >
                   <option value="sha">Auth: SHA-1</option>
                   <option value="sha256">Auth: SHA-256</option>
@@ -297,13 +297,13 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="Auth Key"
                   value={authKey}
                   onChange={(e) => setAuthKey(e.target.value)}
-                  className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
                 <select
                   disabled={isViewer}
                   value={privProtocol}
                   onChange={(e) => setPrivProtocol(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 >
                   <option value="aes">Priv: AES-128</option>
                   <option value="des">Priv: DES</option>
@@ -315,7 +315,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="Privacy Key"
                   value={privKey}
                   onChange={(e) => setPrivKey(e.target.value)}
-                  className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
               </div>
             </div>
@@ -330,7 +330,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="SSH Username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
                 <input
                   type="password"
@@ -338,7 +338,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="Password (optional if key)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
               </div>
               <textarea
@@ -347,7 +347,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                 placeholder="PEM Private Key (optional)"
                 value={privateKey}
                 onChange={(e) => setPrivateKey(e.target.value)}
-                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
               />
             </div>
           )}
@@ -368,7 +368,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="Domain (optional)"
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
                 <input
                   type="text"
@@ -376,7 +376,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="Username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
                 <input
                   type="password"
@@ -384,7 +384,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
                   placeholder="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                 />
               </div>
               <div className="flex items-center gap-4 flex-wrap text-[11px] text-slate-600 dark:text-[#94A3B8]">
@@ -415,7 +415,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
           {!isViewer && (
             <button
               type="submit"
-              className="px-4 py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-4 py-2 font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Save Encrypted Profile</span>
@@ -424,7 +424,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
         </form>
 
         <div className="space-y-4">
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-3">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-3">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
               Stored Profiles (Masked Previews Only)
             </h2>
@@ -473,7 +473,7 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({
           </div>
 
           {winrmMatrix && (
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-2 text-xs">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-2 text-xs">
               <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Windows Auditing Transport Support ({winrmMatrix.hostOs})
               </div>

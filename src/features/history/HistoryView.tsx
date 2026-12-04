@@ -114,13 +114,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
           <button
             type="button"
             onClick={() => setSubTab("timeline")}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
               subTab === "timeline"
-                ? "bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] font-semibold"
+                ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold"
                 : "text-slate-600 dark:text-[#94A3B8]"
             }`}
           >
@@ -132,7 +132,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             onClick={() => setSubTab("scans")}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
               subTab === "scans"
-                ? "bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] font-semibold"
+                ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold"
                 : "text-slate-600 dark:text-[#94A3B8]"
             }`}
           >
@@ -144,7 +144,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             onClick={() => setSubTab("diff")}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
               subTab === "diff"
-                ? "bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] font-semibold"
+                ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold"
                 : "text-slate-600 dark:text-[#94A3B8]"
             }`}
           >
@@ -164,8 +164,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 onClick={() => setSeverityFilter(sev)}
                 className={`px-3 py-1 text-xs rounded-lg border capitalize cursor-pointer ${
                   severityFilter === sev
-                    ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE] font-semibold"
-                    : "border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8]"
+                    ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] font-semibold"
+                    : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"
                 }`}
               >
                 {sev}
@@ -182,10 +182,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               onAction={() => onNavigate("discovery")}
             />
           ) : (
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                  <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                     <th className="px-4 py-3">Timestamp</th>
                     <th className="px-4 py-3">Severity</th>
                     <th className="px-4 py-3">Device</th>
@@ -209,7 +209,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenAssetDrawer(ev.asset_ip || ev.asset_id)}
-                          className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                          className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                         >
                           {ev.asset_hostname || ev.asset_ip}
                         </button>
@@ -228,10 +228,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       )}
 
       {subTab === "scans" && (
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+              <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                 <th className="px-4 py-3">Started</th>
                 <th className="px-4 py-3">Targets</th>
                 <th className="px-4 py-3">Methods</th>
@@ -275,13 +275,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
       {subTab === "diff" && (
         <div className="space-y-4">
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div>
               <label className="block text-slate-500 dark:text-[#94A3B8] mb-1">Device</label>
               <select
                 value={selectedAssetId}
                 onChange={(e) => setSelectedAssetId(e.target.value)}
-                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
               >
                 {assets.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -296,7 +296,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 value={baseSnapId}
                 onChange={(e) => setBaseSnapId(e.target.value)}
                 disabled={snapshots.length === 0}
-                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
               >
                 {snapshots.map((s, idx) => (
                   <option key={s.id} value={s.id}>
@@ -311,7 +311,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 value={targetSnapId}
                 onChange={(e) => setTargetSnapId(e.target.value)}
                 disabled={snapshots.length === 0}
-                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
               >
                 {snapshots.map((s, idx) => (
                   <option key={s.id} value={s.id}>
@@ -334,7 +334,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             />
           ) : diffResult ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
-              <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+              <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   Open Port Changes
                 </h2>
@@ -356,7 +356,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 )}
               </div>
 
-              <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+              <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   Software &amp; Package Drift
                 </h2>

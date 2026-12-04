@@ -40,10 +40,10 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
 }) => {
   if (viewMode === "table") {
     return (
-      <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+            <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
               <th className="px-4 py-3">Source Device &amp; Port</th>
               <th className="px-4 py-3">Target Device &amp; Port</th>
               <th className="px-4 py-3">Protocol</th>
@@ -62,7 +62,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
                     <button
                       type="button"
                       onClick={() => src && onOpenAssetDrawer(src.ip)}
-                      className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                      className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                     >
                       {src?.hostname || src?.ip}
                     </button>{" "}
@@ -72,7 +72,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
                     <button
                       type="button"
                       onClick={() => tgt && onOpenAssetDrawer(tgt.ip)}
-                      className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                      className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                     >
                       {tgt?.hostname || tgt?.ip}
                     </button>{" "}
@@ -100,10 +100,10 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
 
   if (viewMode === "l1") {
     return (
-      <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+            <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
               <th className="px-4 py-3">Device &amp; Interface</th>
               <th className="px-4 py-3">Link</th>
               <th className="px-4 py-3">Speed · Duplex · MTU · Media</th>
@@ -130,7 +130,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
                       <button
                         type="button"
                         onClick={() => host && onOpenAssetDrawer(host.ip)}
-                        className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                        className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                       >
                         {host?.hostname || host?.ip || iface.asset_id}
                       </button>
@@ -194,7 +194,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
     return (
       <div className="space-y-4">
         {stpBridges.length > 0 && (
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 space-y-2">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4 space-y-2">
             <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
               Spanning Tree Protocol (STP) Bridges ({stpBridges.length})
             </div>
@@ -204,13 +204,13 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
                 return (
                   <div
                     key={stp.asset_id}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12263A]/60 flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#112654]/60 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => sw && onOpenAssetDrawer(sw.ip)}
-                        className="font-semibold text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer truncate block"
+                        className="font-semibold text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer truncate block"
                       >
                         {sw?.hostname || sw?.ip || stp.asset_id}
                       </button>
@@ -229,10 +229,10 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
           </div>
         )}
 
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+              <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                 <th className="px-4 py-3">VLAN ID</th>
                 <th className="px-4 py-3">VLAN Name</th>
                 <th className="px-4 py-3">Device</th>
@@ -252,7 +252,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
                   const sw = assetById.get(v.asset_id);
                   return (
                     <tr key={`${v.asset_id}-${v.vlan_id}`} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
-                      <td className="px-4 py-2.5 font-semibold text-cyan-700 dark:text-[#22D3EE]">
+                      <td className="px-4 py-2.5 font-semibold text-cyan-700 dark:text-[#38BDF8]">
                         VLAN {v.vlan_id}
                       </td>
                       <td className="px-4 py-2.5 font-sans text-slate-800 dark:text-[#E2E8F0]">
@@ -287,13 +287,13 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
   return (
     <div className="space-y-4">
       {l3Subnets.length > 0 && (
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
             Discovered L3 Subnets ({l3Subnets.length})
           </div>
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+              <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                 <th className="px-4 py-2.5">Subnet CIDR</th>
                 <th className="px-4 py-2.5">Gateway</th>
                 <th className="px-4 py-2.5">VLANs</th>
@@ -304,7 +304,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06] font-mono tabular-nums">
               {l3Subnets.map((sub) => (
                 <tr key={sub.cidr} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
-                  <td className="px-4 py-2.5 font-semibold text-cyan-700 dark:text-[#22D3EE]">{sub.cidr}</td>
+                  <td className="px-4 py-2.5 font-semibold text-cyan-700 dark:text-[#38BDF8]">{sub.cidr}</td>
                   <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
                     {sub.gateway_ip
                       ? sub.gateway_name && sub.gateway_name !== sub.gateway_ip
@@ -325,13 +325,13 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
       )}
 
       {filteredPeers.length > 0 && (
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
             Dynamic Routing &amp; Redundancy Peers ({filteredPeers.length})
           </div>
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+              <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                 <th className="px-4 py-2.5">Local Device</th>
                 <th className="px-4 py-2.5">Protocol</th>
                 <th className="px-4 py-2.5">Peer IP / Router ID</th>
@@ -348,7 +348,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
                       <button
                         type="button"
                         onClick={() => dev && onOpenAssetDrawer(dev.ip)}
-                        className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                        className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                       >
                         {dev?.hostname || dev?.ip || peer.asset_id}
                       </button>
@@ -381,13 +381,13 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
         </div>
       )}
 
-      <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
           IP Routing Table ({filteredRoutes.length})
         </div>
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+            <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
               <th className="px-4 py-2.5">Device</th>
               <th className="px-4 py-2.5">Destination CIDR</th>
               <th className="px-4 py-2.5">Next Hop</th>
@@ -412,7 +412,7 @@ export const TopologyTables: React.FC<TopologyTablesProps> = ({
                       <button
                         type="button"
                         onClick={() => dev && onOpenAssetDrawer(dev.ip)}
-                        className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                        className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
                       >
                         {dev?.hostname || dev?.ip || r.asset_id}
                       </button>

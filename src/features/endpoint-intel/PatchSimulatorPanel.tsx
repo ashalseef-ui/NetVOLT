@@ -83,7 +83,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-[#94A3B8] max-w-2xl">
           <Info className="w-4 h-4 text-emerald-600 dark:text-[#34D399] shrink-0 mt-0.5" />
           <span>
@@ -101,7 +101,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 <span className="text-slate-500 dark:text-[#94A3B8]">{unknownCount} unknown</span>
               )}
             </div>
-            <div className="h-2.5 rounded-full bg-slate-200 dark:bg-[#12263A] overflow-hidden flex">
+            <div className="h-2.5 rounded-full bg-slate-200 dark:bg-[#112654] overflow-hidden flex">
               <div className="h-full bg-emerald-500 dark:bg-[#34D399]" style={{ width: `${readyPct}%` }} />
               <div className="h-full bg-amber-400 dark:bg-[#FBBF24]" style={{ width: `${reviewPct}%` }} />
               <div className="h-full bg-rose-500 dark:bg-[#FB7185]" style={{ width: `${blockedPct}%` }} />
@@ -115,7 +115,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
 
       <form
         onSubmit={handleRunSimulation}
-        className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4"
+        className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4"
       >
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
@@ -140,7 +140,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 setReqSwName("");
                 setBlockSwName("");
               }}
-              className="px-2.5 py-1 text-[11px] border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 text-[11px] border border-slate-200 dark:border-[#38BDF8]/[0.18] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer whitespace-nowrap"
             >
               Preset: Windows Upgrade
             </button>
@@ -158,7 +158,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 setReqSwMinVer("3.0");
                 setBlockSwName("");
               }}
-              className="px-2.5 py-1 text-[11px] border border-slate-200 dark:border-white/[0.1] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 text-[11px] border border-slate-200 dark:border-[#38BDF8]/[0.18] rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer whitespace-nowrap"
             >
               Preset: Linux Kernel + OpenSSL
             </button>
@@ -172,7 +172,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
               type="text"
               value={patchName}
               onChange={(e) => setPatchName(e.target.value)}
-              className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+              className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             />
           </div>
           <div>
@@ -181,7 +181,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
               aria-label="Simulation target scope"
               value={targetScope}
               onChange={(e) => setTargetScope(e.target.value as any)}
-              className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+              className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             >
               <option value="all">All Endpoints ({totalAssetCount})</option>
               <option value="linux">Linux Hosts</option>
@@ -196,7 +196,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 aria-label="Target device role"
                 value={targetRole}
                 onChange={(e) => setTargetRole(e.target.value as DeviceRole)}
-                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
               >
                 <option value="server">server</option>
                 <option value="workstation">workstation</option>
@@ -213,7 +213,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 value={requiredOs}
                 onChange={(e) => setRequiredOs(e.target.value)}
                 placeholder="e.g. Ubuntu, Windows Server"
-                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
               />
             </div>
           )}
@@ -226,7 +226,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
               step="0.5"
               value={minRamGb}
               onChange={(e) => setMinRamGb(e.target.value)}
-              className="w-full px-3 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+              className="w-full px-3 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             />
           </div>
           <div>
@@ -237,7 +237,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
               step="1"
               value={minDiskGb}
               onChange={(e) => setMinDiskGb(e.target.value)}
-              className="w-full px-3 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+              className="w-full px-3 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             />
           </div>
           <div>
@@ -248,14 +248,14 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 value={requiredArch}
                 onChange={(e) => setRequiredArch(e.target.value)}
                 placeholder="x86_64"
-                className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
               />
               <input
                 type="text"
                 value={minKernel}
                 onChange={(e) => setMinKernel(e.target.value)}
                 placeholder="Min kernel/build"
-                className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
               />
             </div>
           </div>
@@ -268,14 +268,14 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 value={reqSwName}
                 onChange={(e) => setReqSwName(e.target.value)}
                 placeholder="e.g. openssl, KB..."
-                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
               />
               <input
                 type="text"
                 value={reqSwMinVer}
                 onChange={(e) => setReqSwMinVer(e.target.value)}
                 placeholder="Min ver (3.0)"
-                className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
               />
             </div>
           </div>
@@ -287,7 +287,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
               value={blockSwName}
               onChange={(e) => setBlockSwName(e.target.value)}
               placeholder="e.g. legacy-agent, python2"
-              className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+              className="w-full px-3 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             />
           </div>
 
@@ -304,7 +304,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
             <button
               type="submit"
               disabled={simRunning}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5" />
               <span>{simRunning ? "Simulating..." : "Run Simulation"}</span>
@@ -316,25 +316,25 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
       {simResult && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
               <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Evaluated Hosts</div>
               <div className="text-2xl font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F8FAFC] mt-1">
                 {simResult.summary.evaluated_count}
               </div>
             </div>
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
               <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Ready to Patch</div>
               <div className="text-2xl font-mono tabular-nums font-semibold text-emerald-600 dark:text-[#34D399] mt-1">
                 {simResult.summary.ready_count}
               </div>
             </div>
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
               <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Warnings / Blast Impact</div>
               <div className="text-2xl font-mono tabular-nums font-semibold text-amber-600 dark:text-[#FBBF24] mt-1">
                 {simResult.summary.warning_count}
               </div>
             </div>
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-4">
               <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Blocked Endpoints</div>
               <div className="text-2xl font-mono tabular-nums font-semibold text-rose-600 dark:text-[#FB7185] mt-1">
                 {simResult.summary.blocked_count}
@@ -342,10 +342,10 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                   <th className="px-4 py-3">Endpoint &amp; OS</th>
                   <th className="px-4 py-3">Verdict</th>
                   <th className="px-4 py-3">Blockers &amp; Warnings</th>
@@ -366,7 +366,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                         onClick={() => onOpenAssetDrawer?.(h.ip)}
                         className="text-left group cursor-pointer"
                       >
-                        <div className="font-mono font-medium text-cyan-700 dark:text-[#22D3EE] group-hover:underline">
+                        <div className="font-mono font-medium text-cyan-700 dark:text-[#38BDF8] group-hover:underline">
                           {h.ip}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">

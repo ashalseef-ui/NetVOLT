@@ -213,7 +213,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
         <button
           type="button"
           onClick={() => onNavigate("discovery")}
-          className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Play className="w-3.5 h-3.5" />
           <span>Open Scan Wizard</span>
@@ -238,7 +238,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
           <div className="xl:col-span-2 space-y-5">
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   Subnet Device Density
@@ -254,10 +254,10 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
               />
             </div>
 
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                  <tr className="border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-500 dark:text-[#94A3B8]">
                     <th className="px-4 py-3">CIDR Range</th>
                     <th className="px-4 py-3">Gateway</th>
                     <th className="px-4 py-3">VLANs</th>
@@ -275,11 +275,11 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
                         onClick={() => setSelectedCidr(sub.cidr)}
                         className={`cursor-pointer transition-colors ${
                           active
-                            ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
+                            ? "bg-cyan-50/70 dark:bg-[#38BDF8]/10"
                             : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
                         }`}
                       >
-                        <td className="px-4 py-3 font-semibold text-cyan-700 dark:text-[#22D3EE]">
+                        <td className="px-4 py-3 font-semibold text-cyan-700 dark:text-[#38BDF8]">
                           {sub.cidr}
                         </td>
                         <td className="px-4 py-3 font-sans text-slate-700 dark:text-[#E2E8F0]">
@@ -298,7 +298,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
                               e.stopPropagation();
                               onQuickTargetScan(sub.cidr);
                             }}
-                            className="px-2.5 py-1 text-[11px] font-sans font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] hover:border-cyan-500/40 text-cyan-700 dark:text-[#22D3EE] cursor-pointer"
+                            className="px-2.5 py-1 text-[11px] font-sans font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] hover:border-cyan-500/40 text-cyan-700 dark:text-[#38BDF8] cursor-pointer"
                           >
                             Scan
                           </button>
@@ -313,18 +313,18 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
 
           <div className="space-y-5">
             {activeSubnetDetail && (
-              <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3">
+              <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Selected Subnet</div>
-                    <div className="text-sm font-mono font-bold text-cyan-700 dark:text-[#22D3EE]">
+                    <div className="text-sm font-mono font-bold text-cyan-700 dark:text-[#38BDF8]">
                       {activeSubnetDetail.cidr}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => onQuickTargetScan(activeSubnetDetail.cidr)}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
                   >
                     Re-Scan CIDR
                   </button>
@@ -356,9 +356,9 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
               </div>
             )}
 
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-3 text-xs">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3 text-xs">
               <div className="flex items-center gap-2">
-                <Calculator className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
+                <Calculator className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8]" />
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   CIDR Capacity Calculator
                 </h2>
@@ -368,29 +368,29 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
                 value={calcInput}
                 onChange={(e) => setCalcInput(e.target.value)}
                 placeholder="Enter IPv4 CIDR (<network>/<prefix>)"
-                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+                className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
               />
               {cidrInfo ? (
                 <div className="grid grid-cols-2 gap-2 font-mono text-[11px] pt-1">
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#07111F]">
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#050E22]">
                     <div className="text-slate-400">Network</div>
                     <div className="text-slate-900 dark:text-[#F8FAFC]">{cidrInfo.network}</div>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#07111F]">
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#050E22]">
                     <div className="text-slate-400">Broadcast</div>
                     <div className="text-slate-900 dark:text-[#F8FAFC]">{cidrInfo.broadcast}</div>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#07111F]">
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#050E22]">
                     <div className="text-slate-400">Subnet Mask</div>
                     <div className="text-slate-900 dark:text-[#F8FAFC]">{cidrInfo.mask}</div>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#07111F]">
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#050E22]">
                     <div className="text-slate-400">Usable Hosts</div>
-                    <div className="text-cyan-700 dark:text-[#22D3EE] font-semibold">
+                    <div className="text-cyan-700 dark:text-[#38BDF8] font-semibold">
                       {cidrInfo.usableHosts.toLocaleString()}
                     </div>
                   </div>
-                  <div className="col-span-2 p-2 rounded-lg bg-slate-50 dark:bg-[#07111F]">
+                  <div className="col-span-2 p-2 rounded-lg bg-slate-50 dark:bg-[#050E22]">
                     <div className="text-slate-400">Host Range</div>
                     <div className="text-slate-900 dark:text-[#F8FAFC]">
                       {cidrInfo.firstUsable} – {cidrInfo.lastUsable}
@@ -409,7 +409,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
         </div>
       )}
 
-      <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             Saved Scan Subnet Bookmarks ({subnets.length})
@@ -423,7 +423,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
               placeholder="Label (e.g. Corp LAN)"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+              className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
             />
             <input
               type="text"
@@ -431,18 +431,18 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
               placeholder="CIDR (<network>/<prefix>)"
               value={newCidr}
               onChange={(e) => setNewCidr(e.target.value)}
-              className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+              className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
             />
             <input
               type="text"
               placeholder="Description (optional)"
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+              className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
             />
             <button
               type="submit"
-              className="px-3 py-2 font-semibold rounded-xl bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 font-semibold rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Save Subnet</span>
@@ -455,13 +455,13 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
             {subnets.map((sub) => (
               <div
                 key={sub.id}
-                className="p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#07111F] flex items-center justify-between gap-2"
+                className="p-3.5 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#050E22] flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
                     {sub.name}
                   </div>
-                  <div className="font-mono text-cyan-700 dark:text-[#22D3EE] truncate">
+                  <div className="font-mono text-cyan-700 dark:text-[#38BDF8] truncate">
                     {sub.cidr}
                   </div>
                 </div>
@@ -469,7 +469,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onQuickTargetScan(sub.cidr)}
-                    className="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-700 dark:text-[#22D3EE] font-medium cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-700 dark:text-[#38BDF8] font-medium cursor-pointer"
                   >
                     Scan
                   </button>

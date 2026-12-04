@@ -186,7 +186,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
 
   if (!dossier) {
     return (
-      <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5">
         <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-10 text-center">
           Select a device row to inspect its OS details, BIOS/firmware, hardware components, installed software versions, and industrial protocols.
         </div>
@@ -195,9 +195,9 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
   }
 
   return (
-    <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-5">
+    <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5">
       <div className="space-y-4">
-        <div className="space-y-2 bg-slate-50 dark:bg-[#12263A]/80 p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08]">
+        <div className="space-y-2 bg-slate-50 dark:bg-[#112654]/80 p-3.5 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16]">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
@@ -215,7 +215,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 type="button"
                 disabled={scanningDevice}
                 onClick={() => void handleScanDevice()}
-                className="px-3 py-1.5 text-xs font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                className="px-3 py-1.5 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
                 {scanningDevice ? "Auditing..." : "Run Live Audit"}
               </button>
@@ -226,7 +226,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               aria-label="Audit credential profile"
               value={selectedCredId}
               onChange={(e) => setSelectedCredId(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-[11px] bg-white dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+              className="w-full px-2.5 py-1.5 text-[11px] bg-white dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             >
               <option value="">Auto-match Vault Credential</option>
               {credentials.map((c) => (
@@ -242,7 +242,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
             className={`p-2.5 text-[11px] rounded-xl border space-y-1 ${
               scanTone === "error"
                 ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-[#FB7185] border-rose-300 dark:border-rose-500/30"
-                : "bg-cyan-50 dark:bg-[#22D3EE]/10 text-cyan-800 dark:text-[#22D3EE] border-cyan-200 dark:border-[#22D3EE]/25"
+                : "bg-cyan-50 dark:bg-[#38BDF8]/10 text-cyan-800 dark:text-[#38BDF8] border-cyan-200 dark:border-[#38BDF8]/25"
             }`}
           >
             <div>{scanMessage}</div>
@@ -258,7 +258,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
           </div>
         )}
 
-        <div className="flex items-center gap-1 border-b border-slate-200 dark:border-white/[0.08] pb-2 overflow-x-auto">
+        <div className="flex items-center gap-1 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] pb-2 overflow-x-auto">
           {(["profile", "hardware", "software", "sockets", "industrial", "ports", "changes"] as const).map((t) => (
             <button
               key={t}
@@ -266,7 +266,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               onClick={() => setDossierTab(t)}
               className={`px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer ${
                 dossierTab === t
-                  ? "bg-cyan-600/12 dark:bg-[#22D3EE]/15 text-cyan-700 dark:text-[#22D3EE]"
+                  ? "bg-cyan-600/12 dark:bg-[#38BDF8]/15 text-cyan-700 dark:text-[#38BDF8]"
                   : "text-slate-600 dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-white/[0.04]"
               }`}
             >
@@ -289,7 +289,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
 
         {dossierTab === "profile" && (
           <form onSubmit={onSaveUserEdits} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] py-2 border-b border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8]">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] py-2 border-b border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]">
               <div>OS: {dossier.asset.os_version || dossier.asset.os_family || "N/A"}</div>
               <div className="font-mono">Arch: {dossier.asset.architecture || "N/A"}</div>
               <div className="font-mono">Kernel: {dossier.asset.kernel_version || "N/A"}</div>
@@ -309,7 +309,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 disabled={isViewer}
                 value={editHostname}
                 onChange={(e) => setEditHostname(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -320,7 +320,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                   disabled={isViewer}
                   value={editRole}
                   onChange={(e) => setEditRole(e.target.value as DeviceRole)}
-                  className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+                  className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
                 >
                   <option value="unknown">unknown</option>
                   <option value="server">server</option>
@@ -347,7 +347,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                   disabled={isViewer}
                   value={editAssetTag}
                   onChange={(e) => setEditAssetTag(e.target.value)}
-                  className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+                  className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
                 />
               </div>
             </div>
@@ -358,7 +358,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 disabled={isViewer}
                 value={editTags}
                 onChange={(e) => setEditTags(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
               />
             </div>
             <div>
@@ -368,14 +368,14 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 disabled={isViewer}
                 value={editNotes}
                 onChange={(e) => setEditNotes(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
+                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC] disabled:opacity-60"
               />
             </div>
             {!isViewer && (
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl cursor-pointer"
+                className="w-full py-2 font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer"
               >
                 {saving ? "Saving..." : "Save Provenance-Locked Edits"}
               </button>
@@ -386,7 +386,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
         {dossierTab === "hardware" && (
           <div className="space-y-2 max-h-96 overflow-y-auto text-xs">
             {dossier.hardware.length === 0 ? (
-              <div className="p-3.5 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#12263A]/40 space-y-2">
+              <div className="p-3.5 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#112654]/40 space-y-2">
                 <div className="font-semibold text-slate-800 dark:text-[#F8FAFC]">
                   {dossier.asset.role === "mobile" || /ios|ipados|android/i.test(dossier.asset.os_family || "")
                     ? "Mobile Hardware Protected by OS Sandbox"
@@ -403,14 +403,14 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                       type="button"
                       disabled={scanningDevice}
                       onClick={() => void handleScanDevice()}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-cyan-600/12 dark:bg-[#22D3EE]/15 text-cyan-700 dark:text-[#22D3EE] cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-cyan-600/12 dark:bg-[#38BDF8]/15 text-cyan-700 dark:text-[#38BDF8] cursor-pointer disabled:opacity-50"
                     >
                       {scanningDevice ? "Auditing..." : "Run Live Audit"}
                     </button>
                     <button
                       type="button"
                       onClick={() => onNavigate("settings")}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.18] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
                     >
                       Configure Vault Credentials
                     </button>
@@ -423,7 +423,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                   .filter(([, v]) => v !== null && v !== "" && v !== undefined)
                   .map(([k, v]) => `${k}: ${v}`);
                 return (
-                  <div key={h.id} className="p-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl">
+                  <div key={h.id} className="p-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl">
                     <div className="font-medium text-slate-900 dark:text-[#F8FAFC]">
                       {h.component_type.toUpperCase()} · {h.name}
                     </div>
@@ -447,7 +447,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
         {dossierTab === "software" && (
           <div className="space-y-2 text-xs">
             {dossier.software.length === 0 ? (
-              <div className="p-3.5 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#12263A]/40 space-y-2">
+              <div className="p-3.5 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#112654]/40 space-y-2">
                 <div className="font-semibold text-slate-800 dark:text-[#F8FAFC]">
                   {dossier.asset.role === "mobile" || /ios|ipados|android/i.test(dossier.asset.os_family || "")
                     ? "Mobile App Inventory Blocked Without MDM / ADB"
@@ -464,14 +464,14 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                       type="button"
                       disabled={scanningDevice}
                       onClick={() => void handleScanDevice()}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-cyan-600/12 dark:bg-[#22D3EE]/15 text-cyan-700 dark:text-[#22D3EE] cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-cyan-600/12 dark:bg-[#38BDF8]/15 text-cyan-700 dark:text-[#38BDF8] cursor-pointer disabled:opacity-50"
                     >
                       {scanningDevice ? "Auditing..." : "Run Live Audit"}
                     </button>
                     <button
                       type="button"
                       onClick={() => onNavigate("settings")}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.18] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
                     >
                       Open Credential Vault
                     </button>
@@ -486,13 +486,13 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                     value={swFilter}
                     onChange={(e) => setSwFilter(e.target.value)}
                     placeholder="Filter software or version..."
-                    className="flex-1 px-2.5 py-1 text-[11px] bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                    className="flex-1 px-2.5 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   />
                   <select
                     aria-label="Filter dossier software type"
                     value={swTypeFilter}
                     onChange={(e) => setSwTypeFilter(e.target.value)}
-                    className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                    className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   >
                     <option value="all">All</option>
                     <option value="package">Packages</option>
@@ -535,7 +535,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate("devices")}
-                className="text-[11px] font-medium text-cyan-600 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                className="text-[11px] font-medium text-cyan-600 dark:text-[#38BDF8] hover:underline cursor-pointer"
               >
                 Open Endpoint Intel
               </button>
@@ -547,7 +547,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 {(dossier.connections || []).slice(0, 40).map((c) => (
                   <div
                     key={c.id}
-                    className="p-2 border border-slate-200 dark:border-white/[0.08] rounded-lg font-mono text-[11px]"
+                    className="p-2 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg font-mono text-[11px]"
                   >
                     <div className="flex justify-between gap-2">
                       <span className="font-semibold text-slate-800 dark:text-[#F8FAFC]">
@@ -564,7 +564,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08]">
+            <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
               <div className="font-semibold text-slate-800 dark:text-[#F8FAFC] mb-1.5">
                 Runtimes, Portable Binaries &amp; Scheduled Tasks ({dossier.artifacts?.length || 0})
               </div>
@@ -575,7 +575,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               ) : (
                 <div className="space-y-1">
                   {(dossier.artifacts || []).map((art) => (
-                    <div key={art.id} className="p-2 border border-slate-200 dark:border-white/[0.08] rounded-lg text-[11px]">
+                    <div key={art.id} className="p-2 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-[11px]">
                       <div className="flex justify-between gap-2">
                         <span className="font-medium text-slate-900 dark:text-[#F8FAFC]">
                           {art.name} {art.version ? `(${art.version})` : ""}
@@ -611,7 +611,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               dossier.asset.industrial_info.map((ind, idx) => (
                 <div
                   key={`${ind.protocol}-${ind.port}-${idx}`}
-                  className="p-3 border border-slate-200 dark:border-white/[0.08] rounded-xl space-y-1"
+                  className="p-3 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl space-y-1"
                 >
                   <div className="font-mono font-semibold text-violet-700 dark:text-[#A78BFA]">
                     {ind.protocol.toUpperCase()} · {ind.transport.toUpperCase()}/{ind.port}
@@ -638,7 +638,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
         {dossierTab === "ports" && (
           <div className="space-y-3 max-h-96 overflow-y-auto text-xs">
             {dossier.asset.open_ports.map((p) => (
-              <div key={`${p.protocol}:${p.port}`} className="p-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl">
+              <div key={`${p.protocol}:${p.port}`} className="p-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl">
                 <div className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   {p.port}/{p.protocol} ({p.name})
                 </div>
@@ -652,7 +652,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
             ))}
 
             {dossier.stpBridge && (
-              <div className="p-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl bg-slate-50/70 dark:bg-[#12263A]/60 space-y-0.5">
+              <div className="p-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl bg-slate-50/70 dark:bg-[#112654]/60 space-y-0.5">
                 <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   STP Bridge {dossier.stpBridge.is_root ? "· Root" : `(Pri ${dossier.stpBridge.priority ?? "N/A"})`}
                 </div>
@@ -663,7 +663,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
             )}
 
             {dossier.interfaces.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1.5">
                 <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   L1/L2/L3 Interfaces ({dossier.interfaces.length})
                 </div>
@@ -712,7 +712,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
             )}
 
             {(dossier.vlans || []).length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1">
                 <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   VLANs ({dossier.vlans!.length})
                 </div>
@@ -728,7 +728,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
             )}
 
             {(dossier.routes || []).length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1">
                 <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   IP Routes ({dossier.routes!.length})
                 </div>
@@ -742,7 +742,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
             )}
 
             {(dossier.routingPeers || []).length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+              <div className="pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16] space-y-1">
                 <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
                   Routing Peers ({dossier.routingPeers!.length})
                 </div>

@@ -290,7 +290,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A] overflow-x-auto">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto">
           {[
             { id: "general" as SettingsTab, label: "General & Limits", icon: Settings },
             { id: "vault" as SettingsTab, label: `Credential Vault (${credentials.length})`, icon: KeyRound },
@@ -306,7 +306,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() => setSubTab(tab.id)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   active
-                    ? "bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] font-semibold"
+                    ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold"
                     : "text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC]"
                 }`}
               >
@@ -319,7 +319,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {statusMsg && (
-        <div className="p-3 text-xs font-medium text-cyan-700 dark:text-[#22D3EE] bg-cyan-50 dark:bg-[#22D3EE]/10 border border-cyan-300 dark:border-[#22D3EE]/30 rounded-xl">
+        <div className="p-3 text-xs font-medium text-cyan-700 dark:text-[#38BDF8] bg-cyan-50 dark:bg-[#38BDF8]/10 border border-cyan-300 dark:border-[#38BDF8]/30 rounded-xl">
           {statusMsg}
         </div>
       )}
@@ -340,7 +340,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {settings ? (
             <form
               onSubmit={handleSaveSettings}
-              className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-4 text-xs"
+              className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-4 text-xs"
             >
               <div className="flex items-center gap-1.5">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -364,7 +364,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setSettings({ ...settings, stale_after_scans: Number(e.target.value) })
                     }
-                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   />
                 </div>
                 <div>
@@ -379,7 +379,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setSettings({ ...settings, purge_after_days: Number(e.target.value) })
                     }
-                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   />
                 </div>
                 <div>
@@ -394,7 +394,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setSettings({ ...settings, snapshot_retention: Number(e.target.value) })
                     }
-                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   />
                 </div>
                 <div>
@@ -410,7 +410,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setSettings({ ...settings, scan_concurrency: Number(e.target.value) })
                     }
-                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   />
                 </div>
                 <div>
@@ -426,27 +426,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setSettings({ ...settings, max_cidr_hosts: Number(e.target.value) })
                     }
-                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg"
+                    className="w-full px-2.5 py-1.5 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   />
                 </div>
               </div>
               {!isViewer && (
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl cursor-pointer whitespace-nowrap"
+                  className="px-4 py-2 font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   Save Settings
                 </button>
               )}
             </form>
           ) : (
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 text-xs text-slate-500 dark:text-[#94A3B8]">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 text-xs text-slate-500 dark:text-[#94A3B8]">
               Administrator role required to view and modify system retention settings.
             </div>
           )}
 
           {runtimeInfo && (
-            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-3 text-xs">
+            <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-3 text-xs">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Collector Runtime Environment
               </h2>
@@ -466,9 +466,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {subTab === "auth" && (
-        <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-4 text-xs max-w-2xl">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-4 text-xs max-w-2xl">
           <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
+            <Shield className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8]" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
               Master Login &amp; Host Binding Security
             </h2>
@@ -494,18 +494,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder="Admin username"
                   value={adminUser}
                   onChange={(e) => setAdminUser(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
                 />
                 <input
                   type="password"
                   placeholder="Password (min 6)"
                   value={adminPass}
                   onChange={(e) => setAdminPass(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
                 />
                 <button
                   type="submit"
-                  className="px-3 py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl cursor-pointer whitespace-nowrap"
+                  className="px-3 py-2 font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   Enable Auth
                 </button>
@@ -517,18 +517,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder="Current password"
                   value={curPass}
                   onChange={(e) => setCurPass(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
                 />
                 <input
                   type="password"
                   placeholder="New password (min 6)"
                   value={nextPass}
                   onChange={(e) => setNextPass(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"
+                  className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
                 />
                 <button
                   type="submit"
-                  className="px-3 py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl cursor-pointer whitespace-nowrap"
+                  className="px-3 py-2 font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   Update Password
                 </button>
@@ -539,9 +539,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {subTab === "backup" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-4">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
+              <FileText className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8]" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 Audit Exports &amp; Printable HTML Reports
               </h2>
@@ -550,28 +550,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => void downloadBlobFromApi("/api/export/csv", "netvolt-inventory.csv")}
-                className="px-3 py-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
+                className="px-3 py-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 cursor-pointer"
               >
                 Inventory CSV (Escaped)
               </button>
               <button
                 type="button"
                 onClick={() => void downloadBlobFromApi("/api/export/json", "netvolt-inventory.json")}
-                className="px-3 py-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
+                className="px-3 py-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 cursor-pointer"
               >
                 Full Snapshot JSON
               </button>
               <button
                 type="button"
                 onClick={() => void openReport("inventory")}
-                className="px-3 py-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
+                className="px-3 py-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 cursor-pointer"
               >
                 HTML Inventory Report
               </button>
               <button
                 type="button"
                 onClick={() => void openReport("changes")}
-                className="px-3 py-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
+                className="px-3 py-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 cursor-pointer"
               >
                 HTML Change Timeline
               </button>
@@ -580,16 +580,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() =>
                   void downloadBlobFromApi("/api/export/graphml", "netvolt-topology.graphml")
                 }
-                className="px-3 py-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
+                className="px-3 py-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 cursor-pointer"
               >
                 Topology GraphML
               </button>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-6 space-y-4">
+          <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
+              <Database className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8]" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
                 SQLite Storage &amp; One-Click Backup
               </h2>
@@ -602,13 +602,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() =>
                       void downloadBlobFromApi("/api/backup/export", "netvolt-backup.db")
                     }
-                    className="px-3.5 py-2 font-semibold bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="px-3.5 py-2 font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Export SQLite Backup (.db)</span>
                   </button>
 
-                  <label className="px-3.5 py-2 font-medium border border-slate-200 dark:border-white/[0.1] rounded-xl inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.04] whitespace-nowrap">
+                  <label className="px-3.5 py-2 font-medium border border-slate-200 dark:border-[#38BDF8]/[0.18] rounded-xl inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.04] whitespace-nowrap">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Restore Backup (.db)</span>
                     <input
@@ -626,7 +626,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
           </div>
-          <div className="lg:col-span-2 bg-white dark:bg-[#0D1B2A] border border-rose-300/60 dark:border-rose-500/30 rounded-2xl p-6 space-y-4">
+          <div className="lg:col-span-2 bg-white dark:bg-[#0A1838] border border-rose-300/60 dark:border-rose-500/30 rounded-2xl p-6 space-y-4">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-[#FB7185] shrink-0 mt-0.5" />
@@ -650,7 +650,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
                       cleanupScope === "telemetry"
                         ? "border-rose-500 bg-rose-50/70 dark:bg-rose-500/12"
-                        : "border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#07111F]"
+                        : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#050E22]"
                     }`}
                   >
                     <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -667,7 +667,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
                       cleanupScope === "factory"
                         ? "border-rose-500 bg-rose-50/70 dark:bg-rose-500/12"
-                        : "border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#07111F]"
+                        : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#050E22]"
                     }`}
                   >
                     <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -696,7 +696,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       disabled={cleaningUp || deduping}
                       onClick={() => setPendingCleanupOpen(true)}
-                      className="px-4 py-2 font-semibold bg-rose-600 hover:bg-rose-500 dark:bg-[#FB7185] dark:hover:bg-rose-400 text-white dark:text-[#07111F] rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="px-4 py-2 font-semibold bg-rose-600 hover:bg-rose-500 dark:bg-[#FB7185] dark:hover:bg-rose-400 text-white dark:text-[#040B1C] rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>

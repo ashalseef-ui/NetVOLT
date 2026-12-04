@@ -524,13 +524,13 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   }, [floatingAsset, interfaces]);
 
   const renderFloatingRoleIcon = (role: Asset["role"]) => {
-    if (role === "router") return <Router className="w-5 h-5 text-[#22D3EE]" />;
+    if (role === "router") return <Router className="w-5 h-5 text-[#38BDF8]" />;
     if (role === "firewall") return <Shield className="w-5 h-5 text-[#FB7185]" />;
-    if (role === "switch") return <Network className="w-5 h-5 text-[#22D3EE]" />;
+    if (role === "switch") return <Network className="w-5 h-5 text-[#38BDF8]" />;
     if (role === "ap") return <Wifi className="w-5 h-5 text-[#34D399]" />;
     if (role === "printer") return <Printer className="w-5 h-5 text-[#A78BFA]" />;
-    if (role === "storage") return <HardDrive className="w-5 h-5 text-[#22D3EE]" />;
-    if (role === "server" || role === "bmc") return <Server className="w-5 h-5 text-[#22D3EE]" />;
+    if (role === "storage") return <HardDrive className="w-5 h-5 text-[#38BDF8]" />;
+    if (role === "server" || role === "bmc") return <Server className="w-5 h-5 text-[#38BDF8]" />;
     if (role === "iot" || role === "plc" || role === "scada") return <Cpu className="w-5 h-5 text-[#FBBF24]" />;
     return <Radar className="w-5 h-5 text-[#34D399]" />;
   };
@@ -700,7 +700,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[#94A3B8]">VLANs:</span>
-              <span className="font-mono text-[#22D3EE] tabular-nums truncate max-w-[130px]">
+              <span className="font-mono text-[#38BDF8] tabular-nums truncate max-w-[130px]">
                 {floatingMeta && floatingMeta.vlansList.length > 0
                   ? floatingMeta.vlansList.join(",")
                   : "N/A"}
@@ -733,13 +733,13 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
       {/* Node or Link Hover Tooltip */}
       {(hoveredAsset || hoveredLink) && (
-        <div className="absolute top-3 left-3 z-10 pointer-events-none px-3 py-2.5 rounded-xl bg-[#0D1B2A]/95 border border-white/[0.12] text-xs shadow-lg max-w-sm space-y-0.5">
+        <div className="absolute top-3 left-3 z-10 pointer-events-none px-3 py-2.5 rounded-xl bg-[#0A1838]/95 border border-white/[0.12] text-xs shadow-lg max-w-sm space-y-0.5">
           {hoveredAsset ? (
             <>
               <div className="font-semibold text-[#F8FAFC] truncate">
                 {hoveredAsset.hostname || hoveredAsset.ip}
               </div>
-              <div className="font-mono text-[11px] text-[#22D3EE]">
+              <div className="font-mono text-[11px] text-[#38BDF8]">
                 {hoveredAsset.ip} · {hoveredAsset.role.toUpperCase()}
               </div>
               <div className="text-[11px] text-[#94A3B8]">
@@ -754,9 +754,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             <>
               <div className="font-mono font-semibold text-[#F8FAFC] truncate">
                 {assetById.get(hoveredLink.source_asset_id)?.hostname || hoveredLink.source_asset_id}{" "}
-                <span className="text-[#22D3EE]">[{hoveredLink.source_port_name}]</span> ↔{" "}
+                <span className="text-[#38BDF8]">[{hoveredLink.source_port_name}]</span> ↔{" "}
                 {assetById.get(hoveredLink.target_asset_id)?.hostname || hoveredLink.target_asset_id}{" "}
-                <span className="text-[#22D3EE]">[{hoveredLink.target_port_name}]</span>
+                <span className="text-[#38BDF8]">[{hoveredLink.target_port_name}]</span>
               </div>
               <div className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
                 {hoveredLink.protocol} · {hoveredLink.link_type}
@@ -864,10 +864,13 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             <path
               d="M 32 0 L 0 0 0 32"
               fill="none"
-              stroke="rgba(148,163,184,0.06)"
+              stroke="rgba(56,189,248,0.07)"
               strokeWidth="1"
             />
           </pattern>
+          <filter id="nv-node-glow" x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#38BDF8" floodOpacity="0.45" />
+          </filter>
         </defs>
         <rect width={CANVAS_W} height={CANVAS_H} fill="url(#netvolt-grid)" pointerEvents="none" />
 
@@ -877,10 +880,10 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             <path
               d="M 110 155 Q 190 105 280 140 T 360 220 Q 300 280 230 330 Q 170 280 130 215 Z M 430 120 Q 560 90 710 130 Q 820 155 890 210 Q 840 310 730 320 Q 640 270 550 285 Q 460 245 430 175 Z M 740 380 Q 845 360 905 425 Q 875 495 785 480 Z M 220 365 Q 290 360 325 445 Q 275 525 225 495 Z"
               fill="#1E3A5F"
-              stroke="#22D3EE"
+              stroke="#38BDF8"
               strokeWidth="1"
             />
-            <g stroke="#22D3EE" strokeWidth="0.6" strokeDasharray="4 6" opacity="0.55">
+            <g stroke="#38BDF8" strokeWidth="0.6" strokeDasharray="4 6" opacity="0.55">
               <line x1="210" y1="185" x2="540" y2="165" />
               <line x1="540" y1="165" x2="790" y2="210" />
               <line x1="270" y1="420" x2="540" y2="165" />
@@ -1063,26 +1066,41 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             const isStpRoot = stpRootIds.has(asset.id);
             const hasL1Fault = perspective === "physical" && l1FaultAssetIds.has(asset.id);
             const border = isImpacted
-              ? "#FB7185"
-              : isHighlighted
-              ? "#22D3EE"
-              : isSelected || isFocused
-              ? "#22D3EE"
+              ? "#EF4444"
+              : isHighlighted || isSelected || isFocused
+              ? "#38BDF8"
               : hasL1Fault
-              ? "#FBBF24"
+              ? "#F59E0B"
               : isDownstream
-              ? "#34D399"
+              ? "#22C55E"
               : isDown
-              ? "#FB7185"
+              ? "#EF4444"
               : isStpRoot
-              ? "#34D399"
+              ? "#22C55E"
               : isCore || isSwitch
-              ? "rgba(34,211,238,0.48)"
-              : "rgba(255,255,255,0.16)";
+              ? "rgba(56,189,248,0.58)"
+              : "rgba(56,189,248,0.24)";
+
+            const roleColor =
+              asset.role === "firewall"
+                ? "#EF4444"
+                : asset.role === "router"
+                ? "#3B82F6"
+                : asset.role === "switch"
+                ? "#38BDF8"
+                : asset.role === "ap" || asset.role === "workstation" || asset.role === "mobile"
+                ? "#22C55E"
+                : asset.role === "printer"
+                ? "#A855F7"
+                : asset.role === "iot" || asset.role === "camera" || asset.role === "plc" || asset.role === "scada"
+                ? "#F59E0B"
+                : asset.role === "server" || asset.role === "storage" || asset.role === "bmc" || asset.role === "ups"
+                ? "#60A5FA"
+                : "#94A3B8";
 
             const label =
               asset.hostname && asset.hostname !== asset.ip ? asset.hostname : asset.ip;
-            const rx = isCore ? 4 : isSwitch ? 7 : isEndpoint ? 13 : 10;
+            const rx = isCore ? 7 : isSwitch ? 9 : isEndpoint ? 12 : 10;
 
             return (
               <g
@@ -1100,52 +1118,119 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                   };
                   setDragNodeId(asset.id);
                 }}
+                filter={isSelected || isHighlighted || isFocused ? "url(#nv-node-glow)" : undefined}
                 className="cursor-pointer"
               >
                 {(isCore || isHighlighted) && (
                   <rect
-                    x={-61}
-                    y={-27}
-                    width={122}
-                    height={54}
-                    rx={6}
+                    x={-67}
+                    y={-28}
+                    width={134}
+                    height={56}
+                    rx={rx + 3}
                     fill="none"
-                    stroke={isHighlighted ? "#22D3EE" : "rgba(34,211,238,0.22)"}
+                    stroke={isHighlighted ? "#38BDF8" : "rgba(56,189,248,0.28)"}
                     strokeWidth={isHighlighted ? 2 : 1}
                   />
                 )}
                 <rect
-                  x={-56}
-                  y={-22}
-                  width={112}
-                  height={44}
+                  x={-62}
+                  y={-23}
+                  width={124}
+                  height={46}
                   rx={rx}
-                  fill={isImpacted ? "#3B0D18" : isSelected || isFocused || isHighlighted ? "#132D61" : "#0B1A36"}
+                  fill={isImpacted ? "#3B0D18" : isSelected || isFocused || isHighlighted ? "#12326B" : "#0A193B"}
                   stroke={border}
-                  strokeWidth={isSelected || isImpacted || isDownstream || isFocused || isStpRoot || isHighlighted ? 2.25 : 1.25}
+                  strokeWidth={isSelected || isImpacted || isDownstream || isFocused || isStpRoot || isHighlighted ? 2.25 : 1.35}
                 />
+
+                {/* Role Icon Badge */}
+                <g transform="translate(-43, 0)">
+                  <rect
+                    x={-13}
+                    y={-13}
+                    width={26}
+                    height={26}
+                    rx={7}
+                    fill={roleColor}
+                    fillOpacity={0.18}
+                    stroke={roleColor}
+                    strokeOpacity={0.6}
+                    strokeWidth={1}
+                  />
+                  {asset.role === "firewall" ? (
+                    <g stroke={roleColor} strokeWidth={1.4} fill="none">
+                      <rect x={-7} y={-5} width={14} height={10} rx={1.5} />
+                      <line x1={-7} y1={0} x2={7} y2={0} />
+                      <line x1={0} y1={-5} x2={0} y2={0} />
+                      <line x1={-3.5} y1={0} x2={-3.5} y2={5} />
+                      <line x1={3.5} y1={0} x2={3.5} y2={5} />
+                    </g>
+                  ) : asset.role === "router" ? (
+                    <g stroke={roleColor} strokeWidth={1.4} fill="none" strokeLinecap="round">
+                      <circle cx={0} cy={0} r={7} />
+                      <path d="M -3.5 0 H 3.5 M 0 -3.5 V 3.5" />
+                    </g>
+                  ) : asset.role === "switch" ? (
+                    <g stroke={roleColor} strokeWidth={1.4} fill="none" strokeLinecap="round">
+                      <rect x={-7.5} y={-5} width={15} height={10} rx={2} />
+                      <path d="M -4 -1.5 H 4 M 2 -3.2 L 4 -1.5 L 2 0.2 M 4 2 H -4 M -2 0.3 L -4 2 L -2 3.7" />
+                    </g>
+                  ) : asset.role === "server" || asset.role === "storage" || asset.role === "bmc" || asset.role === "ups" ? (
+                    <g stroke={roleColor} strokeWidth={1.35} fill="none">
+                      <rect x={-6.5} y={-6.5} width={13} height={5} rx={1} />
+                      <rect x={-6.5} y={1.5} width={13} height={5} rx={1} />
+                      <circle cx={-3.5} cy={-4} r={0.8} fill={roleColor} />
+                      <circle cx={-3.5} cy={4} r={0.8} fill={roleColor} />
+                    </g>
+                  ) : asset.role === "printer" ? (
+                    <g stroke={roleColor} strokeWidth={1.35} fill="none">
+                      <rect x={-6.5} y={-2} width={13} height={6} rx={1} />
+                      <path d="M -4 -2 V -6 H 4 V -2 M -4 4 V 7 H 4 V 4" />
+                    </g>
+                  ) : asset.role === "ap" ? (
+                    <g stroke={roleColor} strokeWidth={1.4} fill="none" strokeLinecap="round">
+                      <circle cx={0} cy={3.5} r={1.4} fill={roleColor} />
+                      <path d="M -4.2 0 A 6 6 0 0 1 4.2 0 M -7 -3 A 10 10 0 0 1 7 -3" />
+                    </g>
+                  ) : asset.role === "iot" || asset.role === "camera" || asset.role === "plc" || asset.role === "scada" ? (
+                    <g stroke={roleColor} strokeWidth={1.35} fill="none">
+                      <circle cx={0} cy={0} r={4.5} />
+                      <circle cx={0} cy={0} r={1.6} fill={roleColor} />
+                      <path d="M -7.5 0 H -5.5 M 5.5 0 H 7.5 M 0 -7.5 V -5.5 M 0 5.5 V 7.5" />
+                    </g>
+                  ) : (
+                    <g stroke={roleColor} strokeWidth={1.35} fill="none" strokeLinecap="round">
+                      <rect x={-7} y={-6} width={14} height={9.5} rx={1.5} />
+                      <path d="M -3 6.5 H 3 M 0 3.5 V 6.5" />
+                    </g>
+                  )}
+                </g>
+
+                {/* Reachability LED Dot */}
                 <circle
-                  cx={-44}
-                  cy={-9}
+                  cx={52}
+                  cy={-13}
                   r={3.5}
-                  fill={isDown ? "#FB7185" : hasL1Fault ? "#FBBF24" : "#34D399"}
+                  fill={isDown ? "#EF4444" : hasL1Fault || asset.role === "unknown" ? "#F59E0B" : "#22C55E"}
                 />
+
                 <text
-                  x={4}
+                  x={14}
                   y={-5}
                   textAnchor="middle"
-                  fontSize="10.5"
+                  fontSize="10"
                   fontWeight="600"
                   fill="#F8FAFC"
                 >
-                  {label.length > 14 ? `${label.slice(0, 13)}…` : label}
+                  {label.length > 12 ? `${label.slice(0, 11)}…` : label}
                 </text>
                 <text
-                  x={0}
-                  y={11}
+                  x={14}
+                  y={10}
                   textAnchor="middle"
-                  fontSize="9"
-                  fill="#94A3B8"
+                  fontSize="8.8"
+                  fill="#93A8C8"
                   className="font-mono"
                 >
                   {asset.ip}
@@ -1153,10 +1238,10 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 {(asset.role !== "unknown" || isStpRoot) && (
                   <text
                     x={0}
-                    y={34}
+                    y={35}
                     textAnchor="middle"
                     fontSize="8.5"
-                    fill={isStpRoot ? "#34D399" : "#64748B"}
+                    fill={isStpRoot ? "#22C55E" : "#7B93B8"}
                   >
                     {isStpRoot ? `${asset.role} · STP Root` : asset.role}
                   </text>
@@ -1179,15 +1264,15 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 }}
                 className="cursor-pointer"
               >
-                <line x1={0} y1={-30} x2={0} y2={-12} stroke="#22D3EE" strokeDasharray="3 3" strokeWidth={1.2} />
+                <line x1={0} y1={-30} x2={0} y2={-12} stroke="#38BDF8" strokeDasharray="3 3" strokeWidth={1.2} />
                 <rect
                   x={-52}
                   y={-12}
                   width={104}
                   height={24}
                   rx={12}
-                  fill="#12263A"
-                  stroke={cluster.downCount > 0 ? "#FBBF24" : "#22D3EE"}
+                  fill="#112654"
+                  stroke={cluster.downCount > 0 ? "#F59E0B" : "#38BDF8"}
                   strokeWidth={1.2}
                 />
                 <text
