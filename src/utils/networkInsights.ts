@@ -174,7 +174,7 @@ export function computeSecurityFindings(
 
     if (
       a.role === "unknown" ||
-      (!a.vendor || a.vendor === "Unknown") ||
+      (!a.vendor || a.vendor === "Unknown" || a.vendor === "Unknown Vendor" || a.vendor === "N/A") ||
       (!a.os_version && !a.os_family)
     ) {
       findings.push({
@@ -187,8 +187,10 @@ export function computeSecurityFindings(
         title: `Unclassified host ${label}`,
         detail: [
           a.role === "unknown" ? "Unknown role" : null,
-          !a.vendor || a.vendor === "Unknown" ? "Unknown vendor" : null,
-          !a.os_version && !a.os_family ? "Unknown OS" : null,
+          !a.vendor || a.vendor === "Unknown" || a.vendor === "Unknown Vendor" || a.vendor === "N/A"
+            ? "Vendor N/A"
+            : null,
+          !a.os_version && !a.os_family ? "OS N/A" : null,
         ]
           .filter(Boolean)
           .join(" · "),

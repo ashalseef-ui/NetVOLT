@@ -82,7 +82,7 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
         />
         <input
           type="text"
-          placeholder="Target CIDR (10.10.102.0/24)"
+          placeholder="Target CIDR (<network>/<prefix>)"
           value={schTarget}
           onChange={(e) => setSchTarget(e.target.value)}
           className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"

@@ -88,7 +88,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
   onNotify,
 }) => {
   const [selectedCidr, setSelectedCidr] = useState<string | null>(null);
-  const [calcInput, setCalcInput] = useState("192.168.1.0/24");
+  const [calcInput, setCalcInput] = useState("");
   const [newName, setNewName] = useState("");
   const [newCidr, setNewCidr] = useState("");
   const [newDesc, setNewDesc] = useState("");
@@ -113,7 +113,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
     for (const s of l3Subnets) {
       map.set(s.cidr, {
         cidr: s.cidr,
-        gateway: s.gateway_ip ? `${s.gateway_name && s.gateway_name !== s.gateway_ip ? `${s.gateway_name} (${s.gateway_ip})` : s.gateway_ip}` : "-",
+        gateway: s.gateway_ip ? `${s.gateway_name && s.gateway_name !== s.gateway_ip ? `${s.gateway_name} (${s.gateway_ip})` : s.gateway_ip}` : "N/A",
         vlans: s.vlan_ids,
         hosts: assets.filter((a) => ipInCidr(a.ip, s.cidr)),
         interfacesCount: s.interface_count,
@@ -129,7 +129,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
           if (!map.has(fallbackCidr)) {
             map.set(fallbackCidr, {
               cidr: fallbackCidr,
-              gateway: "-",
+              gateway: "N/A",
               vlans: [],
               hosts: [],
               interfacesCount: 0,
@@ -286,7 +286,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
                           {sub.gateway}
                         </td>
                         <td className="px-4 py-3 text-slate-500 dark:text-[#94A3B8]">
-                          {sub.vlans.length > 0 ? sub.vlans.map((v) => `V${v}`).join(", ") : "-"}
+                          {sub.vlans.length > 0 ? sub.vlans.map((v) => `V${v}`).join(", ") : "N/A"}
                         </td>
                         <td className="px-4 py-3 text-slate-800 dark:text-[#E2E8F0]">
                           {sub.hosts.length} ({online} up)
@@ -369,7 +369,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
                 type="text"
                 value={calcInput}
                 onChange={(e) => setCalcInput(e.target.value)}
-                placeholder="10.20.0.0/22"
+                placeholder="Enter IPv4 CIDR (<network>/<prefix>)"
                 className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
               />
               {cidrInfo ? (
@@ -399,8 +399,12 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
                     </div>
                   </div>
                 </div>
+              ) : !calcInput.trim() ? (
+                <div className="text-slate-500 dark:text-[#94A3B8]">
+                  Enter an IPv4 CIDR prefix (format: &lt;network&gt;/&lt;prefix&gt;) to calculate usable host bounds.
+                </div>
               ) : (
-                <div className="text-rose-600 dark:text-[#FB7185]">Enter a valid IPv4/CIDR (e.g. 192.168.1.0/24).</div>
+                <div className="text-rose-600 dark:text-[#FB7185]">Enter a valid IPv4/CIDR address.</div>
               )}
             </div>
           </div>
@@ -427,7 +431,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
             <input
               type="text"
               required
-              placeholder="CIDR (e.g. 10.0.10.0/24)"
+              placeholder="CIDR (<network>/<prefix>)"
               value={newCidr}
               onChange={(e) => setNewCidr(e.target.value)}
               className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl"

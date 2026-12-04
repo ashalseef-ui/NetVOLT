@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Database,
   Download,
   FileText,
   KeyRound,
   Settings,
   Shield,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { apiFetch, downloadBlobFromApi, downloadTextFile, getAuthToken } from "../api/client";
@@ -13,7 +15,7 @@ import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { HelpTooltip } from "../components/common/HelpTooltip";
 import { ToastMessage } from "../components/common/ToastContainer";
 import { CredentialSummary } from "../types/netvolt";
-import { formatHumanError } from "../utils/cockpit";
+import { clearCockpitLocalCache, formatHumanError } from "../utils/cockpit";
 import { CredentialsView } from "./CredentialsView";
 
 interface SettingsViewProps {
@@ -58,6 +60,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [nextPass, setNextPass] = useState("");
   const [authStatus, setAuthStatus] = useState<any>(null);
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
+  const [cleanupScope, setCleanupScope] = useState<"telemetry" | "factory">("telemetry");
+  const [pendingCleanupOpen, setPendingCleanupOpen] = useState(false);
+  const [cleaningUp, setCleaningUp] = useState(false);
 
   const isViewer = userRole === "viewer";
 
@@ -203,6 +208,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   };
 
+  const confirmMasterCleanup = async () => {
+    if (isViewer || cleaningUp) return;
+    setPendingCleanupOpen(false);
+    setCleaningUp(true);
+    setStatusMsg(null);
+    try {
+      const res = await apiFetch<{
+        success: boolean;
+        scope: "telemetry" | "factory";
+        activeScansCancelled: number;
+        deleted: {
+          assets: number;
+          topologyLinks: number;
+          scans: number;
+          credentials: number;
+          totalDeleted: number;
+        };
+      }>("/api/ops/master-cleanup", {
+        method: "POST",
+        body: JSON.stringify({
+          scope: cleanupScope,
+          confirm: "CLEANUP",
+        }),
+      });
+      if (cleanupScope === "factory") {
+        clearCockpitLocalCache();
+      }
+      const msg = `Master Cleanup (${res.scope}) completed: purged ${res.deleted.totalDeleted} record(s) (${res.deleted.assets} assets, ${res.deleted.topologyLinks} links, ${res.deleted.scans} scan records${res.deleted.credentials ? `, ${res.deleted.credentials} vault credentials` : ""})${res.activeScansCancelled ? ` and halted ${res.activeScansCancelled} active scan(s)` : ""}.`;
+      setStatusMsg(msg);
+      onNotify?.({
+        tone: "success",
+        title: "Master Cleanup completed",
+        detail: msg,
+      });
+      await Promise.all([onRefreshAll(), loadMeta()]);
+    } catch (err: unknown) {
+      const msg = formatHumanError(err, "Master Cleanup failed");
+      setStatusMsg(msg);
+      onNotify?.({ tone: "error", title: "Master Cleanup failed", detail: msg });
+    } finally {
+      setCleaningUp(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -324,13 +373,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-slate-500 dark:text-[#94A3B8] mb-1">
-                    Max Scan Concurrency
+                    Max Scan Concurrency (Low-Profile Cap: 32)
                   </label>
                   <input
                     type="number"
                     disabled={isViewer}
                     min={1}
-                    max={1024}
+                    max={32}
                     value={settings.scan_concurrency}
                     onChange={(e) =>
                       setSettings({ ...settings, scan_concurrency: Number(e.target.value) })
@@ -551,6 +600,86 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
           </div>
+          <div className="lg:col-span-2 bg-white dark:bg-[#0D1B2A] border border-rose-300/60 dark:border-rose-500/30 rounded-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-[#FB7185] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                    Master Cleanup &amp; Zero-Residue Reset
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-[#94A3B8] mt-0.5">
+                    Cancel active sweeps, purge discovered telemetry and SQLite history, and reclaim database space while keeping your admin account and session active.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {!isViewer ? (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setCleanupScope("telemetry")}
+                    className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                      cleanupScope === "telemetry"
+                        ? "border-rose-500 bg-rose-50/70 dark:bg-rose-500/12"
+                        : "border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#07111F]"
+                    }`}
+                  >
+                    <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      Wipe Discovered Data (Keep Vault &amp; Settings)
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-1">
+                      Purges all assets, topology links, L1–L3 tables, traffic deltas, snapshots, drift events, scans, schedules, and saved subnets. Preserves encrypted credentials, settings, and admin login.
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setCleanupScope("factory")}
+                    className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                      cleanupScope === "factory"
+                        ? "border-rose-500 bg-rose-50/70 dark:bg-rose-500/12"
+                        : "border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#07111F]"
+                    }`}
+                  >
+                    <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      Full Factory Reset (Wipe Data + Credentials + Preferences)
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-1">
+                      Wipes all discovered telemetry, deletes all stored vault credential profiles, resets scanner limits to low-profile defaults, and clears local cockpit cache. Preserves active admin login.
+                    </div>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
+                    Note: Runs transactional SQLite purge + VACUUM. Zero changes are sent to network targets.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={cleaningUp}
+                    onClick={() => setPendingCleanupOpen(true)}
+                    className="px-4 py-2 font-semibold bg-rose-600 hover:bg-rose-500 dark:bg-[#FB7185] dark:hover:bg-rose-400 text-white dark:text-[#07111F] rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {cleaningUp
+                        ? "Running Master Cleanup..."
+                        : cleanupScope === "factory"
+                        ? "Run Full Factory Cleanup"
+                        : "Run Telemetry Cleanup"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                Master Cleanup requires Administrator privileges.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -561,6 +690,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         confirmLabel="Restore Backup"
         onConfirm={() => void confirmRestoreBackup()}
         onCancel={() => setPendingRestoreFile(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingCleanupOpen}
+        title={cleanupScope === "factory" ? "Execute Full Factory Cleanup?" : "Wipe all discovered telemetry?"}
+        description={
+          cleanupScope === "factory"
+            ? "This immediately cancels any running scan and permanently removes all discovered devices, topology links, L1–L3 tables, scan history, saved subnets, encrypted credential profiles, and custom settings. Your admin account remains signed in."
+            : "This immediately cancels any running scan and permanently removes all discovered devices, topology links, L1–L3 tables, scan history, schedules, and saved subnets. Your encrypted credentials, settings, and admin account remain untouched."
+        }
+        confirmLabel={cleanupScope === "factory" ? "Confirm Factory Cleanup" : "Confirm Telemetry Cleanup"}
+        onConfirm={() => void confirmMasterCleanup()}
+        onCancel={() => setPendingCleanupOpen(false)}
       />
     </div>
   );

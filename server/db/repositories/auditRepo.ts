@@ -32,6 +32,16 @@ export class AuditRepo {
     items: Array<Omit<HardwareComponent, "id" | "asset_id" | "last_seen">>
   ): void {
     const now = new Date().toISOString();
+    const deduped = new Map<string, Omit<HardwareComponent, "id" | "asset_id" | "last_seen">>();
+    for (const item of items) {
+      const name = sanitizeNetworkText(item.name, 256);
+      const serial = sanitizeNetworkText(item.serial_number || "", 128);
+      const model = sanitizeNetworkText(item.model || "", 128);
+      const key = `${item.component_type}|${name.toLowerCase()}|${serial.toLowerCase() || model.toLowerCase()}`;
+      if (!deduped.has(key)) {
+        deduped.set(key, item);
+      }
+    }
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM hardware_components WHERE asset_id = ?").run(assetId);
       const stmt = this.db.prepare(`
@@ -40,7 +50,7 @@ export class AuditRepo {
           capacity_bytes, details_json, last_seen
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      for (const item of items) {
+      for (const item of deduped.values()) {
         const id = `hw-${crypto.randomBytes(6).toString("hex")}`;
         stmt.run(
           id,
@@ -220,6 +230,12 @@ export class AuditRepo {
     items: Array<Omit<EndpointConnection, "id" | "asset_id" | "last_seen">>
   ): void {
     const now = new Date().toISOString();
+    const deduped = new Map<string, Omit<EndpointConnection, "id" | "asset_id" | "last_seen">>();
+    for (const item of items) {
+      const proto = item.protocol === "udp" ? "udp" : "tcp";
+      const key = `${proto}|${item.state}|${item.local_ip}|${item.local_port}|${item.remote_ip}|${item.remote_port ?? ""}|${item.pid ?? ""}`;
+      if (!deduped.has(key)) deduped.set(key, item);
+    }
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM endpoint_connections WHERE asset_id = ?").run(assetId);
       const stmt = this.db.prepare(`
@@ -228,7 +244,7 @@ export class AuditRepo {
           pid, process_name, process_path, last_seen
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      for (const item of items) {
+      for (const item of deduped.values()) {
         const id = `epc-${crypto.randomBytes(6).toString("hex")}`;
         stmt.run(
           id,
@@ -267,6 +283,11 @@ export class AuditRepo {
     items: Array<Omit<EndpointArtifact, "id" | "asset_id" | "last_seen">>
   ): void {
     const now = new Date().toISOString();
+    const deduped = new Map<string, Omit<EndpointArtifact, "id" | "asset_id" | "last_seen">>();
+    for (const item of items) {
+      const key = `${item.artifact_kind}|${sanitizeNetworkText(item.name, 180)}|${sanitizeNetworkText(item.path || "", 320)}|${sanitizeNetworkText(item.trigger_schedule || "", 180)}`;
+      if (!deduped.has(key)) deduped.set(key, item);
+    }
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM endpoint_artifacts WHERE asset_id = ?").run(assetId);
       const stmt = this.db.prepare(`
@@ -275,7 +296,7 @@ export class AuditRepo {
           trigger_schedule, is_unmanaged, details_json, last_seen
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      for (const item of items) {
+      for (const item of deduped.values()) {
         const id = `epa-${crypto.randomBytes(6).toString("hex")}`;
         stmt.run(
           id,

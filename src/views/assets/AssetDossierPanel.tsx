@@ -201,10 +201,13 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                {dossier.asset.hostname}
+                {dossier.asset.hostname && dossier.asset.hostname !== dossier.asset.ip
+                  ? dossier.asset.hostname
+                  : "N/A"}
               </h2>
               <div className="text-xs font-mono text-slate-500 dark:text-[#94A3B8] truncate">
-                {dossier.asset.ip} · {dossier.asset.mac} · {dossier.asset.role.toUpperCase()}
+                {dossier.asset.ip} · {dossier.asset.mac && dossier.asset.mac !== "Unknown" ? dossier.asset.mac : "N/A"} ·{" "}
+                {dossier.asset.role.toUpperCase()}
               </div>
             </div>
             {!isViewer && (
@@ -287,14 +290,17 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
         {dossierTab === "profile" && (
           <form onSubmit={onSaveUserEdits} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] py-2 border-b border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8]">
-              <div>OS: {dossier.asset.os_version || dossier.asset.os_family || "-"}</div>
-              <div className="font-mono">Arch: {dossier.asset.architecture || "-"}</div>
-              <div className="font-mono">Kernel: {dossier.asset.kernel_version || "-"}</div>
-              <div className="font-mono">FW/BIOS: {dossier.asset.firmware_version || "-"}</div>
-              <div>Mfg/Model: {[dossier.asset.manufacturer, dossier.asset.model].filter(Boolean).join(" ") || "-"}</div>
-              <div className="font-mono">Serial: {dossier.asset.serial_number || "-"}</div>
-              <div>Domain/WG: {dossier.asset.domain_workgroup || "-"}</div>
-              <div className="font-mono">Uptime: {dossier.asset.uptime || dossier.asset.snmp?.sysUpTime || "-"}</div>
+              <div>OS: {dossier.asset.os_version || dossier.asset.os_family || "N/A"}</div>
+              <div className="font-mono">Arch: {dossier.asset.architecture || "N/A"}</div>
+              <div className="font-mono">Kernel: {dossier.asset.kernel_version || "N/A"}</div>
+              <div className="font-mono">FW/BIOS: {dossier.asset.firmware_version || "N/A"}</div>
+              <div>
+                Mfg/Model:{" "}
+                {[dossier.asset.manufacturer, dossier.asset.model].filter(Boolean).join(" ") || "N/A"}
+              </div>
+              <div className="font-mono">Serial: {dossier.asset.serial_number || "N/A"}</div>
+              <div>Domain/WG: {dossier.asset.domain_workgroup || "N/A"}</div>
+              <div className="font-mono">Uptime: {dossier.asset.uptime || dossier.asset.snmp?.sysUpTime || "N/A"}</div>
             </div>
             <div>
               <label className="block text-slate-500 dark:text-[#94A3B8] mb-1">Hostname (User override)</label>
@@ -422,7 +428,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                       {h.component_type.toUpperCase()} · {h.name}
                     </div>
                     <div className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8] mt-0.5">
-                      {h.capacity_bytes ? `${(h.capacity_bytes / 1024 ** 3).toFixed(2)} GB` : h.model || "-"}
+                      {h.capacity_bytes ? `${(h.capacity_bytes / 1024 ** 3).toFixed(2)} GB` : h.model || "N/A"}
                       {h.manufacturer ? ` · ${h.manufacturer}` : ""}
                       {h.serial_number ? ` · SN: ${h.serial_number}` : ""}
                     </div>
@@ -648,7 +654,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
             {dossier.stpBridge && (
               <div className="p-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl bg-slate-50/70 dark:bg-[#12263A]/60 space-y-0.5">
                 <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
-                  STP Bridge {dossier.stpBridge.is_root ? "· Root" : `(Pri ${dossier.stpBridge.priority ?? "-"})`}
+                  STP Bridge {dossier.stpBridge.is_root ? "· Root" : `(Pri ${dossier.stpBridge.priority ?? "N/A"})`}
                 </div>
                 <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8]">
                   ID: {dossier.stpBridge.bridge_id} · Root: {dossier.stpBridge.root_bridge_id}
@@ -714,7 +720,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                   <div key={v.vlan_id} className="flex justify-between font-mono text-[11px] text-slate-600 dark:text-[#94A3B8]">
                     <span>VLAN {v.vlan_id} ({v.name || `VLAN${v.vlan_id}`})</span>
                     <span className="truncate max-w-[140px]">
-                      {[...v.untagged_ports, ...v.tagged_ports].join(", ") || "-"}
+                      {[...v.untagged_ports, ...v.tagged_ports].join(", ") || "N/A"}
                     </span>
                   </div>
                 ))}

@@ -167,7 +167,7 @@ export function estimateScanDurationLabel(
     (methods.includes("ssh") || methods.includes("winrm") ? 1.8 : 0) +
     (methods.includes("udp_discovery") ? 0.45 : 0);
 
-  const effectiveWorkers = Math.min(24, Math.max(1, hostCount));
+  const effectiveWorkers = Math.min(16, Math.max(1, hostCount));
   const estimatedSeconds = Math.max(3, Math.round((hostCount * weightPerHost) / Math.max(1, effectiveWorkers * 0.6)));
   const durationLabel =
     estimatedSeconds < 60
@@ -203,8 +203,8 @@ interface ScopeStepProps {
 const SCOPE_MODES: Array<{ id: ScopeModeId; label: string; desc: string }> = [
   { id: "local_net", label: "Scan local network", desc: "Auto-detected LAN interface CIDRs" },
   { id: "saved_subnet", label: "Scan saved subnet", desc: "Pick an existing subnet record" },
-  { id: "cidr", label: "Enter CIDR", desc: "e.g. 10.10.102.0/24" },
-  { id: "ip_range", label: "Enter IP range", desc: "e.g. 192.168.1.10-80" },
+  { id: "cidr", label: "Enter CIDR", desc: "Format: <network>/<prefix>" },
+  { id: "ip_range", label: "Enter IP range", desc: "Format: <start-ip>-<end-octet>" },
   { id: "import_targets", label: "Import targets", desc: "Paste multi-line list or upload .txt/.csv" },
   { id: "single_device", label: "Scan a single device", desc: "Target one IP or hostname" },
 ];
@@ -365,7 +365,7 @@ export const ScopeStep: React.FC<ScopeStepProps> = ({
             rows={3}
             value={importDraft}
             onChange={(e) => applyImportedLines(e.target.value)}
-            placeholder={"10.10.102.0/24\n10.10.105.10-50\n192.168.1.1"}
+            placeholder={"One CIDR, IP address, or host range per line"}
             className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           />
         </div>
@@ -377,7 +377,7 @@ export const ScopeStep: React.FC<ScopeStepProps> = ({
           {scopeMode === "single_device"
             ? "Single Device IP or Hostname"
             : scopeMode === "ip_range"
-            ? "IP Range (e.g. 192.168.1.10-80)"
+            ? "IP Range (<start-ip>-<end-octet>)"
             : "Resolved Target Scope"}
         </label>
         <input
@@ -387,10 +387,10 @@ export const ScopeStep: React.FC<ScopeStepProps> = ({
           onChange={(e) => onTargetChange(e.target.value)}
           placeholder={
             scopeMode === "single_device"
-              ? "e.g. 10.10.102.1"
+              ? "Enter target IPv4 or hostname"
               : scopeMode === "ip_range"
-              ? "e.g. 10.10.102.10-80"
-              : "e.g. 10.10.102.0/24, 192.168.1.10-50"
+              ? "Enter IP range (<start-ip>-<end-octet>)"
+              : "Enter CIDR, IP range, or comma-separated targets"
           }
           className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
         />
@@ -807,7 +807,7 @@ export const ReviewStep: React.FC<ReviewStepProps> = ({
           <dd className="mt-1">
             <StatusLabel
               tone={impact === "High" ? "warning" : impact === "Medium" ? "accent" : "nominal"}
-              label={`${impact} · max 24 workers`}
+              label={`${impact} · max 16 workers`}
             />
           </dd>
         </div>
@@ -831,7 +831,7 @@ export const ReviewStep: React.FC<ReviewStepProps> = ({
         <div className="p-3.5 rounded-xl border border-amber-400/40 bg-amber-50/70 dark:bg-amber-500/10 flex items-center gap-2.5 text-xs text-amber-800 dark:text-[#FBBF24]">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>
-            Large sweep notice: {estimatedHosts} addresses queued. Server rate guardrails will bound concurrency cleanly at 24 host workers.
+            Large sweep notice: {estimatedHosts} addresses queued. Server rate guardrails will bound concurrency cleanly at 16 host workers.
           </span>
         </div>
       )}

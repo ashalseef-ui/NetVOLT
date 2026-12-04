@@ -72,7 +72,7 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
         <div className="flex gap-2">
           <input
             type="text"
-            placeholder="10.10.102.0/24"
+            placeholder="Target CIDR (<network>/<prefix>)"
             value={subnetCidr}
             onChange={(e) => setSubnetCidr(e.target.value)}
             className="flex-1 px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-900 dark:text-[#F8FAFC]"

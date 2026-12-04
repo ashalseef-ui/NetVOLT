@@ -270,10 +270,12 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                                   MAC Address
                                 </div>
                                 <div className="mt-1 text-xs font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                                  {r.matched_mac || "Unknown"}
+                                  {r.matched_mac && r.matched_mac !== "Unknown" ? r.matched_mac : "N/A"}
                                 </div>
                                 <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate">
-                                  {r.vendor || "Unknown OUI"}
+                                  {r.vendor && r.vendor !== "Unknown" && r.vendor !== "Unknown Vendor"
+                                    ? r.vendor
+                                    : "N/A"}
                                 </div>
                               </div>
 
@@ -370,7 +372,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                                   <span>Endpoint</span>
                                 </div>
                                 <div className="mt-1 text-xs font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                                  {r.matched_hostname || r.matched_ip || "Unresolved IP"}
+                                  {r.matched_hostname || r.matched_ip || "N/A"}
                                 </div>
                                 <div className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8] truncate">
                                   {[
@@ -548,7 +550,7 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                   required
                   value={l3DestIp}
                   onChange={(e) => setL3DestIp(e.target.value)}
-                  placeholder="10.20.40.15 or db-srv-01"
+                  placeholder="Enter destination IPv4 or hostname"
                   className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
                 />
               </div>
@@ -638,20 +640,20 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                             <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">{hop.ip}</div>
                           </td>
                           <td className="px-3 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
-                            {hop.matched_route_cidr || "-"}
+                            {hop.matched_route_cidr || "N/A"}
                           </td>
                           <td className="px-3 py-2.5 text-slate-500 dark:text-[#94A3B8]">
-                            {hop.route_protocol || "-"}
+                            {hop.route_protocol || "N/A"}
                           </td>
                           <td className="px-3 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
-                            {hop.egress_interface || "-"}
+                            {hop.egress_interface || "N/A"}
                           </td>
                           <td className="px-3 py-2.5 text-slate-600 dark:text-[#94A3B8]">
                             {hop.next_hop_ip || "direct"}
                             {hop.arp_mac ? ` · ${hop.arp_mac}` : ""}
                           </td>
                           <td className="px-3 py-2.5 text-slate-600 dark:text-[#94A3B8]">
-                            {hop.rtt_ms !== null && hop.rtt_ms !== undefined ? `${hop.rtt_ms.toFixed(1)} ms` : "-"}
+                            {hop.rtt_ms !== null && hop.rtt_ms !== undefined ? `${hop.rtt_ms.toFixed(1)} ms` : "N/A"}
                           </td>
                         </tr>
                       ))}
@@ -669,7 +671,10 @@ export const PortTracerView: React.FC<PortTracerViewProps> = ({
                     <div className="font-mono text-slate-700 dark:text-[#E2E8F0] mt-0.5">
                       {l3Result.l2_destination_port.switch_name} · Port {l3Result.l2_destination_port.port_name} · VLAN{" "}
                       {l3Result.l2_destination_port.vlan_id ?? 1} · MAC{" "}
-                      {l3Result.l2_destination_port.matched_mac || "Unknown"}
+                      {l3Result.l2_destination_port.matched_mac &&
+                      l3Result.l2_destination_port.matched_mac !== "Unknown"
+                        ? l3Result.l2_destination_port.matched_mac
+                        : "N/A"}
                     </div>
                   </div>
                   {onOpenAssetDrawer && (

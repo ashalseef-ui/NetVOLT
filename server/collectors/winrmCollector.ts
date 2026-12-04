@@ -402,27 +402,20 @@ export function buildWindowsInventoryScript(targetIp: string): string {
   }
   const isLocal =
     targetIp === "127.0.0.1" || targetIp.toLowerCase() === os.hostname().toLowerCase();
-  const cimSessionBlock = isLocal
-    ? `$sess = $null`
-    : `$secPass = ConvertTo-SecureString $env:NETVOLT_WINRM_PASS -AsPlainText -Force
-$cred = New-Object System.Management.Automation.PSCredential ($env:NETVOLT_WINRM_USER, $secPass)
-$sess = New-CimSession -ComputerName $env:NETVOLT_WINRM_TARGET -Credential $cred -ErrorAction Stop`;
 
-  const cimArg = isLocal ? "" : "-CimSession $sess";
-  return `
+  const inventoryBody = `
 $ErrorActionPreference = 'SilentlyContinue'
-${cimSessionBlock}
-$cs = Get-CimInstance Win32_ComputerSystem ${cimArg} | Select-Object -First 1
-$os = Get-CimInstance Win32_OperatingSystem ${cimArg} | Select-Object -First 1
-$bios = Get-CimInstance Win32_BIOS ${cimArg} | Select-Object -First 1
-$bb = Get-CimInstance Win32_BaseBoard ${cimArg} | Select-Object -First 1
-$cpus = @(Get-CimInstance Win32_Processor ${cimArg} | ForEach-Object { @{ name=$_.Name; cores=$_.NumberOfCores; clockMhz=$_.MaxClockSpeed } })
-$disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" ${cimArg} | ForEach-Object { @{ name=$_.DeviceID; sizeBytes=[int64]$_.Size; freeBytes=[int64]$_.FreeSpace; model=$_.VolumeName } })
+$cs = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1
+$os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
+$bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
+$bb = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
+$cpus = @(Get-CimInstance Win32_Processor | ForEach-Object { @{ name=$_.Name; cores=$_.NumberOfCores; clockMhz=$_.MaxClockSpeed } })
+$disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { @{ name=$_.DeviceID; sizeBytes=[int64]$_.Size; freeBytes=[int64]$_.FreeSpace; model=$_.VolumeName } })
 $netStats = @{}; Get-NetAdapterStatistics | ForEach-Object { $netStats[$_.ifIndex] = $_ }
 $netIps = @{}; Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -ne '127.0.0.1' } | ForEach-Object { if (-not $netIps.ContainsKey($_.InterfaceIndex)) { $netIps[$_.InterfaceIndex] = $_ } }
 $netIfs = @{}; Get-NetIPInterface -AddressFamily IPv4 | ForEach-Object { $netIfs[$_.InterfaceIndex] = $_ }
 $netAdapters = @{}; Get-NetAdapter | ForEach-Object { $netAdapters[$_.ifIndex] = $_ }
-$nics = @(Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" ${cimArg} | ForEach-Object {
+$nics = @(Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" | ForEach-Object {
   $idx = [int]$_.InterfaceIndex
   $st = $netStats[$idx]
   $ip = $netIps[$idx]
@@ -483,6 +476,50 @@ if ($os.LastBootUpTime) { $span = (Get-Date) - $os.LastBootUpTime; $upStr = "$($
   scheduledTasks = $tasks
   ghostRuntimes = $ghosts
 } | ConvertTo-Json -Depth 5 -Compress
+`.trim();
+
+  if (isLocal) {
+    return inventoryBody;
+  }
+
+  return `
+$ErrorActionPreference = 'SilentlyContinue'
+$secPass = ConvertTo-SecureString $env:NETVOLT_WINRM_PASS -AsPlainText -Force
+$cred = New-Object System.Management.Automation.PSCredential ($env:NETVOLT_WINRM_USER, $secPass)
+$sb = {
+${inventoryBody}
+}
+$invoked = $false
+try {
+  $res = Invoke-Command -ComputerName $env:NETVOLT_WINRM_TARGET -Credential $cred -ScriptBlock $sb -ErrorAction Stop
+  if ($res) { $res; $invoked = $true }
+} catch {
+  $invoked = $false
+}
+if (-not $invoked) {
+  $sess = $null
+  try {
+    $sess = New-CimSession -ComputerName $env:NETVOLT_WINRM_TARGET -Credential $cred -ErrorAction Stop
+    $cs = Get-CimInstance Win32_ComputerSystem -CimSession $sess | Select-Object -First 1
+    $os = Get-CimInstance Win32_OperatingSystem -CimSession $sess | Select-Object -First 1
+    $bios = Get-CimInstance Win32_BIOS -CimSession $sess | Select-Object -First 1
+    $bb = Get-CimInstance Win32_BaseBoard -CimSession $sess | Select-Object -First 1
+    $cpus = @(Get-CimInstance Win32_Processor -CimSession $sess | ForEach-Object { @{ name=$_.Name; cores=$_.NumberOfCores; clockMhz=$_.MaxClockSpeed } })
+    $disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -CimSession $sess | ForEach-Object { @{ name=$_.DeviceID; sizeBytes=[int64]$_.Size; freeBytes=[int64]$_.FreeSpace; model=$_.VolumeName } })
+    $nics = @(Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" -CimSession $sess | ForEach-Object { @{ name=$_.Name; mac=$_.MACAddress; speedMbps=$(if($_.Speed){[math]::Round($_.Speed/1000000)}else{$null}); ifIndex=[int]$_.InterfaceIndex } })
+    $upStr = ""
+    if ($os.LastBootUpTime) { $span = (Get-Date) - $os.LastBootUpTime; $upStr = "$($span.Days)d $($span.Hours)h $($span.Minutes)m" }
+    @{
+      hostname = $cs.Name; domain = $cs.Domain; osCaption = $os.Caption; osVersion = $os.Version; osBuild = $os.BuildNumber; osArchitecture = $os.OSArchitecture; uptime = $upStr
+      manufacturer = $cs.Manufacturer; model = $cs.Model; serialNumber = $bios.SerialNumber; biosVersion = $bios.SMBIOSBIOSVersion
+      baseboard = $(if($bb){@{ manufacturer=$bb.Manufacturer; product=$bb.Product; serialNumber=$bb.SerialNumber }}else{$null})
+      memoryBytes = [int64]$cs.TotalPhysicalMemory; cpus = $cpus; disks = $disks; nics = $nics
+      routes = @(); arp = @(); software = @(); hotfixes = @(); services = @(); sockets = @(); scheduledTasks = @(); ghostRuntimes = @()
+    } | ConvertTo-Json -Depth 5 -Compress
+  } finally {
+    if ($sess) { Remove-CimSession $sess -ErrorAction SilentlyContinue }
+  }
+}
 `.trim();
 }
 

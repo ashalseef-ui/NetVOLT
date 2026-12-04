@@ -11,7 +11,7 @@ so the NetVOLT Web UI can scan your private subnets directly from your browser.
 Usage:
   python3 netvolt_agent.py
   python3 netvolt_agent.py --port 8765
-  python3 netvolt_agent.py --scan 10.10.102.0/24 --out scan.json
+  python3 netvolt_agent.py --scan <cidr> --out scan.json
 """
 
 import argparse
@@ -121,15 +121,15 @@ def now_iso():
 
 
 def lookup_vendor(mac):
-    if not mac or mac == "Unknown":
-        return "Unknown"
+    if not mac or mac in ("Unknown", "N/A"):
+        return "N/A"
     norm = mac.strip().upper().replace("-", ":")
     prefix = norm[:8]
     if prefix in OUI_MAP:
         return OUI_MAP[prefix]
     if len(norm) > 1 and norm[1] in ("2", "6", "A", "E"):
         return "Locally Administered / Private MAC"
-    return "Unknown Vendor"
+    return "N/A"
 
 
 def get_primary_local_ip():
@@ -490,7 +490,7 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
 
         if "ports" in methods or "nmap" in methods:
             if ports:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(ports))) as ppool:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(ports))) as ppool:
                     results = list(ppool.map(lambda p: probe_tcp_port(ip, p), ports))
                 open_ports = sorted([r for r in results if r], key=lambda x: x["port"])
                 if open_ports:
@@ -504,15 +504,16 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
                 sources.append("local-snmp")
 
         if alive:
-            hostname = reverse_dns(ip) or (snmp_info.get("sysName") if snmp_info else None) or ip
+            resolved_name = reverse_dns(ip) or (snmp_info.get("sysName") if snmp_info else None) or ""
+            hostname = resolved_name if resolved_name and resolved_name != ip else ""
 
         with lock:
             if alive:
                 discovered[ip] = {
                     "ip": ip,
                     "hostname": hostname,
-                    "mac": "Unknown",
-                    "vendor": "Unknown",
+                    "mac": "N/A",
+                    "vendor": "N/A",
                     "state": "up",
                     "latency_ms": latency,
                     "open_ports": open_ports,
@@ -529,7 +530,10 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
             scan["progress"] = min(95, max(5, int((scan["hosts_scanned"] / max(1, len(ips))) * 90)))
             scan["stage"] = f"Checked {scan['hosts_scanned']}/{len(ips)} hosts ({len(discovered)} responsive)"
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(32, max(1, len(ips)))) as pool:
+        if len(ips) > 16:
+            time.sleep(0.015)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(12, max(1, len(ips)))) as pool:
         list(pool.map(probe_one, ips))
 
     arp_table = read_os_arp_table()
@@ -546,9 +550,10 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
         ip_set = set(ips)
         for ip, mac in arp_table.items():
             if ip in ip_set and ip not in discovered:
+                rev = reverse_dns(ip) or ""
                 discovered[ip] = {
                     "ip": ip,
-                    "hostname": reverse_dns(ip) or ip,
+                    "hostname": rev if rev != ip else "",
                     "mac": mac,
                     "vendor": lookup_vendor(mac),
                     "state": "up",
@@ -687,7 +692,7 @@ class AgentHandler(BaseHTTPRequestHandler):
     <p>Local IP: <strong>{local_ip}</strong> &middot; Suggested Subnet: <strong>{suggested}</strong> &middot; Host: <strong>{socket.gethostname()}</strong></p>
     <p>Return to your NetVOLT web tab, paste your Agent Token, and run a local LAN scan. You can also run a quick local scan directly below:</p>
     <div class="row">
-      <input id="target" value="{suggested}" placeholder="10.10.102.0/24" />
+      <input id="target" value="{suggested}" placeholder="Enter target CIDR or IP" />
       <button onclick="runScan()">Scan Local Network</button>
       <button id="dlBtn" style="display:none;background:#1e293b" onclick="downloadJson()">Download scan.json</button>
     </div>

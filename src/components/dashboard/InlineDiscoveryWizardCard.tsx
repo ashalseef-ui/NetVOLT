@@ -71,7 +71,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
   const defaultTarget = useMemo(() => {
     if (externalNics[0]?.cidr) return externalNics[0].cidr;
     if (subnets[0]?.cidr) return subnets[0].cidr;
-    return "192.168.1.0/24";
+    return "";
   }, [externalNics, subnets]);
 
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(2);
@@ -215,7 +215,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                   setTargetDirty(true);
                   setTargetInput(e.target.value);
                 }}
-                placeholder="192.168.1.0/24"
+                placeholder="Enter IPv4 CIDR or host range"
                 className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-900 dark:text-[#F8FAFC]"
               />
               {externalNics.length > 0 && (
@@ -314,7 +314,7 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 dark:text-[#94A3B8]">Target:</span>
                 <span className="font-mono text-slate-900 dark:text-[#F8FAFC] truncate max-w-[170px]">
-                  {targetInput}
+                  {targetInput || "N/A"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">

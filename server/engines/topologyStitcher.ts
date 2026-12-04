@@ -27,8 +27,8 @@ export class TopologyStitcher {
 
     for (const a of allAssets) {
       byIp.set(a.ip, a);
-      if (a.hostname) byHostname.set(a.hostname.toLowerCase().split(".")[0], a);
-      if (a.mac && a.mac !== "Unknown") byMac.set(a.mac.toUpperCase(), a);
+      if (a.hostname && a.hostname !== a.ip) byHostname.set(a.hostname.toLowerCase().split(".")[0], a);
+      if (a.mac && a.mac !== "Unknown" && a.mac !== "N/A") byMac.set(a.mac.toUpperCase(), a);
     }
     for (const iface of allInterfaces) {
       const owner = allAssets.find((a) => a.id === iface.asset_id);
@@ -36,10 +36,17 @@ export class TopologyStitcher {
       if (iface.ip_address && isValidIPv4(iface.ip_address) && !byIp.has(iface.ip_address)) {
         byIp.set(iface.ip_address, owner);
       }
-      if (iface.mac && !byMac.has(iface.mac.toUpperCase())) {
+      if (iface.mac && iface.mac !== "Unknown" && iface.mac !== "N/A" && !byMac.has(iface.mac.toUpperCase())) {
         byMac.set(iface.mac.toUpperCase(), owner);
       }
     }
+
+    const existingLinks = this.networkRepo.listTopologyLinks();
+    const hasDirectedProtoLink = (srcId: string, dstId: string, proto: TopologyProtocol) =>
+      existingLinks.some(
+        (l) => l.source_asset_id === srcId && l.target_asset_id === dstId && l.protocol === proto
+      );
+    const seenNeighborPair = new Set<string>();
 
     const interfaces = allInterfaces.filter((i) => i.asset_id === sourceAsset.id);
     const ifByIndex = new Map(interfaces.map((i) => [i.if_index, i]));
@@ -64,6 +71,16 @@ export class TopologyStitcher {
           i.description.toLowerCase() === n.remotePortDesc.toLowerCase()
       );
       if (targetIf) uplinkIfIds.push(targetIf.id);
+
+      const undirectedKey = `LLDP:${[sourceAsset.id, target.id].sort().join("<->")}`;
+      if (
+        seenNeighborPair.has(undirectedKey) ||
+        (!hasDirectedProtoLink(sourceAsset.id, target.id, "LLDP") &&
+          hasDirectedProtoLink(target.id, sourceAsset.id, "LLDP"))
+      ) {
+        continue;
+      }
+      seenNeighborPair.add(undirectedKey);
 
       const isSwitchSwitch =
         (sourceAsset.role === "switch" || sourceAsset.role === "router") &&
@@ -110,6 +127,16 @@ export class TopologyStitcher {
       const targetIf = targetIfs.find(
         (i) => i.name.toLowerCase() === c.remotePort.toLowerCase() || i.description.toLowerCase() === c.remotePort.toLowerCase()
       );
+
+      const undirectedKey = `CDP:${[sourceAsset.id, target.id].sort().join("<->")}`;
+      if (
+        seenNeighborPair.has(undirectedKey) ||
+        (!hasDirectedProtoLink(sourceAsset.id, target.id, "CDP") &&
+          hasDirectedProtoLink(target.id, sourceAsset.id, "CDP"))
+      ) {
+        continue;
+      }
+      seenNeighborPair.add(undirectedKey);
 
       const noteParts: string[] = [];
       if (c.remotePlatform) noteParts.push(c.remotePlatform);

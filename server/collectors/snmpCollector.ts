@@ -39,7 +39,7 @@ export async function walkSnmpDevice(
 
     const walked: SnmpWalkVarbind[] = [...sysVarbinds];
     const queue = [...DEEP_WALK_SUBTREE_OIDS];
-    const workers = Array.from({ length: 4 }, async () => {
+    const workers = Array.from({ length: 2 }, async () => {
       while (queue.length > 0) {
         const base = queue.shift();
         if (!base) break;

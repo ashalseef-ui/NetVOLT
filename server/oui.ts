@@ -217,14 +217,14 @@ const OUI_MAP: Record<string, string> = {
 };
 
 export function isPrivateRandomizedMac(mac: string): boolean {
-  if (!mac || mac === "Unknown") return false;
+  if (!mac || mac === "Unknown" || mac === "N/A") return false;
   const normalized = mac.trim().toUpperCase().replace(/-/g, ":");
   const secondChar = normalized[1];
   return Boolean(secondChar && ["2", "6", "A", "E"].includes(secondChar));
 }
 
 export function lookupMacVendor(mac: string): string {
-  if (!mac || mac === "Unknown") return "Unknown";
+  if (!mac || mac === "Unknown" || mac === "N/A") return "N/A";
   const normalized = mac.trim().toUpperCase().replace(/-/g, ":");
   const prefix = normalized.slice(0, 8);
   if (OUI_MAP[prefix]) return OUI_MAP[prefix];
@@ -232,5 +232,5 @@ export function lookupMacVendor(mac: string): string {
   if (isPrivateRandomizedMac(normalized)) {
     return "Private / Randomized Wi-Fi MAC";
   }
-  return "Unknown Vendor";
+  return "N/A";
 }

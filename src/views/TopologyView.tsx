@@ -1299,7 +1299,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                                 iface.media_type || null,
                               ]
                                 .filter(Boolean)
-                                .join(" · ") || "-"}
+                                .join(" · ") || "N/A"}
                             </td>
                             <td
                               className={`px-4 py-2.5 ${
@@ -1315,16 +1315,16 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                             <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
                               {iface.poe_power_mw !== null && iface.poe_power_mw !== undefined
                                 ? `${(iface.poe_power_mw / 1000).toFixed(1)} W`
-                                : iface.poe_status || "-"}
+                                : iface.poe_status || "N/A"}
                             </td>
                             <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
                               {iface.optical_rx_dbm !== null && iface.optical_rx_dbm !== undefined
-                                ? `${iface.optical_rx_dbm.toFixed(1)} / ${iface.optical_tx_dbm?.toFixed(1) ?? "-"} dBm${
+                                ? `${iface.optical_rx_dbm.toFixed(1)} / ${iface.optical_tx_dbm?.toFixed(1) ?? "N/A"} dBm${
                                     iface.optical_temp_c !== null && iface.optical_temp_c !== undefined
                                       ? ` · ${iface.optical_temp_c.toFixed(0)}°C`
                                       : ""
                                   }`
-                                : "-"}
+                                : "N/A"}
                             </td>
                           </tr>
                         );
@@ -1362,7 +1362,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                             </div>
                             <StatusLabel
                               tone={stp.is_root ? "accent" : "nominal"}
-                              label={stp.is_root ? "STP Root" : `Pri ${stp.priority ?? "-"}`}
+                              label={stp.is_root ? "STP Root" : `Pri ${stp.priority ?? "N/A"}`}
                             />
                           </div>
                         );
@@ -1410,10 +1410,10 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                                 </button>
                               </td>
                               <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
-                                {v.untagged_ports.length > 0 ? v.untagged_ports.join(", ") : "-"}
+                                {v.untagged_ports.length > 0 ? v.untagged_ports.join(", ") : "N/A"}
                               </td>
                               <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
-                                {v.tagged_ports.length > 0 ? v.tagged_ports.join(", ") : "-"}
+                                {v.tagged_ports.length > 0 ? v.tagged_ports.join(", ") : "N/A"}
                               </td>
                             </tr>
                           );
@@ -1449,10 +1449,10 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                                 ? sub.gateway_name && sub.gateway_name !== sub.gateway_ip
                                   ? `${sub.gateway_name} (${sub.gateway_ip})`
                                   : sub.gateway_ip
-                                : "-"}
+                                : "N/A"}
                             </td>
                             <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
-                              {sub.vlan_ids.length > 0 ? sub.vlan_ids.map((id) => `V${id}`).join(", ") : "-"}
+                              {sub.vlan_ids.length > 0 ? sub.vlan_ids.map((id) => `V${id}`).join(", ") : "N/A"}
                             </td>
                             <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">{sub.host_count}</td>
                             <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">{sub.interface_count}</td>
@@ -1496,7 +1496,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                                 {peer.protocol}
                               </td>
                               <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
-                                {peer.neighbor_ip || "-"}
+                                {peer.neighbor_ip || "N/A"}
                                 {peer.neighbor_id && peer.neighbor_id !== peer.neighbor_ip ? ` (${peer.neighbor_id})` : ""}
                               </td>
                               <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
@@ -1504,7 +1504,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                                   ? `AS${peer.remote_as}`
                                   : peer.vrid
                                   ? `VRID ${peer.vrid}`
-                                  : peer.area_id || "-"}
+                                  : peer.area_id || "N/A"}
                               </td>
                               <td className="px-4 py-2.5 font-sans">
                                 <StatusLabel
@@ -1563,7 +1563,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                                 {r.next_hop || "direct"}
                               </td>
                               <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
-                                {r.interface_name || "-"}
+                                {r.interface_name || "N/A"}
                               </td>
                               <td className="px-4 py-2.5 text-slate-600 dark:text-[#94A3B8]">{r.protocol}</td>
                               <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">{r.metric ?? 0}</td>

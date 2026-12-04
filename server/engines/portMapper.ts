@@ -78,11 +78,11 @@ export class PortMapper {
       }
     >();
     for (const a of assets) {
-      if (a.mac && a.mac !== "Unknown") {
+      if (a.mac && a.mac !== "Unknown" && a.mac !== "N/A") {
         macToInfo.set(a.mac.toUpperCase(), {
           ip: a.ip,
           hostname: a.hostname,
-          vendor: a.vendor,
+          vendor: a.vendor && a.vendor !== "Unknown" ? a.vendor : "N/A",
           serial_number: a.serial_number || "",
           asset_tag: a.asset_tag || "",
         });
@@ -212,7 +212,7 @@ export class PortMapper {
 
     const macToHost = new Map<string, { ip: string | null; hostname: string | null }>();
     for (const a of assets) {
-      if (a.mac && a.mac !== "Unknown") {
+      if (a.mac && a.mac !== "Unknown" && a.mac !== "N/A") {
         macToHost.set(a.mac.toUpperCase(), { ip: a.ip, hostname: a.hostname });
       }
     }

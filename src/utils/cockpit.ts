@@ -123,3 +123,14 @@ export function deleteSavedFilterPreset(
     return [];
   }
 }
+
+export function clearCockpitLocalCache(): void {
+  try {
+    localStorage.removeItem(RECENT_ASSETS_KEY);
+    localStorage.removeItem(SAVED_FILTERS_KEY);
+    localStorage.removeItem("netvolt_recent_traces");
+  } catch {
+    // ignore storage errors
+  }
+}
+

@@ -172,12 +172,22 @@ export class AssetsRepo {
         model: provSource,
         serial_number: provSource,
       };
+      const cleanHost = patch.hostname && patch.hostname.trim() !== ip ? patch.hostname.trim() : "";
+      const cleanMac =
+        patch.mac && patch.mac !== "Unknown" && patch.mac !== "N/A" ? patch.mac : "N/A";
+      const cleanVendor =
+        patch.vendor &&
+        patch.vendor !== "Unknown" &&
+        patch.vendor !== "Unknown Vendor" &&
+        patch.vendor !== "N/A"
+          ? patch.vendor
+          : "N/A";
       const newAsset: Asset = {
         id,
         ip,
-        hostname: sanitizeNetworkText(patch.hostname || ip, 128),
-        mac: patch.mac && patch.mac !== "Unknown" ? patch.mac : "Unknown",
-        vendor: sanitizeNetworkText(patch.vendor || "Unknown", 128),
+        hostname: sanitizeNetworkText(cleanHost, 128),
+        mac: cleanMac,
+        vendor: sanitizeNetworkText(cleanVendor, 128),
         role: patch.role || "unknown",
         os_family: sanitizeNetworkText(patch.os_family || "", 64),
         os_version: sanitizeNetworkText(patch.os_version || "", 128),
@@ -215,7 +225,8 @@ export class AssetsRepo {
     const pick = <K extends keyof Asset>(
       field: K,
       incoming: Asset[K] | undefined | null,
-      isMeaningful = (v: any) => Boolean(v) && v !== "Unknown" && v !== "unknown"
+      isMeaningful = (v: any) =>
+        Boolean(v) && v !== "Unknown" && v !== "unknown" && v !== "Unknown Vendor" && v !== "N/A"
     ): Asset[K] => {
       if (prov[String(field)] === "user") {
         return existing[field];
@@ -282,12 +293,16 @@ export class AssetsRepo {
     const updated: Asset = {
       ...existing,
       hostname: sanitizeNetworkText(
-        pick("hostname", patch.hostname, (v) => Boolean(v) && v !== ip),
+        pick("hostname", patch.hostname, (v) => Boolean(v) && v !== ip && v !== "N/A"),
         128
       ),
       mac: pick("mac", patch.mac),
       vendor: sanitizeNetworkText(
-        pick("vendor", patch.vendor, (v) => Boolean(v) && v !== "Unknown" && v !== "Unknown Vendor"),
+        pick(
+          "vendor",
+          patch.vendor,
+          (v) => Boolean(v) && v !== "Unknown" && v !== "Unknown Vendor" && v !== "N/A"
+        ),
         128
       ),
       role: pick("role", patch.role),
@@ -335,7 +350,8 @@ export class AssetsRepo {
 
     const prov = { ...asset.provenance };
     if (updates.hostname !== undefined) {
-      asset.hostname = sanitizeNetworkText(updates.hostname, 128) || asset.ip;
+      const cleaned = sanitizeNetworkText(updates.hostname, 128);
+      asset.hostname = cleaned === "N/A" ? "" : cleaned;
       prov.hostname = "user";
     }
     if (updates.role !== undefined) {

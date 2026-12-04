@@ -92,7 +92,7 @@ export async function probeAndAuditHost(
   const [pRes, tcpRes, udpPair] = await Promise.all([
     runIcmp ? pingHost(ip, 1) : Promise.resolve(null),
     runTcp
-      ? scanTcpPorts(ip, effectivePorts, Math.max(effectivePorts.length, 64), 850)
+      ? scanTcpPorts(ip, effectivePorts, Math.min(effectivePorts.length, 10), 850)
       : Promise.resolve([]),
     runUdp
       ? Promise.all([runUdpDiscoveryProbes(ip), probeIndustrialUdp(ip)])
@@ -118,7 +118,26 @@ export async function probeAndAuditHost(
     hostname = hostname || nmapHit.hostname;
     mac = mac || nmapHit.mac;
     vendor = vendor || nmapHit.vendor;
-    if (nmapHit.ports.length > 0) openPorts = nmapHit.ports;
+    if (nmapHit.ports.length > 0) {
+      const mergedPorts = new Map<string, OpenPort>();
+      for (const p of openPorts) {
+        mergedPorts.set(`${p.protocol}:${p.port}`, p);
+      }
+      for (const np of nmapHit.ports) {
+        const key = `${np.protocol}:${np.port}`;
+        const prev = mergedPorts.get(key);
+        mergedPorts.set(key, {
+          ...prev,
+          ...np,
+          product: np.product || prev?.product,
+          banner: prev?.banner || np.banner,
+          tlsSubject: prev?.tlsSubject || np.tlsSubject,
+          tlsIssuer: prev?.tlsIssuer || np.tlsIssuer,
+          tlsExpiresAt: prev?.tlsExpiresAt || np.tlsExpiresAt,
+        });
+      }
+      openPorts = Array.from(mergedPorts.values()).sort((a, b) => a.port - b.port);
+    }
     sources.push("nmap");
   }
 
@@ -265,15 +284,20 @@ export async function probeAndAuditHost(
   }
 
   if (!hostname) hostname = await reverseLookupIp(ip);
-  if (mac && (!vendor || vendor === "Unknown" || vendor === "Unknown Vendor")) {
+  if (hostname && hostname.trim() === ip) hostname = undefined;
+  if (mac && (!vendor || vendor === "Unknown" || vendor === "Unknown Vendor" || vendor === "N/A")) {
     vendor = lookupMacVendor(mac);
   }
   if (!role || role === "unknown") {
     role = inferRoleFromPorts(openPorts, hostname, vendor || manufacturer, osFamily);
   }
 
+  const dedupedIndustrial = Array.from(
+    new Map(industrialRecords.map((rec) => [`${rec.protocol}:${rec.port}`, rec])).values()
+  );
+
   let asset = ctx.assetsRepo.mergeDiscoveredAsset(ip, {
-    hostname: hostname || ip,
+    hostname: hostname || "",
     mac,
     vendor,
     role,
@@ -288,7 +312,7 @@ export async function probeAndAuditHost(
     state: "up",
     latency_ms: latencyMs,
     open_ports: openPorts,
-    industrial_info: industrialRecords,
+    industrial_info: dedupedIndustrial,
     snmp: snmpWalk?.reachable ? snmpWalk.system : undefined,
     sourceMethod: sources.join("+") || "probe",
   });
@@ -509,6 +533,16 @@ export function inferRoleFromPorts(
   }
 
   if (portNums.has(3389) || portNums.has(5985) || portNums.has(5986)) return "workstation";
-  if (portNums.has(22) || portNums.has(80) || portNums.has(443) || portNums.has(5432) || portNums.has(3306)) return "server";
+  if (
+    portNums.has(22) ||
+    portNums.has(1433) ||
+    portNums.has(1521) ||
+    portNums.has(3306) ||
+    portNums.has(5432) ||
+    portNums.has(6379) ||
+    portNums.has(27017)
+  ) {
+    return "server";
+  }
   return "unknown";
 }

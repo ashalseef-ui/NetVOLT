@@ -17,10 +17,10 @@ function toMatchedAsset(a: Asset, reason?: string): AiQueryMatchedAsset {
   return {
     id: a.id,
     ip: a.ip,
-    hostname: a.hostname || a.ip,
+    hostname: a.hostname && a.hostname !== a.ip ? a.hostname : a.ip,
     role: a.role,
-    vendor: a.vendor || "Unknown",
-    os: a.os_version || a.os_family || "Unknown OS",
+    vendor: a.vendor && a.vendor !== "Unknown" && a.vendor !== "Unknown Vendor" ? a.vendor : "N/A",
+    os: a.os_version || a.os_family || "N/A",
     state: a.state,
     reason,
   };
@@ -43,7 +43,7 @@ function getSecurityFlagsForAsset(a: Asset, ghostAssetIds: Set<string>): string[
   if (ghostAssetIds.has(a.id)) {
     flags.push("Unmanaged runtime or scheduled artifact detected");
   }
-  if (a.role === "unknown" && a.vendor === "Unknown") {
+  if (a.role === "unknown" && (!a.vendor || a.vendor === "Unknown" || a.vendor === "N/A")) {
     flags.push("Unclassified asset (unknown role & vendor)");
   }
   return flags;
@@ -82,7 +82,7 @@ export class AiAdvisorService {
     const insights: AiInsightSummary[] = [];
 
     const unknownDevices = assets.filter(
-      (a) => a.role === "unknown" || !a.vendor || a.vendor === "Unknown"
+      (a) => a.role === "unknown" || !a.vendor || a.vendor === "Unknown" || a.vendor === "N/A"
     );
     if (unknownDevices.length > 0) {
       insights.push({
@@ -222,6 +222,7 @@ export class AiAdvisorService {
           a.role === "unknown" ||
           !a.vendor ||
           a.vendor === "Unknown" ||
+          a.vendor === "N/A" ||
           (!a.os_version && !a.os_family)
       );
       if (matches.length === 0) {
@@ -240,10 +241,10 @@ export class AiAdvisorService {
         matched_assets: matches.slice(0, 12).map((a) =>
           toMatchedAsset(
             a,
-            a.vendor === "Unknown"
-              ? "Unknown Vendor"
+            !a.vendor || a.vendor === "Unknown" || a.vendor === "N/A"
+              ? "Vendor N/A"
               : !a.os_version
-              ? "Unknown OS"
+              ? "OS N/A"
               : `${a.role} device`
           )
         ),

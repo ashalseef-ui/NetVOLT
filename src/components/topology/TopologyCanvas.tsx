@@ -626,12 +626,18 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[#94A3B8]">Vendor:</span>
-              <span className="text-[#E2E8F0] truncate max-w-[130px]">{floatingAsset.vendor || "Unknown"}</span>
+              <span className="text-[#E2E8F0] truncate max-w-[130px]">
+                {floatingAsset.vendor &&
+                floatingAsset.vendor !== "Unknown" &&
+                floatingAsset.vendor !== "Unknown Vendor"
+                  ? floatingAsset.vendor
+                  : "N/A"}
+              </span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[#94A3B8]">Model:</span>
               <span className="text-[#E2E8F0] truncate max-w-[130px]">
-                {floatingAsset.model || floatingAsset.os_family || floatingAsset.role}
+                {floatingAsset.model || floatingAsset.os_family || floatingAsset.os_version || "N/A"}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -645,7 +651,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
               <span className="font-mono text-[#22D3EE] tabular-nums truncate max-w-[130px]">
                 {floatingMeta && floatingMeta.vlansList.length > 0
                   ? floatingMeta.vlansList.join(",")
-                  : "—"}
+                  : "N/A"}
               </span>
             </div>
           </div>

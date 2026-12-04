@@ -74,7 +74,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const vendorSlices = useMemo(() => {
     const counts = new Map<string, number>();
     for (const a of assets) {
-      const v = a.vendor && a.vendor !== "Unknown" ? a.vendor : "Unknown Vendor";
+      const v =
+        a.vendor && a.vendor !== "Unknown" && a.vendor !== "Unknown Vendor" && a.vendor !== "N/A"
+          ? a.vendor
+          : "N/A";
       counts.set(v, (counts.get(v) || 0) + 1);
     }
     const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
@@ -94,7 +97,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const osSlices = useMemo(() => {
     const counts = new Map<string, number>();
     for (const a of assets) {
-      const os = a.os_family || a.os_version || "Unknown OS";
+      const os = a.os_family || a.os_version || "N/A";
       counts.set(os, (counts.get(os) || 0) + 1);
     }
     const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);

@@ -231,7 +231,10 @@ export class L3PathTracer {
             route_protocol: "destination",
             next_hop_ip: destIp,
             metric: 0,
-            arp_mac: finalAsset.mac !== "Unknown" ? finalAsset.mac : arp?.mac_address || null,
+            arp_mac:
+              finalAsset.mac && finalAsset.mac !== "Unknown" && finalAsset.mac !== "N/A"
+                ? finalAsset.mac
+                : arp?.mac_address || null,
             notes: "Destination asset reached",
           });
         }

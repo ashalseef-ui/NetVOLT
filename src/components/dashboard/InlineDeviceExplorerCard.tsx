@@ -52,7 +52,9 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
           a.state === "down" ||
           a.role === "unknown" ||
           !a.vendor ||
-          a.vendor === "Unknown";
+          a.vendor === "Unknown" ||
+          a.vendor === "Unknown Vendor" ||
+          a.vendor === "N/A";
         if (!isIssue) return false;
       }
       if (!q) return true;
@@ -206,7 +208,12 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
                 {pageItems.map((a) => {
                   const isUp = a.state === "up";
-                  const isUnknown = a.role === "unknown" || !a.vendor || a.vendor === "Unknown";
+                  const isUnknown =
+                    a.role === "unknown" ||
+                    !a.vendor ||
+                    a.vendor === "Unknown" ||
+                    a.vendor === "Unknown Vendor" ||
+                    a.vendor === "N/A";
                   return (
                     <tr
                       key={a.id}
@@ -231,7 +238,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                         </span>
                       </td>
                       <td className="py-2 px-2 font-medium text-slate-900 dark:text-[#F8FAFC] truncate max-w-[160px]">
-                        {a.hostname || a.ip}
+                        {a.hostname && a.hostname !== a.ip ? a.hostname : "N/A"}
                         {groupByRole && (
                           <span className="ml-1.5 text-[10px] font-mono text-cyan-600 dark:text-[#22D3EE]">
                             ({a.role})
@@ -242,10 +249,10 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                         {a.ip}
                       </td>
                       <td className="py-2 px-2 text-slate-600 dark:text-[#94A3B8] truncate max-w-[120px]">
-                        {a.vendor || "Unknown"}
+                        {a.vendor && a.vendor !== "Unknown" && a.vendor !== "Unknown Vendor" ? a.vendor : "N/A"}
                       </td>
                       <td className="py-2 px-2 text-slate-600 dark:text-[#94A3B8] truncate max-w-[120px]">
-                        {a.os_family || a.os_version || a.role}
+                        {a.os_family || a.os_version || "N/A"}
                       </td>
                       <td className="py-2 pl-2 text-right font-mono tabular-nums text-slate-500 dark:text-[#64748B] whitespace-nowrap">
                         {formatRelativeSeen(a.last_seen)}
@@ -267,7 +274,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-xs text-slate-900 dark:text-[#F8FAFC] truncate">
-                    {a.hostname || a.ip}
+                    {a.hostname && a.hostname !== a.ip ? a.hostname : "N/A"}
                   </span>
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
@@ -279,7 +286,8 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                   {a.ip} · {a.role}
                 </div>
                 <div className="text-[10px] text-slate-500 dark:text-[#94A3B8] truncate">
-                  {a.vendor || "Unknown"} · {a.os_family || "Unknown OS"}
+                  {a.vendor && a.vendor !== "Unknown" && a.vendor !== "Unknown Vendor" ? a.vendor : "N/A"} ·{" "}
+                  {a.os_family || a.os_version || "N/A"}
                 </div>
               </button>
             ))}

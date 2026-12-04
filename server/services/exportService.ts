@@ -62,32 +62,41 @@ export class ExportService {
       "LastSeen",
     ].join(",");
 
+    const na = (val: string | number | null | undefined): string => {
+      if (val === null || val === undefined) return "N/A";
+      const s = String(val).trim();
+      if (!s || s === "Unknown" || s === "Unknown Vendor") return "N/A";
+      return s;
+    };
+
     const lines = assets.map((a) =>
       [
         escapeCsvCell(a.ip),
-        escapeCsvCell(a.hostname),
-        escapeCsvCell(a.mac),
-        escapeCsvCell(a.vendor),
-        escapeCsvCell(a.role),
-        escapeCsvCell(a.os_version || a.os_family),
-        escapeCsvCell(a.architecture || ""),
-        escapeCsvCell(a.kernel_version || ""),
-        escapeCsvCell(a.firmware_version || ""),
-        escapeCsvCell(a.domain_workgroup || ""),
-        escapeCsvCell(a.uptime || ""),
-        escapeCsvCell(`${a.manufacturer} ${a.model}`.trim()),
-        escapeCsvCell(a.serial_number),
-        escapeCsvCell(a.asset_tag),
+        escapeCsvCell(a.hostname && a.hostname !== a.ip ? na(a.hostname) : "N/A"),
+        escapeCsvCell(na(a.mac)),
+        escapeCsvCell(na(a.vendor)),
+        escapeCsvCell(a.role || "unknown"),
+        escapeCsvCell(na(a.os_version || a.os_family)),
+        escapeCsvCell(na(a.architecture)),
+        escapeCsvCell(na(a.kernel_version)),
+        escapeCsvCell(na(a.firmware_version)),
+        escapeCsvCell(na(a.domain_workgroup)),
+        escapeCsvCell(na(a.uptime)),
+        escapeCsvCell(na(`${a.manufacturer} ${a.model}`.trim())),
+        escapeCsvCell(na(a.serial_number)),
+        escapeCsvCell(na(a.asset_tag)),
         escapeCsvCell(a.state),
         escapeCsvCell(a.lifecycle_state),
-        escapeCsvCell(a.latency_ms ?? ""),
-        escapeCsvCell(a.open_ports.map((p) => `${p.port}/${p.name}`).join(";")),
+        escapeCsvCell(a.latency_ms ?? "N/A"),
+        escapeCsvCell(a.open_ports.length > 0 ? a.open_ports.map((p) => `${p.port}/${p.name}`).join(";") : "N/A"),
         escapeCsvCell(
-          (a.industrial_info || [])
-            .map((r) => `${r.protocol}:${r.productName || r.deviceType || r.port}`)
-            .join(";")
+          (a.industrial_info || []).length > 0
+            ? (a.industrial_info || [])
+                .map((r) => `${r.protocol}:${r.productName || r.deviceType || r.port}`)
+                .join(";")
+            : "N/A"
         ),
-        escapeCsvCell(a.source),
+        escapeCsvCell(na(a.source)),
         escapeCsvCell(a.last_seen),
       ].join(",")
     );
@@ -105,7 +114,7 @@ export class ExportService {
       <data key="ip">${escapeXml(a.ip)}</data>
       <data key="label">${escapeXml(a.hostname || a.ip)}</data>
       <data key="role">${escapeXml(a.role)}</data>
-      <data key="vendor">${escapeXml(a.vendor)}</data>
+      <data key="vendor">${escapeXml(a.vendor && a.vendor !== "Unknown" ? a.vendor : "N/A")}</data>
     </node>`
       )
       .join("\n");
@@ -140,6 +149,11 @@ ${edges}
     const assets = this.assetsRepo.listAll();
     const changes = this.auditRepo.listChangeEvents(undefined, 250);
     const now = new Date().toISOString();
+    const na = (val: string | number | null | undefined): string => {
+      if (val === null || val === undefined) return "N/A";
+      const s = String(val).trim();
+      return !s || s === "Unknown" || s === "Unknown Vendor" ? "N/A" : s;
+    };
 
     let bodyHtml = "";
     let title = "NetVOLT Network Audit Report";
@@ -154,12 +168,12 @@ ${edges}
               .map(
                 (a) => `<tr>
                   <td class="mono">${escapeHtml(a.ip)}</td>
-                  <td>${escapeHtml(a.hostname)}${a.domain_workgroup ? `<br/><span class="muted">${escapeHtml(a.domain_workgroup)}</span>` : ""}</td>
+                  <td>${escapeHtml(a.hostname && a.hostname !== a.ip ? na(a.hostname) : "N/A")}${a.domain_workgroup ? `<br/><span class="muted">${escapeHtml(a.domain_workgroup)}</span>` : ""}</td>
                   <td>${escapeHtml(a.role)}</td>
-                  <td class="mono">${escapeHtml(a.mac)}<br/><span class="muted">${escapeHtml(a.vendor)}</span></td>
-                  <td>${escapeHtml(a.os_version || a.os_family)}${a.architecture ? ` (${escapeHtml(a.architecture)})` : ""}<br/><span class="muted">${escapeHtml([a.kernel_version, a.firmware_version ? `FW ${a.firmware_version}` : ""].filter(Boolean).join(" · "))}</span></td>
-                  <td>${escapeHtml(`${a.manufacturer} ${a.model}`.trim())}<br/><span class="mono muted">${escapeHtml(a.serial_number)}</span></td>
-                  <td class="mono">${escapeHtml(a.open_ports.map((p) => `${p.port}/${p.name}`).join(", "))}${(a.industrial_info || []).length ? `<br/><span class="muted">${escapeHtml(a.industrial_info.map((r) => r.protocol.toUpperCase()).join(", "))}</span>` : ""}</td>
+                  <td class="mono">${escapeHtml(na(a.mac))}<br/><span class="muted">${escapeHtml(na(a.vendor))}</span></td>
+                  <td>${escapeHtml(na(a.os_version || a.os_family))}${a.architecture ? ` (${escapeHtml(a.architecture)})` : ""}<br/><span class="muted">${escapeHtml([a.kernel_version, a.firmware_version ? `FW ${a.firmware_version}` : ""].filter(Boolean).join(" · ") || "N/A")}</span></td>
+                  <td>${escapeHtml(na(`${a.manufacturer} ${a.model}`.trim()))}<br/><span class="mono muted">${escapeHtml(na(a.serial_number))}</span></td>
+                  <td class="mono">${escapeHtml(a.open_ports.length > 0 ? a.open_ports.map((p) => `${p.port}/${p.name}`).join(", ") : "N/A")}${(a.industrial_info || []).length ? `<br/><span class="muted">${escapeHtml(a.industrial_info.map((r) => r.protocol.toUpperCase()).join(", "))}</span>` : ""}</td>
                   <td>${escapeHtml(a.state.toUpperCase())} (${escapeHtml(a.lifecycle_state)})</td>
                 </tr>`
               )

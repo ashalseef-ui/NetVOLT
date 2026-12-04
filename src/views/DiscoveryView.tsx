@@ -85,7 +85,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     );
     if (firstLan?.cidr) return firstLan.cidr;
     if (saved[0]?.cidr) return saved[0].cidr;
-    return "127.0.0.1";
+    return "";
   };
 
   const activeScan = scans.find((s) => s.status === "running" || s.status === "paused") || scans[0] || null;
@@ -144,7 +144,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
   useEffect(() => {
     if (userEditedTarget) return;
     const preferred = computePreferredTarget(suggestedTargets, interfaces, subnets);
-    if (preferred && (targetInput === "127.0.0.1" || !targetInput.trim() || preferred !== "127.0.0.1")) {
+    if (preferred && !targetInput.trim()) {
       setTargetInput(preferred);
     }
   }, [suggestedTargets, interfaces, subnets, userEditedTarget, targetInput]);

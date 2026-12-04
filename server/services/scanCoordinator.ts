@@ -195,6 +195,26 @@ export class ScanCoordinator {
     return true;
   }
 
+  cancelAllActiveScans(reason = "Cancelled for Master Cleanup"): number {
+    const active = this.opsRepo
+      .listScans(50)
+      .filter((s) => s.status === "running" || s.status === "paused");
+    let count = 0;
+    for (const scan of active) {
+      this.cancelledIds.add(scan.id);
+      this.pausedIds.delete(scan.id);
+      const waiters = this.pauseWaiters.get(scan.id) || [];
+      this.pauseWaiters.delete(scan.id);
+      for (const resolve of waiters) resolve();
+      scan.status = "cancelled";
+      scan.stage = reason;
+      scan.completed_at = new Date().toISOString();
+      this.opsRepo.upsertScan(scan);
+      count++;
+    }
+    return count;
+  }
+
   private async executeScan(
     scan: ScanTask,
     ips: string[],
@@ -331,10 +351,14 @@ export class ScanCoordinator {
             this.opsRepo.upsertScan(scan);
             this.emitScanUpdate(scan);
           }
+
+          if (ips.length > 16 && idx < ips.length) {
+            await new Promise((r) => setTimeout(r, 20));
+          }
         }
       };
 
-      const poolSize = Math.min(Math.max(1, concurrency), 64, ips.length);
+      const poolSize = Math.min(Math.max(1, concurrency), 16, ips.length);
       await Promise.all(Array.from({ length: poolSize }, () => worker()));
 
       if (this.cancelledIds.has(scan.id)) {
@@ -352,7 +376,7 @@ export class ScanCoordinator {
 
         if (discoveredIps.has(ip)) {
           const existing = this.assetsRepo.getByIp(ip);
-          if (existing && (!existing.mac || existing.mac === "Unknown") && arpEntry) {
+          if (existing && (!existing.mac || existing.mac === "Unknown" || existing.mac === "N/A") && arpEntry) {
             const normMac = normalizeMacAddress(arpEntry.mac);
             const vendor = lookupMacVendor(normMac);
             const nextRole =
@@ -381,7 +405,7 @@ export class ScanCoordinator {
             upnpMeta?.mdnsHostname ||
             lanHint?.netbiosName ||
             (await reverseLookupIp(ip)) ||
-            ip;
+            "";
           const osFamily = lanHint?.osFamily;
           const inferredRole =
             lanHint?.roleHint ||

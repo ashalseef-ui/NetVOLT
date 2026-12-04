@@ -99,7 +99,7 @@ function getRoleIcon(role: DeviceRole) {
 }
 
 function formatLastSeen(value: string): string {
-  if (!value) return "Unknown";
+  if (!value) return "N/A";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const diffMin = Math.round((Date.now() - date.getTime()) / 60000);
@@ -408,7 +408,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 {dossier && (
                   <div className="text-xs font-mono text-slate-600 dark:text-[#94A3B8] mt-1 truncate">
                     {dossier.asset.ip}
-                    {dossier.asset.mac && dossier.asset.mac !== "Unknown" ? ` · ${dossier.asset.mac}` : ""}
+                    {dossier.asset.mac && dossier.asset.mac !== "Unknown" && dossier.asset.mac !== "N/A"
+                      ? ` · ${dossier.asset.mac}`
+                      : ""}
                     {dossier.asset.asset_tag ? ` · ${dossier.asset.asset_tag}` : ""}
                   </div>
                 )}
@@ -440,7 +442,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 type="button"
                 onClick={() => {
                   const query =
-                    dossier.asset.mac && dossier.asset.mac !== "Unknown"
+                    dossier.asset.mac && dossier.asset.mac !== "Unknown" && dossier.asset.mac !== "N/A"
                       ? dossier.asset.mac
                       : dossier.asset.ip;
                   onClose();
@@ -606,7 +608,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   <div className="mt-1 text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-[#F8FAFC]">
                     {dossier.asset.latency_ms !== null && dossier.asset.latency_ms !== undefined
                       ? `${dossier.asset.latency_ms} ms`
-                      : "-"}
+                      : "N/A"}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.08]">
@@ -624,44 +626,53 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 p-4 space-y-2.5 text-xs">
-                <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">Hardware & OS Identity</div>
+                <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">Hardware &amp; OS Identity</div>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                   <div>
                     <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Operating System</dt>
                     <dd className="text-slate-800 dark:text-[#E2E8F0] mt-0.5 truncate">
-                      {dossier.asset.os_version || dossier.asset.os_family || "-"}
+                      {dossier.asset.os_version || dossier.asset.os_family || "N/A"}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Kernel / Arch</dt>
                     <dd className="font-mono text-slate-800 dark:text-[#E2E8F0] mt-0.5 truncate">
-                      {[dossier.asset.kernel_version, dossier.asset.architecture].filter(Boolean).join(" · ") || "-"}
+                      {[dossier.asset.kernel_version, dossier.asset.architecture].filter(Boolean).join(" · ") || "N/A"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Vendor & Model</dt>
+                    <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Vendor &amp; Model</dt>
                     <dd className="text-slate-800 dark:text-[#E2E8F0] mt-0.5 truncate">
-                      {[dossier.asset.manufacturer || dossier.asset.vendor, dossier.asset.model]
+                      {[
+                        dossier.asset.manufacturer ||
+                          (dossier.asset.vendor &&
+                          dossier.asset.vendor !== "Unknown" &&
+                          dossier.asset.vendor !== "Unknown Vendor" &&
+                          dossier.asset.vendor !== "N/A"
+                            ? dossier.asset.vendor
+                            : null),
+                        dossier.asset.model,
+                      ]
                         .filter(Boolean)
-                        .join(" · ") || "-"}
+                        .join(" · ") || "N/A"}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Serial / Firmware</dt>
                     <dd className="font-mono text-slate-800 dark:text-[#E2E8F0] mt-0.5 truncate">
-                      {[dossier.asset.serial_number, dossier.asset.firmware_version].filter(Boolean).join(" · ") || "-"}
+                      {[dossier.asset.serial_number, dossier.asset.firmware_version].filter(Boolean).join(" · ") || "N/A"}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Domain / Workgroup</dt>
                     <dd className="text-slate-800 dark:text-[#E2E8F0] mt-0.5 truncate">
-                      {dossier.asset.domain_workgroup || "-"}
+                      {dossier.asset.domain_workgroup || "N/A"}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Uptime</dt>
                     <dd className="font-mono text-slate-800 dark:text-[#E2E8F0] mt-0.5 truncate">
-                      {dossier.asset.uptime || dossier.asset.snmp?.sysUpTime || "-"}
+                      {dossier.asset.uptime || dossier.asset.snmp?.sysUpTime || "N/A"}
                     </dd>
                   </div>
                 </dl>
@@ -681,7 +692,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                         <span className="font-mono text-slate-500 dark:text-[#94A3B8] shrink-0">
                           {hw.capacity_bytes
                             ? `${Math.round(hw.capacity_bytes / (1024 * 1024 * 1024))} GB`
-                            : hw.serial_number || hw.manufacturer || "-"}
+                            : hw.serial_number || hw.manufacturer || "N/A"}
                         </span>
                       </div>
                     ))}
@@ -818,7 +829,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                     </span>
                     <StatusLabel
                       tone={dossier.stpBridge.is_root ? "accent" : "nominal"}
-                      label={dossier.stpBridge.is_root ? "STP Root Bridge" : `Priority ${dossier.stpBridge.priority ?? "-"}`}
+                      label={dossier.stpBridge.is_root ? "STP Root Bridge" : `Priority ${dossier.stpBridge.priority ?? "N/A"}`}
                     />
                   </div>
                   <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8] tabular-nums">
@@ -905,7 +916,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                               ? `PoE ${(iface.poe_power_mw / 1000).toFixed(1)}W`
                               : iface.poe_status || null,
                             iface.optical_rx_dbm !== null && iface.optical_rx_dbm !== undefined
-                              ? `Rx ${iface.optical_rx_dbm.toFixed(1)} / Tx ${iface.optical_tx_dbm?.toFixed(1) ?? "-"} dBm`
+                              ? `Rx ${iface.optical_rx_dbm.toFixed(1)} / Tx ${iface.optical_tx_dbm?.toFixed(1) ?? "N/A"} dBm`
                               : null,
                           ]
                             .filter(Boolean)
@@ -952,7 +963,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                         {r.cidr} → {r.next_hop || "direct"}
                       </span>
                       <span className="text-slate-500 dark:text-[#94A3B8] shrink-0">
-                        {r.interface_name || "-"} · {r.protocol}
+                        {r.interface_name || "N/A"} · {r.protocol}
                       </span>
                     </div>
                   ))}
@@ -1054,7 +1065,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                           {sw.name}
                         </span>
                         <span className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8] shrink-0">
-                          {sw.version || "-"}
+                          {sw.version || "N/A"}
                         </span>
                       </div>
                     ))}

@@ -69,7 +69,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
     ? simResult.hosts.filter(
         (h) =>
           h.verdict !== "blocked" &&
-          (!h.os_version || h.os_version === "Unknown") &&
+          (!h.os_version || h.os_version === "Unknown" || h.os_version === "N/A") &&
           h.passed_checks.length === 0
       ).length
     : 0;
@@ -356,7 +356,7 @@ export const PatchSimulatorPanel: React.FC<PatchSimulatorPanelProps> = ({
                 {simResult.hosts.map((h) => {
                   const isUnknownTelemetry =
                     h.verdict !== "blocked" &&
-                    (!h.os_version || h.os_version === "Unknown") &&
+                    (!h.os_version || h.os_version === "Unknown" || h.os_version === "N/A") &&
                     h.passed_checks.length === 0;
                   return (
                   <tr key={h.asset_id} className="align-top hover:bg-slate-50 dark:hover:bg-white/[0.02]">
