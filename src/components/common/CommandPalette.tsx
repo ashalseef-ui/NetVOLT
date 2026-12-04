@@ -7,9 +7,7 @@ import {
   Cpu,
   Database,
   KeyRound,
-  Layers,
   Network,
-  Package,
   Radar,
   Search,
   Server,
@@ -19,8 +17,6 @@ import {
 import {
   Asset,
   ChangeEvent,
-  CmdbLocation,
-  CmdbRack,
   ScanSchedule,
   Subnet,
   WorkspaceTab,
@@ -34,8 +30,6 @@ interface CommandPaletteProps {
   subnets: Subnet[];
   schedules: ScanSchedule[];
   changes: ChangeEvent[];
-  locations: CmdbLocation[];
-  racks: CmdbRack[];
   onNavigate: (tab: WorkspaceTab) => void;
   onSelectAsset: (ip: string) => void;
   onSelectSubnetCidr: (cidr: string) => void;
@@ -49,8 +43,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   subnets,
   schedules,
   changes,
-  locations,
-  racks,
   onNavigate,
   onSelectAsset,
   onSelectSubnetCidr,
@@ -135,25 +127,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return [...subMatches, ...schMatches].slice(0, 4);
   }, [subnets, schedules, q]);
 
-  const matchingCmdb = useMemo(() => {
-    if (!q) return [];
-    const locMatches = locations
-      .filter((l) => l.name.toLowerCase().includes(q) || l.location_type.toLowerCase().includes(q))
-      .map((l) => ({
-        id: `loc-${l.id}`,
-        title: l.name,
-        meta: `Location · ${l.location_type}`,
-      }));
-    const rackMatches = racks
-      .filter((r) => r.name.toLowerCase().includes(q))
-      .map((r) => ({
-        id: `rack-${r.id}`,
-        title: r.name,
-        meta: `Rack Cabinet · ${r.total_u}U`,
-      }));
-    return [...locMatches, ...rackMatches].slice(0, 4);
-  }, [locations, racks, q]);
-
   const matchingChanges = useMemo(() => {
     if (!q) return [];
     return changes
@@ -171,64 +144,64 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     () =>
       [
         {
-          label: "Command Center",
-          tab: "overview" as WorkspaceTab,
+          label: "Dashboard",
+          tab: "dashboard" as WorkspaceTab,
           icon: Radar,
-          desc: "Orient · Fleet health KPIs, topology pulse & attention required",
-        },
-        {
-          label: "Discover",
-          tab: "discovery" as WorkspaceTab,
-          icon: Radar,
-          desc: "Discover · 5-step guided scan wizard, local agent & schedules",
+          desc: "NOC Overview · Health gauge, 2D/3D topology, traffic & AI insights",
         },
         {
           label: "Topology",
           tab: "topology" as WorkspaceTab,
           icon: Network,
-          desc: "Investigate · L2/L3 relationship graph, blast radius & switchports",
+          desc: "Interactive 2D/3D L1/L2/L3 map, Port Trace & blast radius",
         },
         {
-          label: "Assets",
-          tab: "assets" as WorkspaceTab,
+          label: "Discovery",
+          tab: "discovery" as WorkspaceTab,
+          icon: Radar,
+          desc: "5-step guided scan wizard, pause/resume cockpit & schedules",
+        },
+        {
+          label: "Devices",
+          tab: "devices" as WorkspaceTab,
           icon: Server,
-          desc: "Investigate · Endpoint hardware, OS versions & audit dossiers",
+          desc: "Inventory (Table/Cards/Subnet), Dossiers & Endpoint Intel",
         },
         {
-          label: "Trace",
-          tab: "tracer" as WorkspaceTab,
+          label: "Subnets",
+          tab: "subnets" as WorkspaceTab,
+          icon: Network,
+          desc: "Discovered CIDR hierarchy, gateways, VLANs & CIDR calculator",
+        },
+        {
+          label: "Security",
+          tab: "security" as WorkspaceTab,
           icon: Shield,
-          desc: "Investigate · Visual hop trace by MAC, IP, hostname, serial or tag",
+          desc: "Risky ports, expiring TLS, SSH trust, drift & ghost runtimes",
         },
         {
-          label: "Endpoint Intel",
-          tab: "endpoints" as WorkspaceTab,
+          label: "Analytics",
+          tab: "analytics" as WorkspaceTab,
+          icon: Activity,
+          desc: "SNMP traffic trends, top ports, OS/vendor mix & L1 health",
+        },
+        {
+          label: "History",
+          tab: "history" as WorkspaceTab,
+          icon: Clock,
+          desc: "Scan timeline, change events & side-by-side snapshot comparison",
+        },
+        {
+          label: "AI Assistant",
+          tab: "ai" as WorkspaceTab,
           icon: Cpu,
-          desc: "Investigate · Golden-Twin matrix, dependency graph & patch sim",
+          desc: "Natural-language network queries, anomaly detection & explanations",
         },
         {
-          label: "Software",
-          tab: "software" as WorkspaceTab,
-          icon: Package,
-          desc: "Inventory · Aggregated software catalog & seat entitlements",
-        },
-        {
-          label: "CMDB",
-          tab: "cmdb" as WorkspaceTab,
-          icon: Layers,
-          desc: "Operate · Sites, draggable U-elevation racks & outage blast radius",
-        },
-        {
-          label: "Reports & Settings",
-          tab: "reports" as WorkspaceTab,
-          icon: Database,
-          desc: "Operate · Escaped audit reports, SQLite backups & limits",
-        },
-        {
-          label: "Vault",
-          tab: "credentials" as WorkspaceTab,
+          label: "Settings",
+          tab: "settings" as WorkspaceTab,
           icon: KeyRound,
-          desc: "Operate · AES-256-GCM vault for SNMPv3, SSH & WinRM",
+          desc: "Encrypted Vault, Users/Auth, SQLite backup & retention limits",
         },
       ].filter(
         (item) =>
@@ -244,7 +217,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     savedFilters.length > 0 ||
     matchingAssets.length > 0 ||
     matchingTargets.length > 0 ||
-    matchingCmdb.length > 0 ||
     matchingChanges.length > 0 ||
     navigationItems.length > 0;
 
@@ -266,7 +238,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search host, IP, MAC, port, subnet, rack, change event, or workspace..."
+            placeholder="Search host, IP, MAC, port, subnet, change event, or workspace..."
             className="w-full bg-transparent text-sm text-slate-900 dark:text-[#F8FAFC] placeholder-slate-400 dark:placeholder-[#94A3B8] outline-none font-mono"
           />
           <button
@@ -327,7 +299,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     if (onApplySavedFilter) {
                       onApplySavedFilter(preset);
                     } else {
-                      onNavigate(preset.scope);
+                      onNavigate(preset.scope === "assets" ? "devices" : "topology");
                     }
                     onClose();
                   }}
@@ -420,35 +392,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </div>
           )}
 
-          {matchingCmdb.length > 0 && (
-            <div>
-              <div className="px-3 py-1 text-[11px] font-semibold text-slate-500 dark:text-[#94A3B8] uppercase tracking-wider">
-                CMDB Locations &amp; Racks ({matchingCmdb.length})
-              </div>
-              {matchingCmdb.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onNavigate("cmdb");
-                    onClose();
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#12263A] flex items-center gap-3 cursor-pointer group"
-                >
-                  <Layers className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-slate-900 dark:text-[#F8FAFC] group-hover:text-cyan-700 dark:group-hover:text-[#22D3EE]">
-                      {item.title}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate">
-                      {item.meta}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-
           {matchingChanges.length > 0 && (
             <div>
               <div className="px-3 py-1 text-[11px] font-semibold text-slate-500 dark:text-[#94A3B8] uppercase tracking-wider">
@@ -514,7 +457,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
           {!hasAnyResult && (
             <div className="py-8 text-center text-xs text-slate-500 dark:text-[#94A3B8] font-mono">
-              No matching assets, targets, CMDB objects, or workspaces for "{query}"
+              No matching assets, targets, or workspaces for "{query}"
             </div>
           )}
         </div>

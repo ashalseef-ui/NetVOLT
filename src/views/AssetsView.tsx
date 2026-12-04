@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { BookmarkPlus, Clock, PanelRightOpen, Server, Trash2, X } from "lucide-react";
+import {
+  BookmarkPlus,
+  Clock,
+  Cpu,
+  LayoutGrid,
+  Network,
+  PanelRightOpen,
+  Server,
+  Table2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { apiFetch } from "../api/client";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { EmptyState } from "../components/common/EmptyState";
@@ -16,6 +27,7 @@ import {
   saveFilterPreset,
 } from "../utils/cockpit";
 import { AssetDossierData, AssetDossierPanel } from "./assets/AssetDossierPanel";
+import { EndpointIntelView } from "./EndpointIntelView";
 
 export interface AssetsInitialFilter {
   state?: "all" | "up" | "down";
@@ -27,9 +39,13 @@ interface AssetsViewProps {
   credentials?: CredentialSummary[];
   initialSelectedIp?: string | null;
   initialFilter?: AssetsInitialFilter | null;
+  initialSubTab?: "inventory" | "endpoint_intel" | null;
+  highlightAssetIds?: Set<string>;
   userRole?: "admin" | "viewer" | null;
   onClearInitialSelectedIp?: () => void;
   onClearInitialFilter?: () => void;
+  onClearInitialSubTab?: () => void;
+  onClearHighlight?: () => void;
   onOpenAssetDrawer?: (ipOrId: string) => void;
   onNotify?: (toast: Omit<ToastMessage, "id">) => void;
   onRefresh: () => Promise<void>;
@@ -41,14 +57,22 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   credentials = [],
   initialSelectedIp,
   initialFilter,
+  initialSubTab = null,
+  highlightAssetIds,
   userRole = "admin",
   onClearInitialSelectedIp,
   onClearInitialFilter,
+  onClearInitialSubTab,
+  onClearHighlight,
   onOpenAssetDrawer,
   onNotify,
   onRefresh,
   onNavigate,
 }) => {
+  const [sectionTab, setSectionTab] = useState<"inventory" | "endpoint_intel">(
+    initialSubTab || "inventory"
+  );
+  const [layoutView, setLayoutView] = useState<"table" | "cards" | "subnets">("table");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [stateFilter, setStateFilter] = useState<"all" | "up" | "down">("all");
@@ -89,6 +113,13 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     }
   }, [initialFilter, onClearInitialFilter]);
 
+  useEffect(() => {
+    if (initialSubTab) {
+      setSectionTab(initialSubTab);
+      onClearInitialSubTab?.();
+    }
+  }, [initialSubTab, onClearInitialSubTab]);
+
   const parseIpNumeric = (ipStr: string): number => {
     const parts = ipStr.split(".").map(Number);
     if (parts.length !== 4 || parts.some(isNaN)) return 0;
@@ -98,6 +129,9 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const res = assets.filter((a) => {
+      if (highlightAssetIds && highlightAssetIds.size > 0 && !highlightAssetIds.has(a.id)) {
+        return false;
+      }
       if (roleFilter !== "all" && a.role !== roleFilter) return false;
       if (stateFilter === "up" && a.state !== "up") return false;
       if (stateFilter === "down" && a.state !== "down") return false;
@@ -131,7 +165,18 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         return a.role.localeCompare(b.role);
       }
     });
-  }, [assets, search, roleFilter, stateFilter, sortBy]);
+  }, [assets, search, roleFilter, stateFilter, sortBy, highlightAssetIds]);
+
+  const subnetGroups = useMemo(() => {
+    const map = new Map<string, Asset[]>();
+    for (const a of filtered) {
+      const parts = a.ip.split(".");
+      const prefix = parts.length === 4 ? `${parts[0]}.${parts[1]}.${parts[2]}.0/24` : "Other";
+      if (!map.has(prefix)) map.set(prefix, []);
+      map.get(prefix)!.push(a);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
+  }, [filtered]);
 
   useEffect(() => {
     if (!selectedIp) {
@@ -242,20 +287,119 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     );
   }
 
+  if (sectionTab === "endpoint_intel") {
+    return (
+      <div className="space-y-5">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+          <button
+            type="button"
+            onClick={() => setSectionTab("inventory")}
+            className="px-3.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+          >
+            <Server className="w-3.5 h-3.5" />
+            <span>Device Inventory ({assets.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab("endpoint_intel")}
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            <span>Endpoint Intelligence &amp; Drift</span>
+          </button>
+        </div>
+        <EndpointIntelView
+          assets={assets}
+          userRole={userRole}
+          onNavigate={onNavigate}
+          onOpenAssetDrawer={onOpenAssetDrawer}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
-            Asset Inventory &amp; Full Dossiers
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-0.5">
-            Showing <span className="font-mono tabular-nums font-semibold">{filtered.length}</span> of{" "}
-            <span className="font-mono tabular-nums">{assets.length}</span> discovered device(s) · agentless OS, firmware, and OT telemetry.
-          </p>
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+            <button
+              type="button"
+              onClick={() => setSectionTab("inventory")}
+              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+            >
+              <Server className="w-3.5 h-3.5" />
+              <span>Device Inventory ({assets.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSectionTab("endpoint_intel")}
+              className="px-3 py-1 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              <span>Endpoint Intelligence</span>
+            </button>
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+              Devices &amp; Endpoint Dossiers
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-0.5">
+              Showing <span className="font-mono tabular-nums font-semibold">{filtered.length}</span> of{" "}
+              <span className="font-mono tabular-nums">{assets.length}</span> discovered device(s) · agentless OS, firmware, and OT telemetry.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {highlightAssetIds && highlightAssetIds.size > 0 && (
+            <button
+              type="button"
+              onClick={onClearHighlight}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>AI Match ({highlightAssetIds.size})</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-lg text-[11px]">
+            <button
+              type="button"
+              onClick={() => setLayoutView("table")}
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
+                layoutView === "table"
+                  ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] font-semibold"
+                  : "text-slate-600 dark:text-[#94A3B8]"
+              }`}
+            >
+              <Table2 className="w-3 h-3" />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutView("cards")}
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
+                layoutView === "cards"
+                  ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] font-semibold"
+                  : "text-slate-600 dark:text-[#94A3B8]"
+              }`}
+            >
+              <LayoutGrid className="w-3 h-3" />
+              <span>Cards</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutView("subnets")}
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
+                layoutView === "subnets"
+                  ? "bg-white dark:bg-[#12263A] text-cyan-700 dark:text-[#22D3EE] font-semibold"
+                  : "text-slate-600 dark:text-[#94A3B8]"
+              }`}
+            >
+              <Network className="w-3 h-3" />
+              <span>By Subnet</span>
+            </button>
+          </div>
           <input
             type="text"
             value={search}
@@ -413,116 +557,232 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-        <div className="xl:col-span-2 bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
-                <th className="px-4 py-3">IP &amp; Hostname</th>
-                <th className="px-4 py-3">Role &amp; OS / Firmware</th>
-                <th className="px-4 py-3">Hardware &amp; MAC</th>
-                <th className="px-4 py-3">Ports / Protocols</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06]">
+        <div className="xl:col-span-2">
+          {layoutView === "table" ? (
+            <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                    <th className="px-4 py-3">IP &amp; Hostname</th>
+                    <th className="px-4 py-3">Role &amp; OS / Firmware</th>
+                    <th className="px-4 py-3">Hardware &amp; MAC</th>
+                    <th className="px-4 py-3">Ports / Protocols</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06]">
+                  {filtered.map((a) => (
+                    <tr
+                      key={a.id}
+                      onClick={() => setSelectedIp(a.ip)}
+                      className={`cursor-pointer transition-colors ${
+                        selectedIp === a.ip
+                          ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
+                          : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
+                      }`}
+                    >
+                      <td className="px-4 py-3">
+                        <div className="font-mono font-medium text-slate-900 dark:text-[#F8FAFC]">
+                          {a.ip}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[170px]">
+                          {a.hostname}
+                          {a.domain_workgroup ? ` · ${a.domain_workgroup}` : ""}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium uppercase text-[11px] tracking-wide text-slate-800 dark:text-[#E2E8F0]">
+                          {a.role}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[180px]">
+                          {a.os_version || a.os_family || "-"}
+                          {a.architecture ? ` · ${a.architecture}` : ""}
+                        </div>
+                        {(a.kernel_version || a.firmware_version) && (
+                          <div className="text-[11px] font-mono text-slate-400 dark:text-[#64748B] truncate max-w-[180px]">
+                            {a.kernel_version || `FW ${a.firmware_version}`}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="truncate max-w-[160px] text-slate-800 dark:text-[#E2E8F0]">
+                          {[a.manufacturer, a.model].filter(Boolean).join(" ") || a.vendor}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8]">{a.mac}</div>
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-slate-700 dark:text-[#E2E8F0]">
+                        <div>
+                          {a.open_ports.slice(0, 4).map((p) => p.port).join(", ") || "-"}
+                          {a.open_ports.length > 4 ? ` +${a.open_ports.length - 4}` : ""}
+                        </div>
+                        {a.industrial_info && a.industrial_info.length > 0 && (
+                          <div className="text-[11px] text-violet-600 dark:text-[#A78BFA] truncate max-w-[140px]">
+                            {a.industrial_info.map((r) => r.protocol.toUpperCase()).join(", ")}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusLabel
+                          tone={
+                            a.state === "down"
+                              ? "critical"
+                              : a.lifecycle_state === "stale"
+                              ? "warning"
+                              : "nominal"
+                          }
+                          label={a.state === "down" ? "Down" : a.lifecycle_state === "stale" ? "Stale" : "Up"}
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {onOpenAssetDrawer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenAssetDrawer(a.ip);
+                              }}
+                              title="Open slide-over drawer"
+                              aria-label={`Inspect ${a.ip} in drawer`}
+                              className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
+                            >
+                              <PanelRightOpen className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {!isViewer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPendingDeleteIp(a.ip);
+                              }}
+                              aria-label={`Delete ${a.ip}`}
+                              className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-[#FB7185] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : layoutView === "cards" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {filtered.map((a) => (
-                <tr
+                <div
                   key={a.id}
                   onClick={() => setSelectedIp(a.ip)}
-                  className={`cursor-pointer transition-colors ${
+                  className={`p-4 rounded-2xl border cursor-pointer transition-colors space-y-2.5 ${
                     selectedIp === a.ip
-                      ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
-                      : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
+                      ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10 border-cyan-500/45 dark:border-[#22D3EE]/45"
+                      : "bg-white dark:bg-[#0D1B2A] border-slate-200 dark:border-white/[0.08] hover:border-cyan-500/35"
                   }`}
                 >
-                  <td className="px-4 py-3">
-                    <div className="font-mono font-medium text-slate-900 dark:text-[#F8FAFC]">
-                      {a.ip}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[170px]">
-                      {a.hostname}
-                      {a.domain_workgroup ? ` · ${a.domain_workgroup}` : ""}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium uppercase text-[11px] tracking-wide text-slate-800 dark:text-[#E2E8F0]">
-                      {a.role}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate max-w-[180px]">
-                      {a.os_version || a.os_family || "-"}
-                      {a.architecture ? ` · ${a.architecture}` : ""}
-                    </div>
-                    {(a.kernel_version || a.firmware_version) && (
-                      <div className="text-[11px] font-mono text-slate-400 dark:text-[#64748B] truncate max-w-[180px]">
-                        {a.kernel_version || `FW ${a.firmware_version}`}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                        {a.hostname || a.ip}
                       </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="truncate max-w-[160px] text-slate-800 dark:text-[#E2E8F0]">
-                      {[a.manufacturer, a.model].filter(Boolean).join(" ") || a.vendor}
+                      <div className="text-xs font-mono text-cyan-700 dark:text-[#22D3EE]">{a.ip}</div>
                     </div>
-                    <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8]">{a.mac}</div>
-                  </td>
-                  <td className="px-4 py-3 font-mono tabular-nums text-slate-700 dark:text-[#E2E8F0]">
-                    <div>
-                      {a.open_ports.slice(0, 4).map((p) => p.port).join(", ") || "-"}
-                      {a.open_ports.length > 4 ? ` +${a.open_ports.length - 4}` : ""}
-                    </div>
-                    {a.industrial_info && a.industrial_info.length > 0 && (
-                      <div className="text-[11px] text-violet-600 dark:text-[#A78BFA] truncate max-w-[140px]">
-                        {a.industrial_info.map((r) => r.protocol.toUpperCase()).join(", ")}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
                     <StatusLabel
-                      tone={
-                        a.state === "down"
-                          ? "critical"
-                          : a.lifecycle_state === "stale"
-                          ? "warning"
-                          : "nominal"
-                      }
-                      label={a.state === "down" ? "Down" : a.lifecycle_state === "stale" ? "Stale" : "Up"}
+                      tone={a.state === "down" ? "critical" : "nominal"}
+                      label={a.state === "down" ? "Down" : "Up"}
                     />
-                  </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1">
-                      {onOpenAssetDrawer && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenAssetDrawer(a.ip);
-                          }}
-                          title="Open slide-over drawer"
-                          aria-label={`Inspect ${a.ip} in drawer`}
-                          className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
-                        >
-                          <PanelRightOpen className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {!isViewer && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingDeleteIp(a.ip);
-                          }}
-                          aria-label={`Delete ${a.ip}`}
-                          className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-[#FB7185] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-[#94A3B8] space-y-1">
+                    <div className="flex justify-between gap-2">
+                      <span className="uppercase font-medium text-[11px]">{a.role}</span>
+                      <span className="font-mono text-[11px] truncate">{a.mac}</span>
                     </div>
-                  </td>
-                </tr>
+                    <div className="truncate">{a.os_version || a.os_family || "Unknown OS"}</div>
+                    <div className="truncate text-[11px] text-slate-500">
+                      {[a.vendor, a.model].filter(Boolean).join(" · ") || "Unknown Vendor"}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-white/[0.06] text-[11px] font-mono">
+                    <span className="text-slate-500 dark:text-[#94A3B8]">
+                      {a.open_ports.length} open port(s)
+                    </span>
+                    {onOpenAssetDrawer && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenAssetDrawer(a.ip);
+                        }}
+                        className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                      >
+                        Drawer →
+                      </button>
+                    )}
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {subnetGroups.map(([cidr, members]) => (
+                <div
+                  key={cidr}
+                  className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-hidden"
+                >
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between">
+                    <div className="font-mono text-xs font-semibold text-cyan-700 dark:text-[#22D3EE]">
+                      {cidr}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8] tabular-nums">
+                      {members.filter((m) => m.state === "up").length}/{members.length} Online
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-200 dark:divide-white/[0.06]">
+                    {members.map((m) => (
+                      <div
+                        key={m.id}
+                        onClick={() => setSelectedIp(m.ip)}
+                        className={`px-4 py-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer ${
+                          selectedIp === m.ip
+                            ? "bg-cyan-50/70 dark:bg-[#22D3EE]/10"
+                            : "hover:bg-slate-50 dark:hover:bg-white/[0.03]"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-medium text-slate-900 dark:text-[#F8FAFC]">
+                            {m.ip}
+                          </span>{" "}
+                          <span className="text-slate-600 dark:text-[#94A3B8]">
+                            · {m.hostname || m.role} ({m.role})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <StatusLabel
+                            tone={m.state === "down" ? "critical" : "nominal"}
+                            label={m.state === "down" ? "Down" : "Up"}
+                          />
+                          {onOpenAssetDrawer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenAssetDrawer(m.ip);
+                              }}
+                              className="p-1 text-slate-400 hover:text-cyan-600 dark:hover:text-[#22D3EE] cursor-pointer"
+                            >
+                              <PanelRightOpen className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <AssetDossierPanel
@@ -550,7 +810,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       <ConfirmDialog
         open={Boolean(pendingDeleteIp)}
         title="Remove asset from inventory?"
-        description={`Removing ${pendingDeleteIp || "this asset"} deletes its collected ports, interfaces, software snapshots, and CMDB rack placement until discovered again.`}
+        description={`Removing ${pendingDeleteIp || "this asset"} deletes its collected ports, interfaces, software snapshots, and configuration snapshots until discovered again.`}
         confirmLabel="Remove Asset"
         onConfirm={() => void confirmDeleteAsset()}
         onCancel={() => setPendingDeleteIp(null)}

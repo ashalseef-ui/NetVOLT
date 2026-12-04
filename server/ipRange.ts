@@ -39,6 +39,52 @@ export function intToIp(num: number): string {
   ].join(".");
 }
 
+export function netmaskToPrefixLen(mask: string): number | null {
+  if (!isValidIPv4(mask)) return null;
+  const val = ipToInt(mask) >>> 0;
+  if (val === 0) return 0;
+  // Valid contiguous mask check: ~val + 1 must be power of 2
+  const inv = (~val) >>> 0;
+  if ((inv & (inv + 1)) !== 0) return null;
+  let bits = 0;
+  let tmp = val;
+  while (tmp !== 0) {
+    if ((tmp & 0x80000000) !== 0) bits++;
+    tmp = (tmp << 1) >>> 0;
+  }
+  return bits;
+}
+
+export function prefixLenToNetmask(prefixLen: number): string {
+  if (!Number.isInteger(prefixLen) || prefixLen < 0 || prefixLen > 32) return "255.255.255.0";
+  const mask = prefixLen === 0 ? 0 : (~0 << (32 - prefixLen)) >>> 0;
+  return intToIp(mask);
+}
+
+export function computeCidr(ip: string, maskOrPrefix: string | number): string | null {
+  if (!isValidIPv4(ip)) return null;
+  const prefix =
+    typeof maskOrPrefix === "number"
+      ? maskOrPrefix
+      : /^\d{1,2}$/.test(String(maskOrPrefix).trim())
+      ? Number(String(maskOrPrefix).trim())
+      : netmaskToPrefixLen(String(maskOrPrefix).trim());
+  if (prefix === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null;
+  const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+  const net = (ipToInt(ip) & mask) >>> 0;
+  return `${intToIp(net)}/${prefix}`;
+}
+
+export function cidrContainsIp(cidr: string, ip: string): boolean {
+  const [baseIp, prefixStr] = cidr.split("/");
+  if (!isValidIPv4(baseIp) || !isValidIPv4(ip) || !/^\d{1,2}$/.test(prefixStr || "")) return false;
+  const prefix = Number(prefixStr);
+  if (prefix < 0 || prefix > 32) return false;
+  if (prefix === 0) return true;
+  const mask = (~0 << (32 - prefix)) >>> 0;
+  return ((ipToInt(baseIp) & mask) >>> 0) === ((ipToInt(ip) & mask) >>> 0);
+}
+
 export function expandTarget(target: string, maxHosts = 65536): string[] {
   const trimmed = target.trim();
   if (!trimmed) return [];

@@ -2,12 +2,18 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BookmarkPlus,
+  Box,
   Crosshair,
   ExternalLink,
   Layers,
+  Maximize2,
+  Minimize2,
   Network,
   Plus,
+  Printer,
+  Route,
   Search,
+  Share2,
   Table,
   Trash2,
   X,
@@ -17,13 +23,19 @@ import {
   AppDependencyMapResponse,
   Asset,
   AssetInterface,
-  CmdbLocation,
+  IpRouteEntry,
+  L3SubnetSummary,
+  RoutingPeer,
+  StpBridgeInfo,
   TopologyLink,
   TopologyProtocol,
+  VlanDefinition,
   WorkspaceTab,
 } from "../types/netvolt";
 import { apiFetch, downloadBlobFromApi, downloadTextFile } from "../api/client";
 import { EndpointClusterBadge, TopologyCanvas } from "../components/topology/TopologyCanvas";
+import { TopologyCanvas3D } from "../components/topology/TopologyCanvas3D";
+import { PortTracerView } from "./PortTracerView";
 import { EmptyState } from "../components/common/EmptyState";
 import { StatusLabel } from "../components/common/StatusLabel";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
@@ -39,9 +51,18 @@ interface TopologyViewProps {
   assets: Asset[];
   links: TopologyLink[];
   interfaces: AssetInterface[];
-  locations?: CmdbLocation[];
+  vlans?: VlanDefinition[];
+  stpBridges?: StpBridgeInfo[];
+  ipRoutes?: IpRouteEntry[];
+  routingPeers?: RoutingPeer[];
+  l3Subnets?: L3SubnetSummary[];
   initialHealthFilter?: "all" | "up" | "down";
+  initialTraceQuery?: string | null;
+  initialWorkspaceSection?: "map" | "trace" | null;
+  highlightAssetIds?: Set<string>;
   onClearInitialFilter?: () => void;
+  onClearInitialTraceQuery?: () => void;
+  onClearHighlight?: () => void;
   userRole?: "admin" | "viewer" | null;
   onRefresh: () => Promise<void>;
   onNavigate: (tab: WorkspaceTab) => void;
@@ -49,37 +70,64 @@ interface TopologyViewProps {
   onNotify?: (tone: "success" | "info" | "warning" | "error", title: string, detail?: string) => void;
 }
 
-const ALL_PROTOCOLS: TopologyProtocol[] = ["LLDP", "CDP", "FDB", "Gateway", "Manual"];
+const ALL_PROTOCOLS: TopologyProtocol[] = [
+  "LLDP",
+  "CDP",
+  "FDB",
+  "Gateway",
+  "Route",
+  "OSPF",
+  "BGP",
+  "VRRP",
+  "Manual",
+];
 const SWITCH_CORE_ROLES = new Set(["switch", "router", "firewall"]);
 const ENDPOINT_CLUSTER_ROLES = new Set(["workstation", "mobile", "printer", "camera", "iot", "unknown"]);
 
 type TopologyPerspective = "logical" | "physical" | "l2" | "l3" | "dependency" | "unmanaged";
+type TopologyViewMode = "map" | "table" | "l1" | "l2_vlans" | "l3_routes";
 
 export const TopologyView: React.FC<TopologyViewProps> = ({
   assets,
   links,
   interfaces,
-  locations = [],
+  vlans = [],
+  stpBridges = [],
+  ipRoutes = [],
+  routingPeers = [],
+  l3Subnets = [],
   initialHealthFilter = "all",
+  initialTraceQuery = null,
+  initialWorkspaceSection = null,
+  highlightAssetIds,
   onClearInitialFilter,
+  onClearInitialTraceQuery,
+  onClearHighlight,
   userRole = "admin",
   onRefresh,
   onNavigate,
   onOpenAssetDrawer,
   onNotify,
 }) => {
+  const [workspaceSection, setWorkspaceSection] = useState<"map" | "trace">(
+    initialTraceQuery ? "trace" : initialWorkspaceSection || "map"
+  );
+  const [dimension, setDimension] = useState<"2d" | "3d">("2d");
+  const [fullscreen, setFullscreen] = useState(false);
+
   const [perspective, setPerspective] = useState<TopologyPerspective>("logical");
   const [enabledProtos, setEnabledProtos] = useState<Set<TopologyProtocol>>(
     () => new Set(ALL_PROTOCOLS)
   );
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [vlanFilter, setVlanFilter] = useState<string>("all");
-  const [siteFilter, setSiteFilter] = useState<string>("all");
   const [lifecycleFilter, setLifecycleFilter] = useState<string>("all");
   const [healthFilter, setHealthFilter] = useState<"all" | "up" | "down">(initialHealthFilter);
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [layoutMode, setLayoutMode] = useState<"force" | "hierarchical">("force");
-  const [viewMode, setViewMode] = useState<"map" | "table">("map");
+  const [showZones, setShowZones] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<TopologyViewMode>("map");
+  const [localTraceQuery, setLocalTraceQuery] = useState<string | null>(initialTraceQuery);
 
   const [focusQuery, setFocusQuery] = useState("");
   const [focusAssetId, setFocusAssetId] = useState<string | null>(null);
@@ -88,6 +136,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
 
   const [impactMode, setImpactMode] = useState(false);
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
+  const [floatingAssetId, setFloatingAssetId] = useState<string | null>(null);
   const [selectedLink, setSelectedLink] = useState<TopologyLink | null>(null);
   const [topoError, setTopoError] = useState<string | null>(null);
   const [depEdges, setDepEdges] = useState<AppDependencyEdge[]>([]);
@@ -112,6 +161,15 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
       onClearInitialFilter?.();
     }
   }, [initialHealthFilter, onClearInitialFilter]);
+
+  useEffect(() => {
+    if (initialTraceQuery) {
+      setLocalTraceQuery(initialTraceQuery);
+      setWorkspaceSection("trace");
+    } else if (initialWorkspaceSection) {
+      setWorkspaceSection(initialWorkspaceSection);
+    }
+  }, [initialTraceQuery, initialWorkspaceSection]);
 
   useEffect(() => {
     if (perspective !== "dependency" && depEdges.length > 0) return;
@@ -167,10 +225,6 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
         });
         if (!matchingSet?.has(a.id) && !touchesVlanLink) return false;
       }
-      if (siteFilter === "unassigned" && a.location_id) return false;
-      if (siteFilter !== "all" && siteFilter !== "unassigned" && a.location_id !== siteFilter) {
-        return false;
-      }
       if (lifecycleFilter !== "all" && a.lifecycle_state !== lifecycleFilter) return false;
       if (healthFilter !== "all" && a.state !== healthFilter) return false;
       if (sourceFilter !== "all" && a.source !== sourceFilter) return false;
@@ -184,7 +238,6 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     assetIdsByVlan,
     links,
     interfaces,
-    siteFilter,
     lifecycleFilter,
     healthFilter,
     sourceFilter,
@@ -245,7 +298,16 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
         return false;
       }
       if (
-        (perspective === "l2" || perspective === "physical") &&
+        perspective === "physical" &&
+        l.link_type !== "L1" &&
+        l.link_type !== "L2" &&
+        l.link_type !== "Trunk" &&
+        l.link_type !== "Uplink"
+      ) {
+        return false;
+      }
+      if (
+        perspective === "l2" &&
         l.link_type !== "L2" &&
         l.link_type !== "Trunk" &&
         l.link_type !== "Uplink"
@@ -257,6 +319,26 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
       return true;
     });
   }, [links, visibleAssetIds, perspective, enabledProtos]);
+
+  const filteredInterfaces = useMemo(
+    () => interfaces.filter((iface) => visibleAssetIds.has(iface.asset_id)),
+    [interfaces, visibleAssetIds]
+  );
+
+  const filteredVlans = useMemo(
+    () => vlans.filter((v) => visibleAssetIds.has(v.asset_id)),
+    [vlans, visibleAssetIds]
+  );
+
+  const filteredRoutes = useMemo(
+    () => ipRoutes.filter((r) => visibleAssetIds.has(r.asset_id)),
+    [ipRoutes, visibleAssetIds]
+  );
+
+  const filteredPeers = useMemo(
+    () => routingPeers.filter((p) => visibleAssetIds.has(p.asset_id)),
+    [routingPeers, visibleAssetIds]
+  );
 
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
 
@@ -359,6 +441,11 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     });
   };
 
+  const floatingAsset = useMemo(() => {
+    if (!floatingAssetId) return null;
+    return assetById.get(floatingAssetId) || null;
+  }, [floatingAssetId, assetById]);
+
   const handleSelectNode = (asset: Asset, additive: boolean) => {
     setSelectedLink(null);
     setFocusAssetId(asset.id);
@@ -371,9 +458,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
       });
     } else {
       setSelectedAssetIds(new Set([asset.id]));
-      if (!SWITCH_CORE_ROLES.has(asset.role)) {
-        onOpenAssetDrawer(asset.ip);
-      }
+      setFloatingAssetId((cur) => (cur === asset.id ? null : asset.id));
     }
   };
 
@@ -431,6 +516,30 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     img.src = url;
   };
 
+  const handleExportPdf = () => {
+    const svgMarkup = svgRef.current ? new XMLSerializer().serializeToString(svgRef.current) : "";
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(`<!doctype html><html><head><title>NetVOLT Topology Export</title><style>body{font-family:system-ui,sans-serif;padding:24px;color:#0f172a}h1{font-size:18px;margin:0 0 6px}p{font-size:12px;color:#475569;margin:0 0 16px}.frame{background:#07111F;border-radius:12px;padding:12px}svg{width:100%;height:auto}</style></head><body><h1>NetVOLT Network Topology Snapshot</h1><p>Nodes: ${canvasAssets.length} · Links: ${filteredLinks.length} · Exported ${new Date().toLocaleString()}</p><div class="frame">${svgMarkup}</div></body></html>`);
+      doc.close();
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+      onNotify?.("info", "Print / Save as PDF dialog opened");
+    }
+    setTimeout(() => {
+      iframe.remove();
+    }, 1500);
+  };
+
   const handleAddManualLink = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isViewer || !srcId || !tgtId || srcId === tgtId) return;
@@ -479,7 +588,6 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
         roleFilter,
         vlanFilter,
         healthFilter,
-        siteFilter,
         lifecycleFilter,
       },
     });
@@ -497,7 +605,6 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     if (typeof preset.payload.healthFilter === "string") {
       setHealthFilter(preset.payload.healthFilter as "all" | "up" | "down");
     }
-    if (typeof preset.payload.siteFilter === "string") setSiteFilter(preset.payload.siteFilter);
     if (typeof preset.payload.lifecycleFilter === "string") {
       setLifecycleFilter(preset.payload.lifecycleFilter);
     }
@@ -516,32 +623,156 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     );
   }
 
+  if (workspaceSection === "trace") {
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+            <button
+              type="button"
+              onClick={() => setWorkspaceSection("map")}
+              className="px-3.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Topology Map</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceSection("trace")}
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+            >
+              <Route className="w-3.5 h-3.5" />
+              <span>Port &amp; L3 Path Trace</span>
+            </button>
+          </div>
+        </div>
+        <PortTracerView
+          assets={assets}
+          initialQuery={localTraceQuery}
+          onClearInitialQuery={() => {
+            setLocalTraceQuery(null);
+            onClearInitialTraceQuery?.();
+          }}
+          onNavigate={onNavigate}
+          onOpenAssetDrawer={onOpenAssetDrawer}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-5">
+    <div
+      className={
+        fullscreen
+          ? "fixed inset-0 z-50 bg-slate-50 dark:bg-[#07111F] p-5 overflow-y-auto space-y-4"
+          : "space-y-5"
+      }
+    >
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
-            Interactive Topology Map
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-0.5">
-            Select a switch to inspect uplinks, downstream devices, and blast radius. Hover any link for port, VLAN, and confidence details.
-          </p>
+        <div className="flex items-center gap-4 flex-wrap">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+              Interactive Topology Map
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-0.5">
+              Select a switch to inspect uplinks, downstream devices, and blast radius. Toggle between 2D force/hierarchical and 3D isometric layers.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0D1B2A]">
+            <button
+              type="button"
+              onClick={() => setWorkspaceSection("map")}
+              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-cyan-600 dark:bg-[#22D3EE] text-white dark:text-[#07111F] cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Map</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceSection("trace")}
+              className="px-3 py-1 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+            >
+              <Route className="w-3.5 h-3.5" />
+              <span>Port Trace</span>
+            </button>
+          </div>
+
+          <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.1] text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("map");
+                setDimension("2d");
+              }}
+              className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                dimension === "2d" && viewMode === "map"
+                  ? "bg-blue-600 dark:bg-[#2563EB] text-white"
+                  : "text-slate-600 dark:text-[#94A3B8]"
+              }`}
+            >
+              2D
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("map");
+                setDimension("3d");
+              }}
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
+                dimension === "3d" && viewMode === "map"
+                  ? "bg-blue-600 dark:bg-[#2563EB] text-white"
+                  : "text-slate-600 dark:text-[#94A3B8]"
+              }`}
+            >
+              <Box className="w-3 h-3" />
+              <span>3D</span>
+            </button>
+          </div>
+
+          {highlightAssetIds && highlightAssetIds.size > 0 && (
+            <button
+              type="button"
+              onClick={onClearHighlight}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Highlighted ({highlightAssetIds.size})</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setFullscreen((f) => !f)}
+            title={fullscreen ? "Exit Fullscreen" : "Fullscreen Topology"}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer inline-flex items-center gap-1"
+          >
+            {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span>{fullscreen ? "Exit" : "Fullscreen"}</span>
+          </button>
           <button
             type="button"
             onClick={handleExportSvg}
-            className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
-            Export SVG
+            SVG
           </button>
           <button
             type="button"
             onClick={handleExportPng}
-            className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
-            Export PNG
+            PNG
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>PDF</span>
           </button>
           <button
             type="button"
@@ -550,7 +781,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 (err: unknown) => setTopoError(formatHumanError(err, "Failed to download GraphML"))
               )
             }
-            className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             GraphML
           </button>
@@ -561,7 +792,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                 (err: unknown) => setTopoError(formatHumanError(err, "Failed to download JSON export"))
               )
             }
-            className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             JSON
           </button>
@@ -581,9 +812,9 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             {(
               [
                 { id: "logical", label: "Logical All" },
-                { id: "physical", label: "Physical L2" },
-                { id: "l2", label: "L2 Switched" },
-                { id: "l3", label: "L3 Routed" },
+                { id: "physical", label: "Physical L1" },
+                { id: "l2", label: "L2 Switching & STP" },
+                { id: "l3", label: "L3 Routing" },
                 { id: "dependency", label: "Traffic Dependencies" },
                 { id: "unmanaged", label: "Unmanaged" },
               ] as const
@@ -626,7 +857,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 pt-2 border-t border-slate-200 dark:border-white/[0.06]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-2 border-t border-slate-200 dark:border-white/[0.06]">
           <div className="relative col-span-2 sm:col-span-2 lg:col-span-2">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
             <input
@@ -691,21 +922,6 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
           </select>
 
           <select
-            aria-label="Filter by site"
-            value={siteFilter}
-            onChange={(e) => setSiteFilter(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-          >
-            <option value="all">Site: All</option>
-            <option value="unassigned">Unassigned</option>
-            {locations.map((loc) => (
-              <option key={loc.id} value={loc.id}>
-                {loc.name}
-              </option>
-            ))}
-          </select>
-
-          <select
             aria-label="Filter by health"
             value={healthFilter}
             onChange={(e) => setHealthFilter(e.target.value as "all" | "up" | "down")}
@@ -718,12 +934,22 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
 
           <select
             aria-label="Topology layout mode"
-            value={layoutMode}
-            onChange={(e) => setLayoutMode(e.target.value as "force" | "hierarchical")}
+            value={showZones ? "zones" : layoutMode}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "zones") {
+                setLayoutMode("hierarchical");
+                setShowZones(true);
+              } else {
+                setShowZones(false);
+                setLayoutMode(v as "force" | "hierarchical");
+              }
+            }}
             className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#07111F] border border-slate-200 dark:border-white/[0.08] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
           >
             <option value="force">Force Graph</option>
             <option value="hierarchical">Hierarchical</option>
+            <option value="zones">Category Zones</option>
           </select>
 
           <div className="flex items-center gap-1.5">
@@ -764,10 +990,45 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
               type="button"
               onClick={() => setViewMode((v) => (v === "map" ? "table" : "map"))}
               title="Switch between graph canvas and link table"
-              className="px-2 py-1.5 text-xs font-medium border border-slate-200 dark:border-white/[0.08] rounded-lg inline-flex items-center cursor-pointer"
+              className={`px-2 py-1.5 text-xs font-medium border rounded-lg inline-flex items-center cursor-pointer ${
+                viewMode === "table"
+                  ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#22D3EE]/12 text-cyan-700 dark:text-[#22D3EE]"
+                  : "border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-[#94A3B8]"
+              }`}
             >
               <Table className="w-3.5 h-3.5" />
             </button>
+          </div>
+        </div>
+
+        {/* Workspace View Sub-Mode Bar (Map / Links / L1 Physical / L2 VLAN & STP / L3 Routes & Peers) */}
+        <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-200 dark:border-white/[0.06]">
+          <div className="flex items-center gap-1 flex-wrap">
+            {(
+              [
+                { id: "map", label: "Topology Map" },
+                { id: "table", label: `Links (${filteredLinks.length})` },
+                { id: "l1", label: `L1 Physical (${filteredInterfaces.length})` },
+                { id: "l2_vlans", label: `L2 VLANs & STP (${filteredVlans.length})` },
+                { id: "l3_routes", label: `L3 Subnets & Routes (${filteredRoutes.length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setViewMode(tab.id)}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-md cursor-pointer whitespace-nowrap transition-colors ${
+                  viewMode === tab.id
+                    ? "bg-slate-900 dark:bg-[#12263A] text-white dark:text-[#22D3EE] border border-slate-700 dark:border-[#22D3EE]/40"
+                    : "text-slate-600 dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-white/[0.05] border border-transparent"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#64748B]">
+            {stpBridges.length} STP · {l3Subnets.length} Subnets · {filteredPeers.length} Routing Peers
           </div>
         </div>
 
@@ -875,35 +1136,60 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
             ))}
           </div>
 
-          {/* Desktop / Tablet Graph Canvas or Link Table */}
+          {/* Desktop / Tablet Graph Canvas, Link Table, or L1/L2/L3 Telemetry Views */}
           <div className="hidden md:block">
             {viewMode === "map" ? (
-              <TopologyCanvas
-                assets={canvasAssets}
-                links={filteredLinks}
-                interfaces={interfaces}
-                layoutMode={layoutMode}
-                selectedAssetIds={selectedAssetIds}
-                selectedLinkId={selectedLink?.id || null}
-                impactedAssetIds={switchInsight.impactedAssetIds}
-                uplinkLinkIds={switchInsight.uplinkLinkIds}
-                downstreamAssetIds={switchInsight.downstreamAssetIds}
-                dependencyEdges={depEdges}
-                showDependencies={perspective === "dependency"}
-                focusAssetId={focusAssetId}
-                endpointClusters={endpointClusters}
-                onExpandCluster={(switchId) =>
-                  setExpandedClusterSwitchIds((prev) => new Set([...prev, switchId]))
-                }
-                onSelectAsset={handleSelectNode}
-                onSelectLink={(l) => {
-                  setSelectedLink(l);
-                  setSelectedAssetIds(new Set());
-                }}
-                onSavePositions={(pos) => void handleSavePositions(pos)}
-                svgRef={svgRef}
-              />
-            ) : (
+              dimension === "3d" ? (
+                <TopologyCanvas3D
+                  assets={canvasAssets}
+                  links={filteredLinks}
+                  highlightAssetIds={highlightAssetIds}
+                  selectedAssetIds={selectedAssetIds}
+                  heightClass={fullscreen ? "h-[660px]" : "h-[540px]"}
+                  onSelectAsset={(a) => handleSelectNode(a, false)}
+                />
+              ) : (
+                <TopologyCanvas
+                  assets={canvasAssets}
+                  links={filteredLinks}
+                  interfaces={interfaces}
+                  stpBridges={stpBridges}
+                  perspective={perspective}
+                  layoutMode={layoutMode}
+                  selectedAssetIds={selectedAssetIds}
+                  selectedLinkId={selectedLink?.id || null}
+                  impactedAssetIds={switchInsight.impactedAssetIds}
+                  highlightAssetIds={highlightAssetIds}
+                  uplinkLinkIds={switchInsight.uplinkLinkIds}
+                  downstreamAssetIds={switchInsight.downstreamAssetIds}
+                  dependencyEdges={depEdges}
+                  showDependencies={perspective === "dependency"}
+                  showWorldBackdrop={true}
+                  showCategoryZones={showZones}
+                  floatingAsset={floatingAsset}
+                  onFloatingViewDetails={(a) => onOpenAssetDrawer(a.ip)}
+                  onFloatingExplore={(a) => {
+                    setLocalTraceQuery(a.ip);
+                    setWorkspaceSection("trace");
+                  }}
+                  onCloseFloating={() => setFloatingAssetId(null)}
+                  focusAssetId={focusAssetId}
+                  heightClass={fullscreen ? "h-[660px]" : "h-[540px]"}
+                  endpointClusters={endpointClusters}
+                  onExpandCluster={(switchId) =>
+                    setExpandedClusterSwitchIds((prev) => new Set([...prev, switchId]))
+                  }
+                  onSelectAsset={handleSelectNode}
+                  onSelectLink={(l) => {
+                    setSelectedLink(l);
+                    setFloatingAssetId(null);
+                    setSelectedAssetIds(new Set());
+                  }}
+                  onSavePositions={(pos) => void handleSavePositions(pos)}
+                  svgRef={svgRef}
+                />
+              )
+            ) : viewMode === "table" ? (
               <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
@@ -912,6 +1198,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                       <th className="px-4 py-3">Target Device &amp; Port</th>
                       <th className="px-4 py-3">Protocol</th>
                       <th className="px-4 py-3">Link Type</th>
+                      <th className="px-4 py-3">Telemetry / Notes</th>
                       <th className="px-4 py-3">Status</th>
                     </tr>
                   </thead>
@@ -941,12 +1228,15 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                             </button>{" "}
                             <span className="text-slate-500">({l.target_port_name})</span>
                           </td>
-                          <td className="px-4 py-2.5">{l.protocol}</td>
-                          <td className="px-4 py-2.5">{l.link_type}</td>
+                          <td className="px-4 py-2.5 font-mono">{l.protocol}</td>
+                          <td className="px-4 py-2.5 font-mono">{l.link_type}</td>
+                          <td className="px-4 py-2.5 text-slate-600 dark:text-[#94A3B8] max-w-xs truncate">
+                            {l.notes || "-"}
+                          </td>
                           <td className="px-4 py-2.5">
                             <StatusLabel
-                              tone={l.stale ? "warning" : "nominal"}
-                              label={l.stale ? "Stale" : "Observed"}
+                              tone={l.stale ? "warning" : l.notes?.toLowerCase().includes("mismatch") ? "critical" : "nominal"}
+                              label={l.stale ? "Stale" : l.notes?.toLowerCase().includes("mismatch") ? "Mismatch" : "Observed"}
                             />
                           </td>
                         </tr>
@@ -954,6 +1244,336 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                     })}
                   </tbody>
                 </table>
+              </div>
+            ) : viewMode === "l1" ? (
+              <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                      <th className="px-4 py-3">Device &amp; Interface</th>
+                      <th className="px-4 py-3">Link</th>
+                      <th className="px-4 py-3">Speed · Duplex · MTU · Media</th>
+                      <th className="px-4 py-3">Errors / Discards (In/Out)</th>
+                      <th className="px-4 py-3">PoE</th>
+                      <th className="px-4 py-3">SFP Optical Rx / Tx / °C</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06] font-mono tabular-nums">
+                    {filteredInterfaces.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-slate-500 dark:text-[#94A3B8] font-sans">
+                          No L1 interface telemetry recorded for the active filter. Poll switches or hosts with SNMP, SSH, or WinRM.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredInterfaces.slice(0, 200).map((iface) => {
+                        const host = assetById.get(iface.asset_id);
+                        const errs = (iface.in_errors || 0) + (iface.out_errors || 0);
+                        const discs = (iface.in_discards || 0) + (iface.out_discards || 0);
+                        return (
+                          <tr key={iface.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+                            <td className="px-4 py-2.5">
+                              <button
+                                type="button"
+                                onClick={() => host && onOpenAssetDrawer(host.ip)}
+                                className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                              >
+                                {host?.hostname || host?.ip || iface.asset_id}
+                              </button>
+                              <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                                {iface.name}
+                                {iface.lag_group ? ` · LAG ${iface.lag_group}` : ""}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 font-sans">
+                              <StatusLabel
+                                tone={iface.oper_status === "up" ? "nominal" : "critical"}
+                                label={iface.oper_status}
+                              />
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
+                              {[
+                                iface.speed_mbps ? `${iface.speed_mbps}M` : null,
+                                iface.duplex && iface.duplex !== "unknown" ? iface.duplex : null,
+                                iface.mtu ? `MTU ${iface.mtu}` : null,
+                                iface.media_type || null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || "-"}
+                            </td>
+                            <td
+                              className={`px-4 py-2.5 ${
+                                errs > 0
+                                  ? "text-rose-600 dark:text-[#FB7185] font-semibold"
+                                  : discs > 0
+                                  ? "text-amber-600 dark:text-[#FBBF24]"
+                                  : "text-slate-500 dark:text-[#94A3B8]"
+                              }`}
+                            >
+                              {iface.in_errors ?? 0}/{iface.out_errors ?? 0} err · {iface.in_discards ?? 0}/{iface.out_discards ?? 0} drop
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
+                              {iface.poe_power_mw !== null && iface.poe_power_mw !== undefined
+                                ? `${(iface.poe_power_mw / 1000).toFixed(1)} W`
+                                : iface.poe_status || "-"}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
+                              {iface.optical_rx_dbm !== null && iface.optical_rx_dbm !== undefined
+                                ? `${iface.optical_rx_dbm.toFixed(1)} / ${iface.optical_tx_dbm?.toFixed(1) ?? "-"} dBm${
+                                    iface.optical_temp_c !== null && iface.optical_temp_c !== undefined
+                                      ? ` · ${iface.optical_temp_c.toFixed(0)}°C`
+                                      : ""
+                                  }`
+                                : "-"}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : viewMode === "l2_vlans" ? (
+              <div className="space-y-4">
+                {stpBridges.length > 0 && (
+                  <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl p-4 space-y-2">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      Spanning Tree Protocol (STP) Bridges ({stpBridges.length})
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                      {stpBridges.map((stp) => {
+                        const sw = assetById.get(stp.asset_id);
+                        return (
+                          <div
+                            key={stp.asset_id}
+                            className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12263A]/60 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => sw && onOpenAssetDrawer(sw.ip)}
+                                className="font-semibold text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer truncate block"
+                              >
+                                {sw?.hostname || sw?.ip || stp.asset_id}
+                              </button>
+                              <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8] truncate">
+                                Bridge: {stp.bridge_id} · Root: {stp.root_bridge_id} · Cost {stp.root_cost}
+                              </div>
+                            </div>
+                            <StatusLabel
+                              tone={stp.is_root ? "accent" : "nominal"}
+                              label={stp.is_root ? "STP Root" : `Pri ${stp.priority ?? "-"}`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                        <th className="px-4 py-3">VLAN ID</th>
+                        <th className="px-4 py-3">VLAN Name</th>
+                        <th className="px-4 py-3">Device</th>
+                        <th className="px-4 py-3">Untagged Ports</th>
+                        <th className="px-4 py-3">Tagged Trunk Ports</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06] font-mono tabular-nums">
+                      {filteredVlans.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#94A3B8] font-sans">
+                            No VLAN definitions discovered yet. Poll managed switches with Q-BRIDGE-MIB SNMP or Linux hosts with 8021q VLANs.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredVlans.map((v) => {
+                          const sw = assetById.get(v.asset_id);
+                          return (
+                            <tr key={`${v.asset_id}-${v.vlan_id}`} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+                              <td className="px-4 py-2.5 font-semibold text-cyan-700 dark:text-[#22D3EE]">
+                                VLAN {v.vlan_id}
+                              </td>
+                              <td className="px-4 py-2.5 font-sans text-slate-800 dark:text-[#E2E8F0]">
+                                {v.name || `VLAN${v.vlan_id}`}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => sw && onOpenAssetDrawer(sw.ip)}
+                                  className="text-slate-700 dark:text-[#E2E8F0] hover:underline cursor-pointer"
+                                >
+                                  {sw?.hostname || sw?.ip || v.asset_id}
+                                </button>
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
+                                {v.untagged_ports.length > 0 ? v.untagged_ports.join(", ") : "-"}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
+                                {v.tagged_ports.length > 0 ? v.tagged_ports.join(", ") : "-"}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {l3Subnets.length > 0 && (
+                  <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      Discovered L3 Subnets ({l3Subnets.length})
+                    </div>
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                          <th className="px-4 py-2.5">Subnet CIDR</th>
+                          <th className="px-4 py-2.5">Gateway</th>
+                          <th className="px-4 py-2.5">VLANs</th>
+                          <th className="px-4 py-2.5">Hosts</th>
+                          <th className="px-4 py-2.5">Interfaces</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06] font-mono tabular-nums">
+                        {l3Subnets.map((sub) => (
+                          <tr key={sub.cidr} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+                            <td className="px-4 py-2.5 font-semibold text-cyan-700 dark:text-[#22D3EE]">{sub.cidr}</td>
+                            <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
+                              {sub.gateway_ip
+                                ? sub.gateway_name && sub.gateway_name !== sub.gateway_ip
+                                  ? `${sub.gateway_name} (${sub.gateway_ip})`
+                                  : sub.gateway_ip
+                                : "-"}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
+                              {sub.vlan_ids.length > 0 ? sub.vlan_ids.map((id) => `V${id}`).join(", ") : "-"}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">{sub.host_count}</td>
+                            <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">{sub.interface_count}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {filteredPeers.length > 0 && (
+                  <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      Dynamic Routing &amp; Redundancy Peers ({filteredPeers.length})
+                    </div>
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                          <th className="px-4 py-2.5">Local Device</th>
+                          <th className="px-4 py-2.5">Protocol</th>
+                          <th className="px-4 py-2.5">Peer IP / Router ID</th>
+                          <th className="px-4 py-2.5">AS / Area / VRID</th>
+                          <th className="px-4 py-2.5">State</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06] font-mono tabular-nums">
+                        {filteredPeers.map((peer) => {
+                          const dev = assetById.get(peer.asset_id);
+                          return (
+                            <tr key={peer.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+                              <td className="px-4 py-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => dev && onOpenAssetDrawer(dev.ip)}
+                                  className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                                >
+                                  {dev?.hostname || dev?.ip || peer.asset_id}
+                                </button>
+                              </td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-800 dark:text-[#E2E8F0]">
+                                {peer.protocol}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
+                                {peer.neighbor_ip || "-"}
+                                {peer.neighbor_id && peer.neighbor_id !== peer.neighbor_ip ? ` (${peer.neighbor_id})` : ""}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
+                                {peer.remote_as
+                                  ? `AS${peer.remote_as}`
+                                  : peer.vrid
+                                  ? `VRID ${peer.vrid}`
+                                  : peer.area_id || "-"}
+                              </td>
+                              <td className="px-4 py-2.5 font-sans">
+                                <StatusLabel
+                                  tone={/full|established|master/i.test(peer.state) ? "nominal" : "warning"}
+                                  label={peer.state || "active"}
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="bg-white dark:bg-[#0D1B2A] border border-slate-200 dark:border-white/[0.08] rounded-2xl overflow-x-auto">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                    IP Routing Table ({filteredRoutes.length})
+                  </div>
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-white/[0.08] text-slate-500 dark:text-[#94A3B8]">
+                        <th className="px-4 py-2.5">Device</th>
+                        <th className="px-4 py-2.5">Destination CIDR</th>
+                        <th className="px-4 py-2.5">Next Hop</th>
+                        <th className="px-4 py-2.5">Interface</th>
+                        <th className="px-4 py-2.5">Protocol</th>
+                        <th className="px-4 py-2.5">Metric</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06] font-mono tabular-nums">
+                      {filteredRoutes.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-slate-500 dark:text-[#94A3B8] font-sans">
+                            No IP routes collected yet. Audit routers, switches, or hosts via SNMP, SSH, or WinRM.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredRoutes.slice(0, 200).map((r) => {
+                          const dev = assetById.get(r.asset_id);
+                          return (
+                            <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+                              <td className="px-4 py-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => dev && onOpenAssetDrawer(dev.ip)}
+                                  className="text-cyan-700 dark:text-[#22D3EE] hover:underline cursor-pointer"
+                                >
+                                  {dev?.hostname || dev?.ip || r.asset_id}
+                                </button>
+                              </td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                                {r.cidr}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-700 dark:text-[#E2E8F0]">
+                                {r.next_hop || "direct"}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">
+                                {r.interface_name || "-"}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-600 dark:text-[#94A3B8]">{r.protocol}</td>
+                              <td className="px-4 py-2.5 text-slate-500 dark:text-[#94A3B8]">{r.metric ?? 0}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>
@@ -1052,27 +1672,35 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                   <div className="font-medium text-slate-800 dark:text-[#E2E8F0] mb-1.5">
                     3. Switch Interfaces ({interfaces.filter((i) => i.asset_id === primarySelectedAsset.id).length})
                   </div>
-                  <div className="max-h-32 overflow-y-auto space-y-1 font-mono text-[11px]">
+                  <div className="max-h-32 overflow-y-auto space-y-1 font-mono text-[11px] tabular-nums">
                     {interfaces
                       .filter((i) => i.asset_id === primarySelectedAsset.id)
                       .slice(0, 14)
-                      .map((iface) => (
-                        <div key={iface.id} className="flex justify-between gap-2">
-                          <span className="truncate text-slate-700 dark:text-[#E2E8F0]">
-                            {iface.name}
-                            {iface.vlan_id ? ` · V${iface.vlan_id}` : ""}
-                          </span>
-                          <span
-                            className={
-                              iface.oper_status === "up"
-                                ? "text-emerald-600 dark:text-[#34D399]"
-                                : "text-slate-400"
-                            }
-                          >
-                            {iface.oper_status} {iface.speed_mbps ? `${iface.speed_mbps}M` : ""}
-                          </span>
-                        </div>
-                      ))}
+                      .map((iface) => {
+                        const errCount = (iface.in_errors || 0) + (iface.out_errors || 0);
+                        return (
+                          <div key={iface.id} className="flex justify-between gap-2">
+                            <span className="truncate text-slate-700 dark:text-[#E2E8F0]">
+                              {iface.name}
+                              {iface.vlan_id ? ` · V${iface.vlan_id}` : ""}
+                              {iface.duplex && iface.duplex !== "unknown" ? ` · ${iface.duplex}` : ""}
+                            </span>
+                            <span
+                              className={
+                                errCount > 0
+                                  ? "text-amber-600 dark:text-[#FBBF24]"
+                                  : iface.oper_status === "up"
+                                  ? "text-emerald-600 dark:text-[#34D399]"
+                                  : "text-slate-400"
+                              }
+                            >
+                              {iface.oper_status} {iface.speed_mbps ? `${iface.speed_mbps}M` : ""}
+                              {errCount > 0 ? ` · ${errCount}e` : ""}
+                              {iface.poe_power_mw ? ` · ${(iface.poe_power_mw / 1000).toFixed(1)}W` : ""}
+                            </span>
+                          </div>
+                        );
+                      })}
                   </div>
                 </div>
 
@@ -1101,6 +1729,11 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                   {assetById.get(selectedLink.target_asset_id)?.hostname || selectedLink.target_asset_id}{" "}
                   <span className="text-cyan-600 dark:text-[#22D3EE]">[{selectedLink.target_port_name}]</span>
                 </div>
+                {selectedLink.notes && (
+                  <div className="p-2 rounded-lg border border-amber-400/35 bg-amber-50/70 dark:bg-amber-500/10 text-[11px] text-amber-800 dark:text-[#FBBF24]">
+                    {selectedLink.notes}
+                  </div>
+                )}
                 {!isViewer && (
                   <button
                     type="button"

@@ -8,8 +8,6 @@ import {
   ExternalLink,
   GitCompare,
   HardDrive,
-  Layers,
-  MapPin,
   Network,
   RefreshCw,
   Router,
@@ -24,19 +22,22 @@ import { apiFetch, downloadTextFile } from "../../api/client";
 import {
   AppDependencyEdge,
   AppDependencyMapResponse,
+  ArpEntry,
   Asset,
   AssetInterface,
   ChangeEvent,
-  CmdbLocation,
-  CmdbRack,
   CredentialSummary,
   DeviceRole,
   EndpointArtifact,
   EndpointConnection,
   GoldenTwinCohort,
   HardwareComponent,
+  IpRouteEntry,
+  RoutingPeer,
   ScanTask,
   SoftwareItem,
+  StpBridgeInfo,
+  VlanDefinition,
 } from "../../types/netvolt";
 import { formatHumanError, recordRecentAsset } from "../../utils/cockpit";
 import { StatusLabel } from "../common/StatusLabel";
@@ -49,6 +50,11 @@ interface AssetDossierPayload {
   software: SoftwareItem[];
   connections?: EndpointConnection[];
   artifacts?: EndpointArtifact[];
+  vlans?: VlanDefinition[];
+  stpBridge?: StpBridgeInfo | null;
+  routes?: IpRouteEntry[];
+  routingPeers?: RoutingPeer[];
+  arp?: ArpEntry[];
   changes: ChangeEvent[];
 }
 
@@ -57,19 +63,15 @@ export type DrawerTab =
   | "interfaces"
   | "services"
   | "changes"
-  | "dependencies"
-  | "cmdb";
+  | "dependencies";
 
 interface AssetDetailDrawerProps {
   assetIpOrId: string | null;
   onClose: () => void;
   credentials?: CredentialSummary[];
-  locations?: CmdbLocation[];
-  racks?: CmdbRack[];
   userRole?: "admin" | "viewer" | null;
   onTraceDevice: (query: string) => void;
   onOpenFullAsset: (ip: string) => void;
-  onOpenCmdb?: () => void;
   onOpenEndpointIntel?: () => void;
   onNotify?: (toast: Omit<ToastMessage, "id">) => void;
   onRefreshAll: () => Promise<void>;
@@ -112,12 +114,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   assetIpOrId,
   onClose,
   credentials = [],
-  locations = [],
-  racks = [],
   userRole = "admin",
   onTraceDevice,
   onOpenFullAsset,
-  onOpenCmdb,
   onOpenEndpointIntel,
   onNotify,
   onRefreshAll,
@@ -228,16 +227,6 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
       inbound: depEdges.filter((e) => e.target_asset_id === id),
     };
   }, [depEdges, dossier]);
-
-  const cmdbInfo = useMemo(() => {
-    if (!dossier) return { location: null as CmdbLocation | null, rack: null as CmdbRack | null };
-    const rack = dossier.asset.rack_id
-      ? racks.find((r) => r.id === dossier.asset.rack_id) || null
-      : null;
-    const locId = dossier.asset.location_id || rack?.location_id || null;
-    const location = locId ? locations.find((l) => l.id === locId) || null : null;
-    return { location, rack };
-  }, [dossier, locations, racks]);
 
   if (!assetIpOrId) return null;
 
@@ -493,22 +482,6 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (onOpenCmdb) {
-                    onClose();
-                    onOpenCmdb();
-                  } else {
-                    setTab("cmdb");
-                  }
-                }}
-                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0D1B2A] text-slate-700 dark:text-[#E2E8F0] hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Add to CMDB</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
                   if (onOpenEndpointIntel) {
                     onClose();
                     onOpenEndpointIntel();
@@ -593,7 +566,6 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   id: "dependencies",
                   label: `Dependencies (${assetDependencies.outbound.length + assetDependencies.inbound.length})`,
                 },
-                { id: "cmdb", label: "CMDB" },
               ] as const
             ).map((item) => (
               <button
@@ -837,41 +809,191 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
           )}
 
           {!loading && dossier && tab === "interfaces" && (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
+              {dossier.stpBridge && (
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12263A]/70 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      Spanning Tree Bridge (STP)
+                    </span>
+                    <StatusLabel
+                      tone={dossier.stpBridge.is_root ? "accent" : "nominal"}
+                      label={dossier.stpBridge.is_root ? "STP Root Bridge" : `Priority ${dossier.stpBridge.priority ?? "-"}`}
+                    />
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8] tabular-nums">
+                    Bridge: {dossier.stpBridge.bridge_id} · Root: {dossier.stpBridge.root_bridge_id} · Cost{" "}
+                    {dossier.stpBridge.root_cost}
+                  </div>
+                </div>
+              )}
+
               {dossier.interfaces.length === 0 ? (
                 <div className="text-xs text-slate-500 dark:text-[#94A3B8] py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-white/[0.08]">
-                  No SNMP interfaces collected yet. Run a scan with SNMP enabled to enumerate switch or router ports.
+                  No L1/L2/L3 interfaces collected yet. Run an audit with SNMP, SSH, or WinRM enabled.
                 </div>
               ) : (
-                dossier.interfaces.map((iface) => (
-                  <div
-                    key={iface.id}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
-                          {iface.name}
+                dossier.interfaces.map((iface) => {
+                  const errs = (iface.in_errors || 0) + (iface.out_errors || 0);
+                  const drops = (iface.in_discards || 0) + (iface.out_discards || 0);
+                  return (
+                    <div
+                      key={iface.id}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-mono font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                              {iface.name}
+                            </span>
+                            {iface.is_uplink && <StatusLabel tone="accent" label="Uplink" />}
+                            {iface.lag_group && (
+                              <span className="text-[11px] font-mono text-cyan-700 dark:text-[#22D3EE]">
+                                · LAG {iface.lag_group}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate mt-0.5 font-mono">
+                            {[
+                              iface.cidr || iface.ip_address || null,
+                              iface.mac || null,
+                              iface.vlan_id ? `VLAN ${iface.vlan_id}` : null,
+                              iface.tagged_vlans && iface.tagged_vlans.length > 0
+                                ? `Tagged [${iface.tagged_vlans.join(",")}]`
+                                : null,
+                              iface.description || null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "No L2/L3 description"}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0 space-y-0.5">
+                          <StatusLabel
+                            tone={iface.oper_status === "up" ? "nominal" : "critical"}
+                            label={iface.oper_status}
+                          />
+                          <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#64748B]">
+                            {iface.speed_mbps ? `${iface.speed_mbps} Mbps` : `ifIndex ${iface.if_index}`}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#94A3B8] pt-1 border-t border-slate-200/70 dark:border-white/[0.06]">
+                        <span>
+                          {[
+                            iface.duplex && iface.duplex !== "unknown" ? iface.duplex : null,
+                            iface.mtu ? `MTU ${iface.mtu}` : null,
+                            iface.media_type || null,
+                            iface.stp_state ? `STP:${iface.stp_state}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "L1/L2 standard"}
                         </span>
-                        {iface.is_uplink && <StatusLabel tone="accent" label="Uplink" />}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-[#94A3B8] truncate mt-0.5">
-                        {iface.description || iface.mac || "No description"}
-                        {iface.vlan_id ? ` · VLAN ${iface.vlan_id}` : ""}
-                        {iface.ip_address ? ` · ${iface.ip_address}` : ""}
+                        <span
+                          className={
+                            errs > 0
+                              ? "text-rose-600 dark:text-[#FB7185] font-semibold"
+                              : drops > 0
+                              ? "text-amber-600 dark:text-[#FBBF24]"
+                              : ""
+                          }
+                        >
+                          {[
+                            errs > 0 || drops > 0 ? `${errs} err / ${drops} drop` : null,
+                            iface.poe_power_mw !== null && iface.poe_power_mw !== undefined
+                              ? `PoE ${(iface.poe_power_mw / 1000).toFixed(1)}W`
+                              : iface.poe_status || null,
+                            iface.optical_rx_dbm !== null && iface.optical_rx_dbm !== undefined
+                              ? `Rx ${iface.optical_rx_dbm.toFixed(1)} / Tx ${iface.optical_tx_dbm?.toFixed(1) ?? "-"} dBm`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "0 err"}
+                        </span>
                       </div>
                     </div>
-                    <div className="text-right shrink-0 space-y-0.5">
-                      <StatusLabel
-                        tone={iface.oper_status === "up" ? "nominal" : "critical"}
-                        label={iface.oper_status}
-                      />
-                      <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-[#64748B]">
-                        {iface.speed_mbps ? `${iface.speed_mbps} Mbps` : `ifIndex ${iface.if_index}`}
-                      </div>
-                    </div>
+                  );
+                })
+              )}
+
+              {(dossier.vlans || []).length > 0 && (
+                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                    VLAN Database ({dossier.vlans!.length})
                   </div>
-                ))
+                  {dossier.vlans!.slice(0, 15).map((v) => (
+                    <div
+                      key={v.vlan_id}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/50 font-mono text-[11px] flex justify-between gap-2"
+                    >
+                      <span className="text-cyan-700 dark:text-[#22D3EE] font-semibold">
+                        VLAN {v.vlan_id} ({v.name || `VLAN${v.vlan_id}`})
+                      </span>
+                      <span className="text-slate-500 dark:text-[#94A3B8] truncate">
+                        {[...v.untagged_ports, ...v.tagged_ports].join(", ") || "no ports"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(dossier.routes || []).length > 0 && (
+                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                    IP Routing Table ({dossier.routes!.length})
+                  </div>
+                  {dossier.routes!.slice(0, 18).map((r) => (
+                    <div
+                      key={r.id}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/50 font-mono text-[11px] flex justify-between gap-2 tabular-nums"
+                    >
+                      <span className="text-slate-900 dark:text-[#F8FAFC] font-semibold">
+                        {r.cidr} → {r.next_hop || "direct"}
+                      </span>
+                      <span className="text-slate-500 dark:text-[#94A3B8] shrink-0">
+                        {r.interface_name || "-"} · {r.protocol}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(dossier.routingPeers || []).length > 0 && (
+                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                    Dynamic Routing &amp; Redundancy Peers ({dossier.routingPeers!.length})
+                  </div>
+                  {dossier.routingPeers!.map((p) => (
+                    <div
+                      key={p.id}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/50 dark:bg-[#12263A]/50 font-mono text-[11px] flex justify-between gap-2"
+                    >
+                      <span className="text-slate-900 dark:text-[#F8FAFC]">
+                        {p.protocol} · {p.neighbor_ip || p.neighbor_id}
+                        {p.remote_as ? ` (AS${p.remote_as})` : p.vrid ? ` (VRID ${p.vrid})` : p.area_id ? ` (${p.area_id})` : ""}
+                      </span>
+                      <span className="text-emerald-600 dark:text-[#34D399]">{p.state}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(dossier.arp || []).length > 0 && (
+                <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                    ARP / Neighbor Cache ({dossier.arp!.length})
+                  </div>
+                  {dossier.arp!.slice(0, 15).map((entry) => (
+                    <div
+                      key={`${entry.ip_address}-${entry.mac_address}`}
+                      className="px-3 py-1 rounded-lg border border-slate-200 dark:border-white/[0.06] font-mono text-[11px] flex justify-between gap-2"
+                    >
+                      <span className="text-slate-800 dark:text-[#E2E8F0]">{entry.ip_address}</span>
+                      <span className="text-slate-500 dark:text-[#94A3B8]">{entry.mac_address}</span>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -1092,72 +1214,6 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
             </div>
           )}
 
-          {!loading && dossier && tab === "cmdb" && (
-            <div className="space-y-3 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#12263A]/60 space-y-3">
-                <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-[#F8FAFC]">
-                  <MapPin className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
-                  <span>Physical Placement &amp; Lifecycle</span>
-                </div>
-                <dl className="grid grid-cols-2 gap-3">
-                  <div>
-                    <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Site / Location</dt>
-                    <dd className="text-slate-900 dark:text-[#F8FAFC] mt-0.5 font-medium">
-                      {cmdbInfo.location ? `${cmdbInfo.location.name} (${cmdbInfo.location.location_type})` : "Unassigned"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Rack &amp; Elevation</dt>
-                    <dd className="font-mono text-slate-900 dark:text-[#F8FAFC] mt-0.5">
-                      {cmdbInfo.rack
-                        ? `${cmdbInfo.rack.name} · U${dossier.asset.rack_u_start ?? "?"} (${dossier.asset.rack_u_height ?? 1}U)`
-                        : "Not racked"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Lifecycle State</dt>
-                    <dd className="mt-1">
-                      <StatusLabel
-                        tone={
-                          dossier.asset.lifecycle_state === "active"
-                            ? "nominal"
-                            : dossier.asset.lifecycle_state === "stale"
-                            ? "warning"
-                            : dossier.asset.lifecycle_state === "decommissioned"
-                            ? "critical"
-                            : "info"
-                        }
-                        label={dossier.asset.lifecycle_state}
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-slate-500 dark:text-[#64748B]">Asset Tag</dt>
-                    <dd className="font-mono text-slate-900 dark:text-[#F8FAFC] mt-0.5">
-                      {dossier.asset.asset_tag || "-"}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-              <div className="p-3 rounded-xl border border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-slate-600 dark:text-[#94A3B8]">
-                  <Layers className="w-4 h-4 text-cyan-600 dark:text-[#22D3EE]" />
-                  <span>Manage rack U placement and blast radius in CMDB</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ip = dossier.asset.ip;
-                    onClose();
-                    onOpenFullAsset(ip);
-                  }}
-                  className="text-xs font-medium text-cyan-600 dark:text-[#22D3EE] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Edit Full Asset
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </aside>
     </div>

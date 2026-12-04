@@ -54,7 +54,7 @@ export function buildLocalAppZip(): Buffer {
       `@echo off
 setlocal
 echo ===================================================
-echo  NetVOLT Local Network Discovery, Topology ^& CMDB
+echo  NetVOLT Local Network Discovery ^& Topology
 echo ===================================================
 where node >nul 2>nul
 if errorlevel 1 (

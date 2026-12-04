@@ -168,7 +168,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
   };
 
-  const openReport = async (type: "inventory" | "licenses" | "changes") => {
+  const openReport = async (type: "inventory" | "changes") => {
     const token = getAuthToken();
     const res = await fetch(`/api/export/report?type=${type}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -224,13 +224,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               className="px-3 py-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
             >
               HTML Inventory Report
-            </button>
-            <button
-              type="button"
-              onClick={() => void openReport("licenses")}
-              className="px-3 py-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl text-left hover:border-cyan-500/40 dark:hover:border-[#22D3EE]/40 cursor-pointer"
-            >
-              HTML License Compliance
             </button>
             <button
               type="button"
@@ -457,12 +450,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
             {!aiStatus.enabled ? (
               <p className="text-slate-500 dark:text-[#94A3B8]">
-                No <span className="font-mono">GEMINI_API_KEY</span> configured. All discovery, topology, switchport tracing, and CMDB features run 100% locally offline.
+                No <span className="font-mono">GEMINI_API_KEY</span> configured. All discovery, topology, switchport tracing, and endpoint intelligence features run 100% locally offline.
               </p>
             ) : (
               <>
                 <p className="text-slate-500 dark:text-[#94A3B8]">
-                  Core discovery, topology, and CMDB run 100% offline. Clicking Analyze below sends sanitized asset/port/topology metadata (never vault credentials or raw notes) to Google Gemini.
+                  Core discovery, topology, and endpoint auditing run 100% offline. Clicking Analyze below sends sanitized asset/port/topology metadata (never vault credentials or raw notes) to Google Gemini.
                 </p>
                 {!isViewer && (
                   <button
@@ -488,7 +481,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       <ConfirmDialog
         open={Boolean(pendingRestoreFile)}
         title="Overwrite database from backup?"
-        description={`Restoring "${pendingRestoreFile?.name || "backup.db"}" replaces the current local SQLite inventory, topology, credentials vault, and CMDB tables.`}
+        description={`Restoring "${pendingRestoreFile?.name || "backup.db"}" replaces the current local SQLite inventory, topology, and credentials vault tables.`}
         confirmLabel="Restore Backup"
         onConfirm={() => void confirmRestoreBackup()}
         onCancel={() => setPendingRestoreFile(null)}

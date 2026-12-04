@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minus, Plus, RotateCcw } from "lucide-react";
-import { AppDependencyEdge, Asset, AssetInterface, TopologyLink } from "../../types/netvolt";
+import { Cpu, HardDrive, Maximize2, Minus, Network, Printer, Radar, RotateCcw, Router, Server, Shield, Wifi, X } from "lucide-react";
+import { AppDependencyEdge, Asset, AssetInterface, StpBridgeInfo, TopologyLink } from "../../types/netvolt";
 
 export interface EndpointClusterBadge {
   switchId: string;
@@ -8,19 +8,36 @@ export interface EndpointClusterBadge {
   downCount: number;
 }
 
+export interface TopologyZoomCommand {
+  type: "in" | "out" | "fit" | "reset";
+  seq: number;
+}
+
 interface TopologyCanvasProps {
   assets: Asset[];
   links: TopologyLink[];
   interfaces?: AssetInterface[];
+  stpBridges?: StpBridgeInfo[];
+  perspective?: "logical" | "physical" | "l2" | "l3" | "dependency" | "unmanaged";
   layoutMode: "force" | "hierarchical";
   selectedAssetIds: Set<string>;
   selectedLinkId: string | null;
   impactedAssetIds?: Set<string>;
+  highlightAssetIds?: Set<string>;
   uplinkLinkIds?: Set<string>;
   downstreamAssetIds?: Set<string>;
   dependencyEdges?: AppDependencyEdge[];
   showDependencies?: boolean;
+  showWorldBackdrop?: boolean;
+  showCategoryZones?: boolean;
+  hideBuiltInControls?: boolean;
+  zoomCommand?: TopologyZoomCommand | null;
+  floatingAsset?: Asset | null;
+  onFloatingViewDetails?: (asset: Asset) => void;
+  onFloatingExplore?: (asset: Asset) => void;
+  onCloseFloating?: () => void;
   focusAssetId?: string | null;
+  heightClass?: string;
   endpointClusters?: EndpointClusterBadge[];
   onExpandCluster?: (switchId: string) => void;
   onSelectAsset: (asset: Asset, additive: boolean) => void;
@@ -55,6 +72,121 @@ const ROLE_TIER: Record<string, number> = {
   iot: 3,
   unknown: 3,
 };
+
+type ZoneCategoryKey = "servers" | "users" | "printers" | "iot";
+
+interface CategoryZoneBox {
+  key: ZoneCategoryKey;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const ZONE_META: Record<ZoneCategoryKey, { label: string; color: string }> = {
+  servers: { label: "Servers", color: "#22D3EE" },
+  users: { label: "Users", color: "#34D399" },
+  printers: { label: "Printers", color: "#A78BFA" },
+  iot: { label: "IoT & OT Devices", color: "#FBBF24" },
+};
+
+function classifyZoneCategory(role: Asset["role"]): ZoneCategoryKey | null {
+  if (role === "firewall" || role === "router" || role === "switch") return null;
+  if (role === "server" || role === "storage" || role === "bmc" || role === "ups") return "servers";
+  if (role === "workstation" || role === "mobile") return "users";
+  if (role === "printer") return "printers";
+  return "iot";
+}
+
+function computeZoneLayout(assets: Asset[]): {
+  positions: Record<string, NodePos>;
+  zones: CategoryZoneBox[];
+} {
+  const positions: Record<string, NodePos> = {};
+  const tier0: Asset[] = [];
+  const tier1: Asset[] = [];
+  const zoneBuckets: Record<ZoneCategoryKey, Asset[]> = {
+    servers: [],
+    users: [],
+    printers: [],
+    iot: [],
+  };
+
+  for (const a of assets) {
+    if (a.role === "firewall" || a.role === "router") {
+      tier0.push(a);
+    } else if (a.role === "switch") {
+      tier1.push(a);
+    } else {
+      const zk = classifyZoneCategory(a.role) || "iot";
+      zoneBuckets[zk].push(a);
+    }
+  }
+
+  const placeRow = (row: Asset[], y: number) => {
+    const spacing = Math.min(220, Math.max(145, 760 / Math.max(1, row.length)));
+    const startX = 480 - ((row.length - 1) * spacing) / 2;
+    row.forEach((a, idx) => {
+      positions[a.id] = { x: Math.round(startX + idx * spacing), y };
+    });
+  };
+
+  if (tier0.length > 0) placeRow(tier0, 82);
+  if (tier1.length > 0) placeRow(tier1, tier0.length > 0 ? 195 : 100);
+
+  const activeZoneKeys = (["servers", "users", "printers", "iot"] as ZoneCategoryKey[]).filter(
+    (k) => zoneBuckets[k].length > 0
+  );
+
+  const zones: CategoryZoneBox[] = [];
+  if (activeZoneKeys.length === 0) return { positions, zones };
+
+  const topY = tier0.length > 0 || tier1.length > 0 ? 315 : 130;
+  const totalMarginX = 44;
+  const gapX = 18;
+  const usableW = CANVAS_W - totalMarginX * 2 - gapX * (activeZoneKeys.length - 1);
+  const totalWeight = activeZoneKeys.reduce(
+    (acc, k) => acc + Math.max(1, Math.min(3, Math.ceil(zoneBuckets[k].length / 2))),
+    0
+  );
+
+  let cursorX = totalMarginX;
+  for (const key of activeZoneKeys) {
+    const bucket = zoneBuckets[key];
+    const weight = Math.max(1, Math.min(3, Math.ceil(bucket.length / 2)));
+    const boxW = Math.max(170, Math.round((usableW * weight) / totalWeight));
+    const cols = boxW >= 290 && bucket.length > 2 ? 2 : 1;
+    const rows = Math.ceil(bucket.length / cols);
+    const cellH = 68;
+    const boxH = Math.max(140, Math.min(270, 48 + rows * cellH));
+
+    zones.push({
+      key,
+      label: ZONE_META[key].label,
+      color: ZONE_META[key].color,
+      x: cursorX,
+      y: topY,
+      w: boxW,
+      h: boxH,
+    });
+
+    bucket.forEach((a, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const colW = boxW / cols;
+      positions[a.id] = {
+        x: Math.round(cursorX + colW * col + colW / 2),
+        y: Math.round(topY + 56 + row * Math.min(68, (boxH - 64) / Math.max(1, rows))),
+      };
+    });
+
+    cursorX += boxW + gapX;
+  }
+
+  return { positions, zones };
+}
 
 function computeInitialPositions(
   assets: Asset[],
@@ -155,15 +287,27 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   assets,
   links,
   interfaces = [],
+  stpBridges = [],
+  perspective = "logical",
   layoutMode,
   selectedAssetIds,
   selectedLinkId,
   impactedAssetIds,
+  highlightAssetIds,
   uplinkLinkIds,
   downstreamAssetIds,
   dependencyEdges = [],
   showDependencies = false,
+  showWorldBackdrop = false,
+  showCategoryZones = false,
+  hideBuiltInControls = false,
+  zoomCommand = null,
+  floatingAsset = null,
+  onFloatingViewDetails,
+  onFloatingExplore,
+  onCloseFloating,
   focusAssetId = null,
+  heightClass = "h-[560px]",
   endpointClusters = [],
   onExpandCluster,
   onSelectAsset,
@@ -174,8 +318,15 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   const internalRef = useRef<SVGSVGElement | null>(null);
   const activeSvgRef = svgRef || internalRef;
 
+  const zoneCompute = useMemo(
+    () => (showCategoryZones && layoutMode === "hierarchical" ? computeZoneLayout(assets) : null),
+    [assets, layoutMode, showCategoryZones]
+  );
+
   const [positions, setPositions] = useState<Record<string, NodePos>>(() =>
-    computeInitialPositions(assets, links, layoutMode)
+    showCategoryZones && layoutMode === "hierarchical"
+      ? computeZoneLayout(assets).positions
+      : computeInitialPositions(assets, links, layoutMode)
   );
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -190,10 +341,27 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
   const linkById = useMemo(() => new Map(links.map((l) => [l.id, l])), [links]);
   const ifaceById = useMemo(() => new Map(interfaces.map((i) => [i.id, i])), [interfaces]);
+  const stpRootIds = useMemo(
+    () => new Set(stpBridges.filter((b) => b.is_root).map((b) => b.asset_id)),
+    [stpBridges]
+  );
+  const l1FaultAssetIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const i of interfaces) {
+      if ((i.in_errors || 0) + (i.out_errors || 0) + (i.in_discards || 0) + (i.out_discards || 0) > 0) {
+        s.add(i.asset_id);
+      }
+    }
+    return s;
+  }, [interfaces]);
 
   useEffect(() => {
-    setPositions(computeInitialPositions(assets, links, layoutMode));
-  }, [assets.length, links.length, layoutMode]);
+    if (showCategoryZones && layoutMode === "hierarchical" && zoneCompute) {
+      setPositions(zoneCompute.positions);
+    } else {
+      setPositions(computeInitialPositions(assets, links, layoutMode));
+    }
+  }, [assets.length, links.length, layoutMode, showCategoryZones, zoneCompute]);
 
   useEffect(() => {
     if (!focusAssetId) return;
@@ -238,8 +406,20 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   const resetView = useCallback(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    setPositions(computeInitialPositions(assets, links, layoutMode));
-  }, [assets, links, layoutMode]);
+    if (showCategoryZones && layoutMode === "hierarchical") {
+      setPositions(computeZoneLayout(assets).positions);
+    } else {
+      setPositions(computeInitialPositions(assets, links, layoutMode));
+    }
+  }, [assets, links, layoutMode, showCategoryZones]);
+
+  useEffect(() => {
+    if (!zoomCommand) return;
+    if (zoomCommand.type === "in") setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)));
+    else if (zoomCommand.type === "out") setZoom((z) => Math.max(0.4, +(z - 0.15).toFixed(2)));
+    else if (zoomCommand.type === "fit") fitToView();
+    else if (zoomCommand.type === "reset") resetView();
+  }, [zoomCommand, fitToView, resetView]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "+" || e.key === "=") {
@@ -326,6 +506,30 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   const viewBoxW = CANVAS_W / zoom;
   const viewBoxH = CANVAS_H / zoom;
 
+  const floatingMeta = useMemo(() => {
+    if (!floatingAsset) return null;
+    const assetIfaces = interfaces.filter((i) => i.asset_id === floatingAsset.id);
+    const vlanSet = new Set<number>();
+    for (const inf of assetIfaces) {
+      if (inf.vlan_id !== null && inf.vlan_id !== undefined) vlanSet.add(inf.vlan_id);
+    }
+    const vlansList = Array.from(vlanSet).sort((a, b) => a - b);
+    const portCount = Math.max(assetIfaces.length, floatingAsset.open_ports.length);
+    return { vlansList, portCount };
+  }, [floatingAsset, interfaces]);
+
+  const renderFloatingRoleIcon = (role: Asset["role"]) => {
+    if (role === "router") return <Router className="w-5 h-5 text-[#22D3EE]" />;
+    if (role === "firewall") return <Shield className="w-5 h-5 text-[#FB7185]" />;
+    if (role === "switch") return <Network className="w-5 h-5 text-[#22D3EE]" />;
+    if (role === "ap") return <Wifi className="w-5 h-5 text-[#34D399]" />;
+    if (role === "printer") return <Printer className="w-5 h-5 text-[#A78BFA]" />;
+    if (role === "storage") return <HardDrive className="w-5 h-5 text-[#22D3EE]" />;
+    if (role === "server" || role === "bmc") return <Server className="w-5 h-5 text-[#22D3EE]" />;
+    if (role === "iot" || role === "plc" || role === "scada") return <Cpu className="w-5 h-5 text-[#FBBF24]" />;
+    return <Radar className="w-5 h-5 text-[#34D399]" />;
+  };
+
   return (
     <div
       tabIndex={0}
@@ -334,48 +538,140 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       className="relative rounded-2xl bg-[#07111F] border border-slate-200 dark:border-white/[0.08] overflow-hidden focus:outline-none focus:ring-2 focus:ring-[#22D3EE]"
     >
       {/* Top-right Controls */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-[#0D1B2A]/95 border border-white/[0.12] rounded-xl p-1 shadow-lg">
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))}
-          title="Zoom in (+)"
-          aria-label="Zoom in"
-          className="p-1.5 text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-        <span className="text-xs font-mono tabular-nums px-1.5 text-[#94A3B8]">
-          {Math.round(zoom * 100)}%
-        </span>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.15).toFixed(2)))}
-          title="Zoom out (-)"
-          aria-label="Zoom out"
-          className="p-1.5 text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg cursor-pointer"
-        >
-          <Minus className="w-3.5 h-3.5" />
-        </button>
-        <div className="w-px h-4 bg-white/[0.1] mx-0.5" />
-        <button
-          type="button"
-          onClick={fitToView}
-          title="Fit all nodes to view (0)"
-          className="px-2 py-1 text-xs font-medium text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-        >
-          <Maximize2 className="w-3 h-3 text-[#22D3EE]" />
-          <span>Fit</span>
-        </button>
-        <button
-          type="button"
-          onClick={resetView}
-          title="Reset layout and zoom"
-          className="px-2 py-1 text-xs font-medium text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.08] rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-        >
-          <RotateCcw className="w-3 h-3" />
-          <span>Reset</span>
-        </button>
-      </div>
+      {!hideBuiltInControls && (
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-[#0D1B2A]/95 border border-white/[0.12] rounded-xl p-1 shadow-lg">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))}
+            title="Zoom in (+)"
+            aria-label="Zoom in"
+            className="p-1.5 text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg cursor-pointer text-xs font-bold leading-none w-7 h-7 flex items-center justify-center"
+          >
+            +
+          </button>
+          <span className="text-xs font-mono tabular-nums px-1.5 text-[#94A3B8]">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.15).toFixed(2)))}
+            title="Zoom out (-)"
+            aria-label="Zoom out"
+            className="p-1.5 text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg cursor-pointer"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+          <div className="w-px h-4 bg-white/[0.1] mx-0.5" />
+          <button
+            type="button"
+            onClick={fitToView}
+            title="Fit all nodes to view (0)"
+            className="px-2 py-1 text-xs font-medium text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <Maximize2 className="w-3 h-3 text-[#22D3EE]" />
+            <span>Fit</span>
+          </button>
+          <button
+            type="button"
+            onClick={resetView}
+            title="Reset layout and zoom"
+            className="px-2 py-1 text-xs font-medium text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.08] rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset</span>
+          </button>
+        </div>
+      )}
+
+      {/* Floating On-Canvas Device Detail Card (Screen 2 Popover) */}
+      {floatingAsset && (
+        <div className="absolute top-14 right-3 z-20 w-64 rounded-2xl bg-[#0D1B2A]/95 backdrop-blur-md border border-[#22D3EE]/35 shadow-2xl p-3.5 space-y-3 text-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#12263A] border border-[#22D3EE]/30 flex items-center justify-center shrink-0">
+                {renderFloatingRoleIcon(floatingAsset.role)}
+              </div>
+              <div className="min-w-0">
+                <div className="font-semibold text-[#F8FAFC] truncate">
+                  {floatingAsset.hostname || floatingAsset.ip}
+                </div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] mt-0.5">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      floatingAsset.state === "up" ? "bg-[#34D399]" : "bg-[#FB7185]"
+                    }`}
+                  />
+                  <span className={floatingAsset.state === "up" ? "text-[#34D399]" : "text-[#FB7185]"}>
+                    {floatingAsset.state === "up" ? "Online" : "Offline"}
+                  </span>
+                </div>
+              </div>
+            </div>
+            {onCloseFloating && (
+              <button
+                type="button"
+                aria-label="Close device card"
+                onClick={onCloseFloating}
+                className="p-1 text-[#94A3B8] hover:text-[#F8FAFC] rounded-md cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5 text-[11px] border-t border-white/[0.08] pt-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#94A3B8]">IP Address:</span>
+              <span className="font-mono text-[#F8FAFC] tabular-nums">{floatingAsset.ip}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#94A3B8]">Vendor:</span>
+              <span className="text-[#E2E8F0] truncate max-w-[130px]">{floatingAsset.vendor || "Unknown"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#94A3B8]">Model:</span>
+              <span className="text-[#E2E8F0] truncate max-w-[130px]">
+                {floatingAsset.model || floatingAsset.os_family || floatingAsset.role}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#94A3B8]">Ports:</span>
+              <span className="font-mono text-[#F8FAFC] tabular-nums">
+                {floatingMeta?.portCount ?? 0}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#94A3B8]">VLANs:</span>
+              <span className="font-mono text-[#22D3EE] tabular-nums truncate max-w-[130px]">
+                {floatingMeta && floatingMeta.vlansList.length > 0
+                  ? floatingMeta.vlansList.join(",")
+                  : "—"}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            {onFloatingViewDetails && (
+              <button
+                type="button"
+                onClick={() => onFloatingViewDetails(floatingAsset)}
+                className="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-[#2563EB] hover:bg-blue-500 text-white cursor-pointer transition-colors"
+              >
+                View Details
+              </button>
+            )}
+            {onFloatingExplore && (
+              <button
+                type="button"
+                onClick={() => onFloatingExplore(floatingAsset)}
+                className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-white/[0.14] bg-white/[0.04] hover:bg-white/[0.1] text-[#E2E8F0] cursor-pointer transition-colors"
+              >
+                Explore
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Node or Link Hover Tooltip */}
       {(hoveredAsset || hoveredLink) && (
@@ -406,8 +702,17 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
               </div>
               <div className="font-mono text-[11px] text-[#94A3B8] tabular-nums">
                 {hoveredLink.protocol} · {hoveredLink.link_type}
-                {hoveredLinkVlan ? ` · VLAN ${hoveredLinkVlan}` : ""} · {hoveredLink.confidence}% confidence
+                {hoveredLinkVlan ? ` · VLAN ${hoveredLinkVlan}` : ""}
+                {hoveredLinkSrcIf?.speed_mbps ? ` · ${hoveredLinkSrcIf.speed_mbps}M` : ""}
+                {hoveredLinkSrcIf?.duplex ? ` ${hoveredLinkSrcIf.duplex}` : ""}
+                {" · "}
+                {hoveredLink.confidence}% confidence
               </div>
+              {hoveredLink.notes && (
+                <div className="text-[11px] font-mono text-[#FBBF24] truncate">
+                  {hoveredLink.notes}
+                </div>
+              )}
               <div className="text-[11px] text-[#64748B]">
                 Last seen {new Date(hoveredLink.last_seen).toLocaleString()}
                 {hoveredLink.stale ? " · Stale" : ""}
@@ -487,7 +792,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       <svg
         ref={activeSvgRef}
         viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
-        className="w-full h-[560px] select-none cursor-grab active:cursor-grabbing"
+        className={`w-full ${heightClass} select-none cursor-grab active:cursor-grabbing`}
         onWheel={handleWheel}
         onMouseDown={handleSvgMouseDown}
         onMouseMove={handleSvgMouseMove}
@@ -506,7 +811,53 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         </defs>
         <rect width={CANVAS_W} height={CANVAS_H} fill="url(#netvolt-grid)" pointerEvents="none" />
 
+        {/* Subtle Geo-Cyber Mesh Backdrop (Screen 2 Map Aesthetics) */}
+        {showWorldBackdrop && (
+          <g opacity="0.16" pointerEvents="none">
+            <path
+              d="M 110 155 Q 190 105 280 140 T 360 220 Q 300 280 230 330 Q 170 280 130 215 Z M 430 120 Q 560 90 710 130 Q 820 155 890 210 Q 840 310 730 320 Q 640 270 550 285 Q 460 245 430 175 Z M 740 380 Q 845 360 905 425 Q 875 495 785 480 Z M 220 365 Q 290 360 325 445 Q 275 525 225 495 Z"
+              fill="#1E3A5F"
+              stroke="#22D3EE"
+              strokeWidth="1"
+            />
+            <g stroke="#22D3EE" strokeWidth="0.6" strokeDasharray="4 6" opacity="0.55">
+              <line x1="210" y1="185" x2="540" y2="165" />
+              <line x1="540" y1="165" x2="790" y2="210" />
+              <line x1="270" y1="420" x2="540" y2="165" />
+              <line x1="540" y1="165" x2="825" y2="430" />
+            </g>
+          </g>
+        )}
+
         <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+          {/* Category Zone Containers */}
+          {zoneCompute?.zones.map((zone) => (
+            <g key={`zone-${zone.key}`} pointerEvents="none">
+              <rect
+                x={zone.x}
+                y={zone.y}
+                width={zone.w}
+                height={zone.h}
+                rx={14}
+                fill="rgba(13,27,42,0.52)"
+                stroke={zone.color}
+                strokeOpacity={0.55}
+                strokeWidth={1.4}
+                strokeDasharray="6 4"
+              />
+              <text
+                x={zone.x + zone.w / 2}
+                y={zone.y + 20}
+                textAnchor="middle"
+                fontSize="11.5"
+                fontWeight="600"
+                fill={zone.color}
+              >
+                {zone.label}
+              </text>
+            </g>
+          ))}
+
           {/* Topology Edges */}
           {links.map((l) => {
             const p1 = positions[l.source_asset_id];
@@ -521,10 +872,18 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
               Boolean(impactedAssetIds?.has(l.source_asset_id)) &&
               Boolean(impactedAssetIds?.has(l.target_asset_id));
             const isBroken = srcAsset?.state === "down" || tgtAsset?.state === "down";
+            const srcIf = l.source_interface_id ? ifaceById.get(l.source_interface_id) : undefined;
+            const tgtIf = l.target_interface_id ? ifaceById.get(l.target_interface_id) : undefined;
+            const hasL1Errors =
+              ((srcIf?.in_errors || 0) + (srcIf?.out_errors || 0) + (tgtIf?.in_errors || 0) + (tgtIf?.out_errors || 0)) > 0;
+            const isStpBlocked = srcIf?.stp_state === "blocking" || tgtIf?.stp_state === "blocking";
+            const isDynamicL3 = l.protocol === "OSPF" || l.protocol === "BGP" || l.protocol === "VRRP" || l.protocol === "Route";
             const isMismatch =
               (l.stale && l.confidence < 70) ||
-              l.notes?.toLowerCase().includes("mismatch");
-            const isStaleOrInferred = l.stale || l.protocol === "Gateway" || l.link_type === "L3";
+              l.notes?.toLowerCase().includes("mismatch") ||
+              isStpBlocked ||
+              (perspective === "physical" && hasL1Errors);
+            const isStaleOrInferred = l.stale || l.protocol === "Gateway" || (l.link_type === "L3" && !isDynamicL3);
 
             const stroke =
               isBroken || touchesImpact
@@ -533,6 +892,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 ? "#34D399"
                 : isMismatch
                 ? "#FBBF24"
+                : isDynamicL3
+                ? "#A78BFA"
                 : isStaleOrInferred
                 ? "#64748B"
                 : "#22D3EE";
@@ -632,20 +993,29 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             const isSelected = selectedAssetIds.has(asset.id);
             const isDownstream = downstreamAssetIds?.has(asset.id);
             const isImpacted = impactedAssetIds?.has(asset.id);
+            const isHighlighted = highlightAssetIds?.has(asset.id);
             const isFocused = focusAssetId === asset.id;
             const isDown = asset.state === "down";
             const isCore = asset.role === "router" || asset.role === "firewall";
             const isSwitch = asset.role === "switch";
             const isEndpoint = !isCore && !isSwitch;
 
+            const isStpRoot = stpRootIds.has(asset.id);
+            const hasL1Fault = perspective === "physical" && l1FaultAssetIds.has(asset.id);
             const border = isImpacted
               ? "#FB7185"
+              : isHighlighted
+              ? "#22D3EE"
               : isSelected || isFocused
               ? "#22D3EE"
+              : hasL1Fault
+              ? "#FBBF24"
               : isDownstream
               ? "#34D399"
               : isDown
               ? "#FB7185"
+              : isStpRoot
+              ? "#34D399"
               : isCore || isSwitch
               ? "rgba(34,211,238,0.48)"
               : "rgba(255,255,255,0.16)";
@@ -672,7 +1042,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 }}
                 className="cursor-pointer"
               >
-                {isCore && (
+                {(isCore || isHighlighted) && (
                   <rect
                     x={-61}
                     y={-27}
@@ -680,8 +1050,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                     height={54}
                     rx={6}
                     fill="none"
-                    stroke="rgba(34,211,238,0.22)"
-                    strokeWidth={1}
+                    stroke={isHighlighted ? "#22D3EE" : "rgba(34,211,238,0.22)"}
+                    strokeWidth={isHighlighted ? 2 : 1}
                   />
                 )}
                 <rect
@@ -690,15 +1060,15 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                   width={112}
                   height={44}
                   rx={rx}
-                  fill={isImpacted ? "#3B0D18" : isSelected || isFocused ? "#12263A" : "#0D1B2A"}
+                  fill={isImpacted ? "#3B0D18" : isSelected || isFocused || isHighlighted ? "#12263A" : "#0D1B2A"}
                   stroke={border}
-                  strokeWidth={isSelected || isImpacted || isDownstream || isFocused ? 2.25 : 1.25}
+                  strokeWidth={isSelected || isImpacted || isDownstream || isFocused || isStpRoot || isHighlighted ? 2.25 : 1.25}
                 />
                 <circle
                   cx={-44}
                   cy={-9}
                   r={3.5}
-                  fill={isDown ? "#FB7185" : "#34D399"}
+                  fill={isDown ? "#FB7185" : hasL1Fault ? "#FBBF24" : "#34D399"}
                 />
                 <text
                   x={4}
@@ -720,15 +1090,15 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 >
                   {asset.ip}
                 </text>
-                {asset.role !== "unknown" && (
+                {(asset.role !== "unknown" || isStpRoot) && (
                   <text
                     x={0}
                     y={34}
                     textAnchor="middle"
                     fontSize="8.5"
-                    fill="#64748B"
+                    fill={isStpRoot ? "#34D399" : "#64748B"}
                   >
-                    {asset.role}
+                    {isStpRoot ? `${asset.role} · STP Root` : asset.role}
                   </text>
                 )}
               </g>

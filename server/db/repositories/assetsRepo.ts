@@ -41,10 +41,6 @@ interface AssetRow {
   provenance_json: string;
   tags_json: string;
   notes: string;
-  rack_id: string | null;
-  rack_u_start: number | null;
-  rack_u_height: number | null;
-  location_id: string | null;
   pos_x: number | null;
   pos_y: number | null;
   missed_scans: number;
@@ -84,10 +80,6 @@ function rowToAsset(row: AssetRow): Asset {
     provenance: safeJsonParse<Record<string, ProvenanceSource>>(row.provenance_json, {}),
     tags: safeJsonParse<string[]>(row.tags_json, []),
     notes: row.notes,
-    rack_id: row.rack_id,
-    rack_u_start: row.rack_u_start,
-    rack_u_height: row.rack_u_height,
-    location_id: row.location_id,
     pos_x: row.pos_x,
     pos_y: row.pos_y,
     missed_scans: row.missed_scans || 0,
@@ -162,7 +154,7 @@ export class AssetsRepo {
 
   /**
    * Merge-don't-wipe upsert:
-   * Preserves user-edited fields (provenance === 'user') and CMDB placements.
+   * Preserves user-edited fields (provenance === 'user').
    */
   mergeDiscoveredAsset(ip: string, patch: ScanMergePatch): Asset {
     const now = new Date().toISOString();
@@ -209,10 +201,6 @@ export class AssetsRepo {
         provenance,
         tags: [],
         notes: "",
-        rack_id: null,
-        rack_u_start: null,
-        rack_u_height: null,
-        location_id: null,
         pos_x: null,
         pos_y: null,
         missed_scans: 0,
@@ -340,10 +328,6 @@ export class AssetsRepo {
       lifecycle_state?: LifecycleState;
       tags?: string[];
       notes?: string;
-      rack_id?: string | null;
-      rack_u_start?: number | null;
-      rack_u_height?: number | null;
-      location_id?: string | null;
     }
   ): Asset | null {
     const asset = this.getByIp(ipOrId) || this.getById(ipOrId);
@@ -372,10 +356,6 @@ export class AssetsRepo {
     if (updates.notes !== undefined) {
       asset.notes = sanitizeNetworkText(updates.notes, 4096);
     }
-    if (updates.rack_id !== undefined) asset.rack_id = updates.rack_id;
-    if (updates.rack_u_start !== undefined) asset.rack_u_start = updates.rack_u_start;
-    if (updates.rack_u_height !== undefined) asset.rack_u_height = updates.rack_u_height;
-    if (updates.location_id !== undefined) asset.location_id = updates.location_id;
 
     asset.provenance = prov;
     this.updateAssetRow(asset);
@@ -422,9 +402,8 @@ export class AssetsRepo {
           kernel_version, architecture, firmware_version, domain_workgroup, uptime,
           manufacturer, model, serial_number, asset_tag, lifecycle_state,
           state, latency_ms, open_ports_json, industrial_json, snmp_json, ssh_host_key,
-          source, provenance_json, tags_json, notes, rack_id, rack_u_start,
-          rack_u_height, location_id, pos_x, pos_y, missed_scans, first_seen, last_seen
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          source, provenance_json, tags_json, notes, pos_x, pos_y, missed_scans, first_seen, last_seen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         a.id,
@@ -455,10 +434,6 @@ export class AssetsRepo {
         JSON.stringify(a.provenance),
         JSON.stringify(a.tags),
         a.notes,
-        a.rack_id ?? null,
-        a.rack_u_start ?? null,
-        a.rack_u_height ?? null,
-        a.location_id ?? null,
         a.pos_x ?? null,
         a.pos_y ?? null,
         a.missed_scans,
@@ -476,7 +451,6 @@ export class AssetsRepo {
           manufacturer = ?, model = ?, serial_number = ?, asset_tag = ?, lifecycle_state = ?,
           state = ?, latency_ms = ?, open_ports_json = ?, industrial_json = ?, snmp_json = ?, ssh_host_key = ?,
           source = ?, provenance_json = ?, tags_json = ?, notes = ?,
-          rack_id = ?, rack_u_start = ?, rack_u_height = ?, location_id = ?,
           pos_x = ?, pos_y = ?, missed_scans = ?, last_seen = ?
         WHERE id = ?`
       )
@@ -507,10 +481,6 @@ export class AssetsRepo {
         JSON.stringify(a.provenance),
         JSON.stringify(a.tags),
         a.notes,
-        a.rack_id ?? null,
-        a.rack_u_start ?? null,
-        a.rack_u_height ?? null,
-        a.location_id ?? null,
         a.pos_x ?? null,
         a.pos_y ?? null,
         a.missed_scans,

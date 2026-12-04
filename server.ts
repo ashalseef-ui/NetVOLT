@@ -9,7 +9,6 @@ import { runMigrations } from "./server/db/migrations/index.js";
 import { AssetsRepo } from "./server/db/repositories/assetsRepo.js";
 import { NetworkRepo } from "./server/db/repositories/networkRepo.js";
 import { AuditRepo } from "./server/db/repositories/auditRepo.js";
-import { CmdbRepo } from "./server/db/repositories/cmdbRepo.js";
 import { OpsRepo } from "./server/db/repositories/opsRepo.js";
 import { AuthService } from "./server/security/authService.js";
 import { initVaultCipher, setMasterPassphrase } from "./server/security/vaultCrypto.js";
@@ -21,7 +20,6 @@ import { createAuthRouter, extractBearerToken } from "./server/routes/authRoutes
 import { createDiscoveryRouter } from "./server/routes/discoveryRoutes.js";
 import { createInventoryRouter } from "./server/routes/inventoryRoutes.js";
 import { createTopologyRouter } from "./server/routes/topologyRoutes.js";
-import { createCmdbRouter } from "./server/routes/cmdbRoutes.js";
 import { createEndpointIntelRouter } from "./server/routes/endpointIntelRoutes.js";
 import { createOpsRouter } from "./server/routes/opsRoutes.js";
 
@@ -48,7 +46,6 @@ async function bootstrap() {
   const assetsRepo = new AssetsRepo(db);
   const networkRepo = new NetworkRepo(db);
   const auditRepo = new AuditRepo(db);
-  const cmdbRepo = new CmdbRepo(db);
   const opsRepo = new OpsRepo(db);
 
   opsRepo.upgradeLegacyObfuscatedCredentials();
@@ -129,8 +126,7 @@ async function bootstrap() {
   app.use("/api", createDiscoveryRouter(opsRepo, scanCoordinator, config));
   app.use("/api", createInventoryRouter(assetsRepo, networkRepo, auditRepo, opsRepo, scanCoordinator));
   app.use("/api", createTopologyRouter(assetsRepo, networkRepo, opsRepo, config));
-  app.use("/api/cmdb", createCmdbRouter(assetsRepo, networkRepo, cmdbRepo));
-  app.use("/api", createEndpointIntelRouter(assetsRepo, networkRepo, auditRepo, cmdbRepo));
+  app.use("/api", createEndpointIntelRouter(assetsRepo, networkRepo, auditRepo));
   app.use("/api", createOpsRouter(opsRepo, db, exportService, aiAdvisor, config));
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found" });

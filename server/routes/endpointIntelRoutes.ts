@@ -2,7 +2,6 @@ import express from "express";
 import { AssetsRepo } from "../db/repositories/assetsRepo.js";
 import { NetworkRepo } from "../db/repositories/networkRepo.js";
 import { AuditRepo } from "../db/repositories/auditRepo.js";
-import { CmdbRepo } from "../db/repositories/cmdbRepo.js";
 import { EndpointIntelEngine } from "../engines/endpointIntelEngine.js";
 import { PatchSimulationRuleInput } from "../types/domain.js";
 import { requireAdmin } from "../security/middleware.js";
@@ -10,11 +9,10 @@ import { requireAdmin } from "../security/middleware.js";
 export function createEndpointIntelRouter(
   assetsRepo: AssetsRepo,
   networkRepo: NetworkRepo,
-  auditRepo: AuditRepo,
-  cmdbRepo: CmdbRepo
+  auditRepo: AuditRepo
 ) {
   const router = express.Router();
-  const engine = new EndpointIntelEngine(assetsRepo, networkRepo, auditRepo, cmdbRepo);
+  const engine = new EndpointIntelEngine(assetsRepo, networkRepo, auditRepo);
 
   // 1. Golden-Twin Fleet Drift & Outlier Radar
   router.get("/endpoints/golden-twins", (_req, res) => {

@@ -13,6 +13,10 @@ export class ExportService {
   buildInventoryJson() {
     const assets = this.assetsRepo.listAll();
     const links = this.networkRepo.listTopologyLinks();
+    const vlans = this.networkRepo.listVlans();
+    const stpBridges = this.networkRepo.listStpBridges();
+    const ipRoutes = this.networkRepo.listIpRoutes();
+    const routingPeers = this.networkRepo.listRoutingPeers();
     const changes = this.auditRepo.listChangeEvents(undefined, 200);
     return JSON.stringify(
       {
@@ -21,6 +25,10 @@ export class ExportService {
         total_links: links.length,
         assets,
         topology_links: links,
+        vlans,
+        stp_bridges: stpBridges,
+        ip_routes: ipRoutes,
+        routing_peers: routingPeers,
         recent_changes: changes,
       },
       null,
@@ -128,10 +136,8 @@ ${edges}
 </graphml>`;
   }
 
-  buildPrintableHtmlReport(reportType: "inventory" | "licenses" | "changes"): string {
+  buildPrintableHtmlReport(reportType: "inventory" | "changes"): string {
     const assets = this.assetsRepo.listAll();
-    const software = this.auditRepo.listSoftware();
-    const pools = this.auditRepo.listLicensePools();
     const changes = this.auditRepo.listChangeEvents(undefined, 250);
     const now = new Date().toISOString();
 
@@ -159,35 +165,6 @@ ${edges}
               )
               .join("")}
           </tbody>
-        </table>`;
-    } else if (reportType === "licenses") {
-      title = "NetVOLT Software & License Compliance Report";
-      const rows = pools.map((pool) => {
-        const rx = pool.software_pattern.toLowerCase();
-        const used = new Set(
-          software
-            .filter((s) => s.name.toLowerCase().includes(rx))
-            .map((s) => s.asset_id)
-        ).size;
-        const status =
-          used > pool.purchased_seats
-            ? "Shortage"
-            : used >= pool.purchased_seats * 0.9
-            ? "Warning"
-            : "Compliant";
-        return `<tr>
-          <td>${escapeHtml(pool.software_pattern)}</td>
-          <td>${escapeHtml(pool.vendor)}</td>
-          <td class="mono">${pool.purchased_seats}</td>
-          <td class="mono">${used}</td>
-          <td>${escapeHtml(status)}</td>
-          <td class="mono">${escapeHtml(pool.license_key_masked)}</td>
-        </tr>`;
-      });
-      bodyHtml = `
-        <table>
-          <thead><tr><th>Software Pattern</th><th>Vendor</th><th>Purchased Seats</th><th>Detected Installs</th><th>Compliance</th><th>Key Mask</th></tr></thead>
-          <tbody>${rows.join("")}</tbody>
         </table>`;
     } else {
       title = "NetVOLT Hardware & Software Change Timeline Report";

@@ -95,10 +95,6 @@ export interface Asset {
   provenance: Record<string, ProvenanceSource>;
   tags: string[];
   notes: string;
-  rack_id?: string | null;
-  rack_u_start?: number | null;
-  rack_u_height?: number | null;
-  location_id?: string | null;
   pos_x?: number | null;
   pos_y?: number | null;
   missed_scans: number;
@@ -120,11 +116,101 @@ export interface AssetInterface {
   duplex: string;
   ip_address: string;
   is_uplink: boolean;
+  // L1 Physical Telemetry
+  if_type?: string;
+  mtu?: number | null;
+  media_type?: string;
+  in_errors?: number;
+  out_errors?: number;
+  in_discards?: number;
+  out_discards?: number;
+  in_octets?: number;
+  out_octets?: number;
+  poe_status?: string;
+  poe_power_mw?: number | null;
+  optical_rx_dbm?: number | null;
+  optical_tx_dbm?: number | null;
+  optical_temp_c?: number | null;
+  last_change?: string;
+  // L2 STP / Trunk / LAG Telemetry
+  stp_state?: string;
+  stp_role?: string;
+  lag_group?: string;
+  tagged_vlans?: number[];
+  // L3 Prefix Telemetry
+  subnet_mask?: string;
+  cidr?: string;
   last_seen: string;
 }
 
-export type TopologyProtocol = "LLDP" | "CDP" | "FDB" | "Gateway" | "Manual";
-export type TopologyLinkType = "L2" | "L3" | "Trunk" | "Uplink";
+export interface VlanDefinition {
+  id: string;
+  asset_id: string;
+  vlan_id: number;
+  name: string;
+  status: string;
+  tagged_ports: string[];
+  untagged_ports: string[];
+  last_seen: string;
+}
+
+export interface StpBridgeInfo {
+  asset_id: string;
+  bridge_id: string;
+  root_bridge_id: string;
+  root_cost: number;
+  root_port: number | null;
+  priority: number | null;
+  is_root: boolean;
+  protocol_spec: string;
+  last_seen: string;
+}
+
+export interface IpRouteEntry {
+  id: string;
+  asset_id: string;
+  destination: string;
+  prefix_len: number;
+  cidr: string;
+  next_hop: string;
+  interface_name: string;
+  protocol: string;
+  metric: number;
+  stale: boolean;
+  last_seen: string;
+}
+
+export type RoutingPeerProtocol = "OSPF" | "BGP" | "VRRP" | "HSRP";
+
+export interface RoutingPeer {
+  id: string;
+  asset_id: string;
+  protocol: RoutingPeerProtocol;
+  neighbor_ip: string;
+  neighbor_id: string;
+  local_as: number | null;
+  remote_as: number | null;
+  area_id: string;
+  state: string;
+  interface_name: string;
+  vrid: number | null;
+  priority: number | null;
+  stale: boolean;
+  last_seen: string;
+}
+
+export type TopologyProtocol =
+  | "LLDP"
+  | "CDP"
+  | "FDB"
+  | "Gateway"
+  | "Route"
+  | "OSPF"
+  | "BGP"
+  | "VRRP"
+  | "STP"
+  | "Manual";
+export type TopologyLinkType = "L1" | "L2" | "L3" | "Trunk" | "Uplink";
 
 export interface TopologyLink {
   id: string;
@@ -316,50 +402,6 @@ export interface PatchSimulationHostResult {
   topology_downstream_count: number;
 }
 
-export type CmdbLocationType = "region" | "site" | "building" | "floor" | "room";
-
-export interface CmdbLocation {
-  id: string;
-  parent_id: string | null;
-  name: string;
-  location_type: CmdbLocationType;
-  address: string;
-  notes: string;
-  created_at?: string;
-}
-
-export interface CmdbRack {
-  id: string;
-  location_id: string;
-  name: string;
-  total_u: number;
-  power_capacity_w: number;
-  notes: string;
-  created_at?: string;
-}
-
-export type CmdbConnectionType =
-  | "fiber"
-  | "copper"
-  | "uplink"
-  | "vlan_circuit"
-  | "wan_circuit"
-  | "power";
-
-export interface CmdbConnection {
-  id: string;
-  name: string;
-  connection_type: CmdbConnectionType;
-  source_asset_id: string;
-  source_port: string;
-  target_asset_id: string;
-  target_port: string;
-  vlan_id: number | null;
-  bandwidth_mbps: number | null;
-  notes: string;
-  created_at?: string;
-}
-
 export interface Subnet {
   id: string;
   name: string;
@@ -393,7 +435,7 @@ export interface ScanTask {
   ports: string;
   credential_profile_id: string | null;
   snmp_community: string;
-  status: "running" | "completed" | "failed" | "cancelled";
+  status: "running" | "paused" | "completed" | "failed" | "cancelled";
   progress: number;
   stage: string;
   devices_found: number;
@@ -401,6 +443,67 @@ export interface ScanTask {
   logs: ScanLogEntry[];
   created_at: string;
   completed_at?: string;
+}
+
+export interface TrafficActivityPoint {
+  timestamp: string;
+  label: string;
+  in_mbps: number;
+  out_mbps: number;
+  source: "snmp_octets" | "scan_activity";
+  devices_seen?: number;
+  events_count?: number;
+}
+
+export interface AiQueryMatchedAsset {
+  id: string;
+  ip: string;
+  hostname: string;
+  role: DeviceRole;
+  vendor: string;
+  os: string;
+  state: "up" | "down";
+  reason?: string;
+}
+
+export interface AiQueryResult {
+  answer: string;
+  engine: "local" | "gemini";
+  matched_assets: AiQueryMatchedAsset[];
+  suggested_tab?:
+    | "dashboard"
+    | "topology"
+    | "discovery"
+    | "devices"
+    | "subnets"
+    | "security"
+    | "analytics"
+    | "history"
+    | "ai"
+    | "settings";
+  highlight_asset_ids: string[];
+  follow_ups: string[];
+}
+
+export interface AiInsightSummary {
+  id: string;
+  severity: "critical" | "warning" | "info";
+  title: string;
+  summary: string;
+  action_label: string;
+  target_tab:
+    | "dashboard"
+    | "topology"
+    | "discovery"
+    | "devices"
+    | "subnets"
+    | "security"
+    | "analytics"
+    | "history"
+    | "ai"
+    | "settings";
+  filter_query?: string;
+  highlight_asset_ids: string[];
 }
 
 export type CredentialKind = "snmp_v1v2" | "snmp_v3" | "ssh" | "winrm";
@@ -446,6 +549,17 @@ export interface LocalInterfaceInfo {
   internal: boolean;
 }
 
+export interface ArpEntry {
+  id: string;
+  router_asset_id: string;
+  ip_address: string;
+  mac_address: string;
+  interface_name: string;
+  missed_scans: number;
+  stale: boolean;
+  last_seen: string;
+}
+
 export interface PortTraceResult {
   query: string;
   matched_mac: string | null;
@@ -462,9 +576,53 @@ export interface PortTraceResult {
   if_index: number | null;
   oper_status: string;
   speed_mbps: number | null;
+  duplex?: string;
+  mtu?: number | null;
+  stp_state?: string;
+  lag_group?: string;
+  in_errors?: number;
+  out_errors?: number;
+  poe_power_mw?: number | null;
   is_uplink: boolean;
   uplink_path: string[];
   confidence?: number;
   stale: boolean;
   last_seen: string;
 }
+
+export interface L3PathHop {
+  hop_number: number;
+  asset_id: string | null;
+  hostname: string;
+  ip: string;
+  egress_interface: string;
+  ingress_subnet: string;
+  matched_route_cidr: string;
+  route_protocol: string;
+  next_hop_ip: string;
+  metric: number | null;
+  rtt_ms?: number | null;
+  arp_mac?: string | null;
+  notes?: string;
+}
+
+export interface L3PathTraceResult {
+  source_ip: string;
+  destination_ip: string;
+  mode: "rib" | "live_traceroute" | "hybrid";
+  reachable: boolean;
+  summary: string;
+  hops: L3PathHop[];
+  l2_destination_port?: PortTraceResult | null;
+}
+
+export interface L3SubnetSummary {
+  cidr: string;
+  gateway_asset_id: string | null;
+  gateway_ip: string | null;
+  gateway_name: string | null;
+  vlan_ids: number[];
+  host_count: number;
+  interface_count: number;
+}
+

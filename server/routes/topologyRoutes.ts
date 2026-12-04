@@ -3,6 +3,7 @@ import { AssetsRepo } from "../db/repositories/assetsRepo.js";
 import { NetworkRepo } from "../db/repositories/networkRepo.js";
 import { OpsRepo } from "../db/repositories/opsRepo.js";
 import { PortMapper } from "../engines/portMapper.js";
+import { L3PathTracer } from "../engines/l3PathTracer.js";
 import { RuntimeConfig } from "../config/runtime.js";
 import { requireAdmin } from "../security/middleware.js";
 
@@ -14,12 +15,27 @@ export function createTopologyRouter(
 ) {
   const router = express.Router();
   const portMapper = new PortMapper(assetsRepo, networkRepo);
+  const l3PathTracer = new L3PathTracer(assetsRepo, networkRepo);
 
   router.get("/topology", (_req, res) => {
     const assets = assetsRepo.listAll();
     const links = networkRepo.listTopologyLinks();
     const interfaces = networkRepo.listInterfaces();
-    res.json({ assets, links, interfaces });
+    const vlans = networkRepo.listVlans();
+    const stpBridges = networkRepo.listStpBridges();
+    const ipRoutes = networkRepo.listIpRoutes();
+    const routingPeers = networkRepo.listRoutingPeers();
+    const l3Subnets = networkRepo.listL3Subnets();
+    res.json({
+      assets,
+      links,
+      interfaces,
+      vlans,
+      stpBridges,
+      ipRoutes,
+      routingPeers,
+      l3Subnets,
+    });
   });
 
   router.post("/topology/positions", requireAdmin, (req, res) => {
@@ -78,6 +94,24 @@ export function createTopologyRouter(
 
   router.get("/tracer/heatmaps", (_req, res) => {
     res.json({ switches: portMapper.getSwitchHeatmaps() });
+  });
+
+  // L3 Hop-by-Hop Route & Live Traceroute Path Tracer
+  router.post("/tracer/l3-path", async (req, res) => {
+    const { source_ip, destination_ip, run_live_traceroute } = req.body || {};
+    if (!destination_ip || typeof destination_ip !== "string") {
+      return res.status(400).json({ error: "destination_ip is required" });
+    }
+    try {
+      const result = await l3PathTracer.tracePath({
+        source_ip: typeof source_ip === "string" ? source_ip : undefined,
+        destination_ip,
+        run_live_traceroute: Boolean(run_live_traceroute),
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to trace L3 path" });
+    }
   });
 
   return router;

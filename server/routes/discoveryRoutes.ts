@@ -207,9 +207,23 @@ export function createDiscoveryRouter(
     }
   });
 
+  router.post("/scan/:id/pause", requireAdmin, (req, res) => {
+    if (!coordinator.pauseScan(req.params.id)) {
+      return res.status(404).json({ error: "Running scan not found" });
+    }
+    res.json({ success: true });
+  });
+
+  router.post("/scan/:id/resume", requireAdmin, (req, res) => {
+    if (!coordinator.resumeScan(req.params.id)) {
+      return res.status(404).json({ error: "Paused scan not found" });
+    }
+    res.json({ success: true });
+  });
+
   router.post("/scan/:id/cancel", requireAdmin, (req, res) => {
     if (!coordinator.cancelScan(req.params.id)) {
-      return res.status(404).json({ error: "Running scan not found" });
+      return res.status(404).json({ error: "Active scan not found" });
     }
     res.json({ success: true });
   });

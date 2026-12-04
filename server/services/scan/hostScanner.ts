@@ -309,6 +309,18 @@ export async function probeAndAuditHost(
     if (snmpWalk.arpTable.length > 0) {
       ctx.networkRepo.upsertArpEntries(asset.id, snmpWalk.arpTable, ctx.staleAfterScans);
     }
+    if (snmpWalk.vlans.length > 0) {
+      ctx.networkRepo.upsertVlans(asset.id, snmpWalk.vlans);
+    }
+    if (snmpWalk.stpBridge) {
+      ctx.networkRepo.upsertStpBridge(asset.id, snmpWalk.stpBridge);
+    }
+    if (snmpWalk.ipRoutes.length > 0) {
+      ctx.networkRepo.upsertIpRoutes(asset.id, snmpWalk.ipRoutes, ctx.staleAfterScans);
+    }
+    if (snmpWalk.routingPeers.length > 0) {
+      ctx.networkRepo.upsertRoutingPeers(asset.id, snmpWalk.routingPeers);
+    }
     for (const sw of snmpWalk.installedSoftware) {
       collectedSoftware.push({
         name: sw.name,
@@ -410,6 +422,18 @@ export async function probeAndAuditHost(
     }
     if (auditRes.artifacts) {
       ctx.auditRepo.replaceArtifactsForAsset(asset.id, auditRes.artifacts);
+    }
+    if (auditRes.interfaces && auditRes.interfaces.length > 0) {
+      ctx.networkRepo.upsertInterfaces(asset.id, auditRes.interfaces);
+    }
+    if (auditRes.vlans && auditRes.vlans.length > 0 && !(snmpWalk?.vlans?.length)) {
+      ctx.networkRepo.upsertVlans(asset.id, auditRes.vlans);
+    }
+    if (auditRes.ipRoutes && auditRes.ipRoutes.length > 0 && !(snmpWalk?.ipRoutes?.length)) {
+      ctx.networkRepo.upsertIpRoutes(asset.id, auditRes.ipRoutes, ctx.staleAfterScans);
+    }
+    if (auditRes.arpTable && auditRes.arpTable.length > 0 && !(snmpWalk?.arpTable?.length)) {
+      ctx.networkRepo.upsertArpEntries(asset.id, auditRes.arpTable, ctx.staleAfterScans);
     }
   }
 

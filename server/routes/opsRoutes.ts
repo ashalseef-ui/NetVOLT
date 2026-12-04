@@ -171,14 +171,34 @@ export function createOpsRouter(
   });
 
   router.get("/export/report", (req, res) => {
-    const type = req.query.type === "licenses" || req.query.type === "changes" ? req.query.type : "inventory";
+    const type = req.query.type === "changes" ? "changes" : "inventory";
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(exportService.buildPrintableHtmlReport(type));
   });
 
-  // Optional Gemini Advisor
+  // Offline NL + Optional Gemini Advisor
   router.get("/ai/status", (_req, res) => {
     res.json(aiAdvisor.isConfigured());
+  });
+
+  router.get("/ai/insights", (_req, res) => {
+    res.json({ insights: aiAdvisor.getNetworkInsights() });
+  });
+
+  router.post("/ai/query", async (req, res) => {
+    try {
+      const { question, selectedAssetId, activeTab } = req.body || {};
+      if (!question || typeof question !== "string") {
+        return res.status(400).json({ error: "Question string is required" });
+      }
+      const result = await aiAdvisor.answerQuery(question, {
+        selectedAssetId: typeof selectedAssetId === "string" ? selectedAssetId : undefined,
+        activeTab: typeof activeTab === "string" ? activeTab : undefined,
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "AI query failed" });
+    }
   });
 
   router.post("/ai/analyze", requireAdmin, async (_req, res) => {

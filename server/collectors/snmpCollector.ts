@@ -38,10 +38,16 @@ export async function walkSnmpDevice(
     }
 
     const walked: SnmpWalkVarbind[] = [...sysVarbinds];
-    for (const base of DEEP_WALK_SUBTREE_OIDS) {
-      const chunk = await subtreeWalk(session, base);
-      walked.push(...chunk);
-    }
+    const queue = [...DEEP_WALK_SUBTREE_OIDS];
+    const workers = Array.from({ length: 4 }, async () => {
+      while (queue.length > 0) {
+        const base = queue.shift();
+        if (!base) break;
+        const chunk = await subtreeWalk(session, base);
+        walked.push(...chunk);
+      }
+    });
+    await Promise.all(workers);
     return parseSnmpWalkFixture(walked);
   } finally {
     try {

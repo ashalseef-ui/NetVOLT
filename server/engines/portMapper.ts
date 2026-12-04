@@ -7,6 +7,8 @@ export interface SwitchPortSummary {
   switch_asset_id: string;
   switch_name: string;
   switch_ip: string;
+  stp_is_root?: boolean;
+  stp_root_bridge_id?: string;
   ports: Array<{
     interface_id: string;
     if_index: number;
@@ -14,7 +16,21 @@ export interface SwitchPortSummary {
     oper_status: string;
     admin_status: string;
     speed_mbps: number | null;
+    duplex?: string;
+    mtu?: number | null;
     vlan_id: number | null;
+    tagged_vlans?: number[];
+    stp_state?: string;
+    stp_role?: string;
+    lag_group?: string;
+    in_errors?: number;
+    out_errors?: number;
+    in_discards?: number;
+    out_discards?: number;
+    poe_status?: string;
+    poe_power_mw?: number | null;
+    optical_rx_dbm?: number | null;
+    optical_tx_dbm?: number | null;
     is_uplink: boolean;
     mac_count: number;
     connected_hosts: Array<{ mac: string; ip: string | null; hostname: string | null }>;
@@ -169,6 +185,12 @@ export class PortMapper {
         if_index: best.if_index,
         oper_status: iface?.oper_status || "unknown",
         speed_mbps: iface?.speed_mbps ?? null,
+        duplex: iface?.duplex || "",
+        mtu: iface?.mtu ?? null,
+        stp_state: iface?.stp_state || "",
+        in_errors: iface?.in_errors ?? 0,
+        out_errors: iface?.out_errors ?? 0,
+        poe_power_mw: iface?.poe_power_mw ?? null,
         is_uplink: Boolean(iface?.is_uplink),
         uplink_path: getUplinkPath(sw.id),
         confidence,
@@ -185,6 +207,8 @@ export class PortMapper {
     const interfaces = this.networkRepo.listInterfaces();
     const fdbEntries = this.networkRepo.listFdbEntries().filter((f) => !f.stale);
     const arpEntries = this.networkRepo.listArpEntries();
+    const stpBridges = this.networkRepo.listStpBridges();
+    const stpByAsset = new Map(stpBridges.map((s) => [s.asset_id, s]));
 
     const macToHost = new Map<string, { ip: string | null; hostname: string | null }>();
     for (const a of assets) {
@@ -209,12 +233,15 @@ export class PortMapper {
     for (const asset of assets) {
       const assetIfs = ifsByAsset.get(asset.id);
       if (!assetIfs || assetIfs.length === 0) continue;
-
+      // Show network infrastructure devices primarily, plus hosts if they have switchports
+      const stp = stpByAsset.get(asset.id);
       const fdbForSwitch = fdbEntries.filter((f) => f.switch_asset_id === asset.id);
       summaries.push({
         switch_asset_id: asset.id,
         switch_name: asset.hostname || asset.ip,
         switch_ip: asset.ip,
+        stp_is_root: stp?.is_root,
+        stp_root_bridge_id: stp?.root_bridge_id,
         ports: assetIfs.map((iface) => {
           const attached = fdbForSwitch.filter(
             (f) => f.interface_id === iface.id || f.if_index === iface.if_index || f.port_name === iface.name
@@ -226,7 +253,21 @@ export class PortMapper {
             oper_status: iface.oper_status,
             admin_status: iface.admin_status,
             speed_mbps: iface.speed_mbps,
+            duplex: iface.duplex,
+            mtu: iface.mtu ?? null,
             vlan_id: iface.vlan_id,
+            tagged_vlans: iface.tagged_vlans || [],
+            stp_state: iface.stp_state,
+            stp_role: iface.stp_role,
+            lag_group: iface.lag_group,
+            in_errors: iface.in_errors ?? 0,
+            out_errors: iface.out_errors ?? 0,
+            in_discards: iface.in_discards ?? 0,
+            out_discards: iface.out_discards ?? 0,
+            poe_status: iface.poe_status,
+            poe_power_mw: iface.poe_power_mw ?? null,
+            optical_rx_dbm: iface.optical_rx_dbm ?? null,
+            optical_tx_dbm: iface.optical_tx_dbm ?? null,
             is_uplink: iface.is_uplink || attached.length > 3,
             mac_count: attached.length,
             connected_hosts: attached.map((f) => {

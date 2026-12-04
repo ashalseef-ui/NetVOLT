@@ -1,12 +1,16 @@
 import { Client } from "ssh2";
 import {
+  AssetInterface,
   CredentialProfileSecret,
   EndpointArtifact,
   EndpointConnection,
   HardwareComponent,
+  IpRouteEntry,
   SoftwareItem,
+  VlanDefinition,
 } from "../types/domain.js";
-import { sanitizeNetworkText } from "../security/inputSanitizer.js";
+import { computeCidr, isValidIPv4, prefixLenToNetmask } from "../ipRange.js";
+import { normalizeMacAddress, sanitizeNetworkText } from "../security/inputSanitizer.js";
 
 export interface EndpointAuditResult {
   success: boolean;
@@ -28,6 +32,10 @@ export interface EndpointAuditResult {
   software: Array<Omit<SoftwareItem, "id" | "asset_id" | "last_seen">>;
   connections?: Array<Omit<EndpointConnection, "id" | "asset_id" | "last_seen">>;
   artifacts?: Array<Omit<EndpointArtifact, "id" | "asset_id" | "last_seen">>;
+  interfaces?: Array<Omit<AssetInterface, "id" | "asset_id" | "last_seen">>;
+  ipRoutes?: Array<Omit<IpRouteEntry, "id" | "asset_id" | "stale" | "last_seen">>;
+  arpTable?: Array<{ ip_address: string; mac_address: string; interface_name: string }>;
+  vlans?: Array<Omit<VlanDefinition, "id" | "asset_id" | "last_seen">>;
 }
 
 const LINUX_AUDIT_CMD = [
@@ -38,7 +46,11 @@ const LINUX_AUDIT_CMD = [
   "echo '===CPU==='; grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string 2>/dev/null || true; nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || true",
   "echo '===MEM==='; free -b 2>/dev/null | awk '/^Mem:/{print $2}' || sysctl -n hw.memsize 2>/dev/null || true",
   "echo '===DISK==='; df -B1 -P -x tmpfs -x devtmpfs 2>/dev/null | tail -n +2 || true",
-  "echo '===NIC==='; for d in /sys/class/net/*; do n=$(basename \"$d\"); [ \"$n\" = \"lo\" ] && continue; echo \"$n|$(cat $d/address 2>/dev/null)|$(cat $d/operstate 2>/dev/null)|$(cat $d/speed 2>/dev/null)\"; done 2>/dev/null || true",
+  "echo '===NIC==='; for d in /sys/class/net/*; do n=$(basename \"$d\"); [ \"$n\" = \"lo\" ] && continue; m=$(basename \"$(readlink $d/master 2>/dev/null)\" 2>/dev/null); echo \"$n|$(cat $d/address 2>/dev/null)|$(cat $d/operstate 2>/dev/null)|$(cat $d/speed 2>/dev/null)|$(cat $d/ifindex 2>/dev/null)|$(cat $d/mtu 2>/dev/null)|$(cat $d/duplex 2>/dev/null)|$(cat $d/carrier 2>/dev/null)|$(cat $d/statistics/rx_errors 2>/dev/null)|$(cat $d/statistics/tx_errors 2>/dev/null)|$(cat $d/statistics/rx_dropped 2>/dev/null)|$(cat $d/statistics/tx_dropped 2>/dev/null)|$(cat $d/statistics/rx_bytes 2>/dev/null)|$(cat $d/statistics/tx_bytes 2>/dev/null)|$m\"; done 2>/dev/null || true",
+  "echo '===IP4==='; ip -o -4 addr show 2>/dev/null || true",
+  "echo '===ROUTE==='; ip -4 route show 2>/dev/null || netstat -rn 2>/dev/null || true",
+  "echo '===NEIGH==='; ip -4 neigh show 2>/dev/null || arp -an 2>/dev/null || true",
+  "echo '===VLAN==='; (bridge vlan show 2>/dev/null || cat /proc/net/vlan/config 2>/dev/null || true) | head -n 120",
   "echo '===PKG==='; (dpkg-query -W -f='${Package}\\t${Version}\\t${Maintainer}\\n' 2>/dev/null || rpm -qa --qf '%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{VENDOR}\\n' 2>/dev/null || apk info -v 2>/dev/null || true) | head -n 400",
   "echo '===SVC==='; systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print $1}' | head -n 100 || true",
   "echo '===SOCKETS==='; (ss -tunapH 2>/dev/null || ss -tunap 2>/dev/null | tail -n +2 || netstat -tunap 2>/dev/null | tail -n +3 || true) | head -n 150",
@@ -152,6 +164,10 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     "MEM",
     "DISK",
     "NIC",
+    "IP4",
+    "ROUTE",
+    "NEIGH",
+    "VLAN",
     "PKG",
     "SVC",
     "SOCKETS",
@@ -289,11 +305,118 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     }
   }
 
+  // Parse IPv4 addresses per interface from `ip -o -4 addr show`
+  const ip4ByIf = new Map<string, { ip: string; prefixLen: number; mask: string; cidr: string }>();
+  if (sections.IP4) {
+    for (const line of sections.IP4.split(/\r?\n/)) {
+      const m = line.match(/^\d+:\s+([^\s@]+)(?:@[^\s]+)?\s+inet\s+(\d+\.\d+\.\d+\.\d+)\/(\d{1,2})/);
+      if (m) {
+        const ifName = m[1].trim();
+        const ip = m[2];
+        const prefix = Number(m[3]);
+        if (isValidIPv4(ip) && prefix >= 0 && prefix <= 32) {
+          const cidr = computeCidr(ip, prefix) || `${ip}/${prefix}`;
+          ip4ByIf.set(ifName, {
+            ip,
+            prefixLen: prefix,
+            mask: prefixLenToNetmask(prefix),
+            cidr,
+          });
+        }
+      }
+    }
+  }
+
+  // Parse VLANs from `bridge vlan show` or `/proc/net/vlan/config`
+  const ifTaggedVlans = new Map<string, Set<number>>();
+  const ifPvid = new Map<string, number>();
+  const vlanPorts = new Map<number, { tagged: Set<string>; untagged: Set<string> }>();
+  if (sections.VLAN) {
+    let currentBridgePort = "";
+    for (const rawLine of sections.VLAN.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("port") || line.startsWith("VLAN Dev name")) continue;
+      const procMatch = line.match(/^([^\s|]+)\s*\|\s*(\d+)\s*\|\s*([^\s|]+)/);
+      if (procMatch) {
+        const vid = Number(procMatch[2]);
+        const parentDev = procMatch[3].trim();
+        if (vid >= 1 && vid <= 4094) {
+          if (!ifTaggedVlans.has(parentDev)) ifTaggedVlans.set(parentDev, new Set());
+          ifTaggedVlans.get(parentDev)!.add(vid);
+          if (!vlanPorts.has(vid)) vlanPorts.set(vid, { tagged: new Set(), untagged: new Set() });
+          vlanPorts.get(vid)!.tagged.add(parentDev);
+        }
+        continue;
+      }
+      // `bridge vlan show` lines
+      const tokens = line.split(/\s+/);
+      let vidToken = "";
+      if (/^\d+(-\d+)?$/.test(tokens[0])) {
+        vidToken = tokens[0];
+      } else if (tokens.length >= 2 && /^\d+(-\d+)?$/.test(tokens[1])) {
+        currentBridgePort = tokens[0];
+        vidToken = tokens[1];
+      }
+      if (currentBridgePort && vidToken) {
+        const [startStr, endStr] = vidToken.split("-");
+        const start = Number(startStr);
+        const end = Number(endStr || startStr);
+        const isPvid = /\bPVID\b/i.test(line);
+        const isUntagged = /\bEgress Untagged\b/i.test(line);
+        for (let v = start; v <= Math.min(end, start + 128); v++) {
+          if (v < 1 || v > 4094) continue;
+          if (!vlanPorts.has(v)) vlanPorts.set(v, { tagged: new Set(), untagged: new Set() });
+          if (isPvid) ifPvid.set(currentBridgePort, v);
+          if (isUntagged) {
+            vlanPorts.get(v)!.untagged.add(currentBridgePort);
+          } else {
+            vlanPorts.get(v)!.tagged.add(currentBridgePort);
+            if (!ifTaggedVlans.has(currentBridgePort)) ifTaggedVlans.set(currentBridgePort, new Set());
+            ifTaggedVlans.get(currentBridgePort)!.add(v);
+          }
+        }
+      }
+    }
+  }
+
+  const interfaces: NonNullable<EndpointAuditResult["interfaces"]> = [];
   if (sections.NIC) {
+    let fallbackIdx = 1;
     for (const line of sections.NIC.split(/\r?\n/)) {
-      const [ifName, ifMac, ifState, ifSpeed] = line.split("|").map((s) => s.trim());
+      const cols = line.split("|").map((s) => s.trim());
+      const [
+        ifName,
+        ifMac,
+        ifState,
+        ifSpeed,
+        ifIndexStr,
+        mtuStr,
+        duplexStr,
+        carrierStr,
+        rxErrStr,
+        txErrStr,
+        rxDropStr,
+        txDropStr,
+        rxBytesStr,
+        txBytesStr,
+        masterStr,
+      ] = cols;
       if (!ifName) continue;
       const speedNum = Number(ifSpeed);
+      const cleanSpeed = Number.isFinite(speedNum) && speedNum > 0 ? speedNum : null;
+      const operNorm =
+        ifState?.toLowerCase() === "up"
+          ? "up"
+          : ifState?.toLowerCase() === "down"
+          ? "down"
+          : carrierStr === "1"
+          ? "up"
+          : "unknown";
+      const ipInfo = ip4ByIf.get(ifName);
+      const ifIdxNum = Number(ifIndexStr);
+      const mtuNum = Number(mtuStr);
+      const tagged = Array.from(ifTaggedVlans.get(ifName) || []).sort((a, b) => a - b);
+
       hardware.push({
         component_type: "nic",
         name: sanitizeNetworkText(ifName, 64),
@@ -304,10 +427,132 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
         details: {
           mac: ifMac || null,
           oper_state: ifState || null,
-          speed_mbps: Number.isFinite(speedNum) && speedNum > 0 ? speedNum : null,
+          speed_mbps: cleanSpeed,
+          mtu: Number.isFinite(mtuNum) && mtuNum > 0 ? mtuNum : null,
+          duplex: duplexStr || null,
         },
       });
+
+      interfaces.push({
+        if_index: Number.isFinite(ifIdxNum) && ifIdxNum > 0 ? ifIdxNum : fallbackIdx++,
+        name: sanitizeNetworkText(ifName, 64),
+        description: ipInfo ? `${ipInfo.cidr}` : sanitizeNetworkText(ifState || "", 128),
+        mac: ifMac ? normalizeMacAddress(ifMac) : "",
+        speed_mbps: cleanSpeed,
+        admin_status: operNorm === "up" ? "up" : "unknown",
+        oper_status: operNorm,
+        vlan_id: ifPvid.get(ifName) ?? null,
+        duplex: sanitizeNetworkText(duplexStr || "", 32),
+        ip_address: ipInfo?.ip || "",
+        subnet_mask: ipInfo?.mask || "",
+        cidr: ipInfo?.cidr || "",
+        is_uplink: Boolean(masterStr || tagged.length > 0),
+        if_type: masterStr ? "lag-member" : "ethernetCsmacd",
+        mtu: Number.isFinite(mtuNum) && mtuNum > 0 ? mtuNum : null,
+        media_type: cleanSpeed && cleanSpeed >= 10000 ? "10G+ NIC" : "Ethernet",
+        in_errors: Number(rxErrStr) || 0,
+        out_errors: Number(txErrStr) || 0,
+        in_discards: Number(rxDropStr) || 0,
+        out_discards: Number(txDropStr) || 0,
+        in_octets: Number(rxBytesStr) || 0,
+        out_octets: Number(txBytesStr) || 0,
+        lag_group: sanitizeNetworkText(masterStr || "", 64),
+        tagged_vlans: tagged,
+      });
     }
+  }
+
+  // Parse L3 routes from `ip -4 route show` or `netstat -rn`
+  const ipRoutes: NonNullable<EndpointAuditResult["ipRoutes"]> = [];
+  if (sections.ROUTE) {
+    for (const rawLine of sections.ROUTE.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("Kernel") || line.startsWith("Destination")) continue;
+      if (line.startsWith("default ") || /^\d+\.\d+\.\d+\.\d+/.test(line)) {
+        const tokens = line.split(/\s+/);
+        let destination = "";
+        let prefixLen = 32;
+        if (tokens[0] === "default") {
+          destination = "0.0.0.0";
+          prefixLen = 0;
+        } else if (tokens[0].includes("/")) {
+          const [d, p] = tokens[0].split("/");
+          destination = d;
+          prefixLen = Number(p);
+        } else if (isValidIPv4(tokens[0]) && isValidIPv4(tokens[2] || "")) {
+          // netstat -rn format: Dest Gateway Genmask Flags ... Iface
+          destination = tokens[0];
+          const computed = computeCidr(destination, tokens[2]);
+          prefixLen = computed ? Number(computed.split("/")[1]) : 24;
+          const gw = tokens[1] === "0.0.0.0" || tokens[1] === "*" ? "" : tokens[1];
+          const iface = tokens[tokens.length - 1] || "";
+          ipRoutes.push({
+            destination,
+            prefix_len: prefixLen,
+            cidr: `${destination}/${prefixLen}`,
+            next_hop: gw,
+            interface_name: sanitizeNetworkText(iface, 64),
+            protocol: gw ? "static" : "local",
+            metric: 0,
+          });
+          continue;
+        } else if (isValidIPv4(tokens[0])) {
+          destination = tokens[0];
+          prefixLen = 32;
+        } else {
+          continue;
+        }
+
+        const viaIdx = tokens.indexOf("via");
+        const devIdx = tokens.indexOf("dev");
+        const protoIdx = tokens.indexOf("proto");
+        const metricIdx = tokens.indexOf("metric");
+        const nextHop = viaIdx !== -1 && isValidIPv4(tokens[viaIdx + 1] || "") ? tokens[viaIdx + 1] : "";
+        const ifName = devIdx !== -1 ? tokens[devIdx + 1] || "" : "";
+        const proto = protoIdx !== -1 ? tokens[protoIdx + 1] || "" : nextHop ? "static" : "connected";
+        const metric = metricIdx !== -1 ? Number(tokens[metricIdx + 1]) || 0 : 0;
+
+        ipRoutes.push({
+          destination,
+          prefix_len: Number.isFinite(prefixLen) ? prefixLen : 24,
+          cidr: `${destination}/${Number.isFinite(prefixLen) ? prefixLen : 24}`,
+          next_hop: nextHop,
+          interface_name: sanitizeNetworkText(ifName, 64),
+          protocol: sanitizeNetworkText(proto, 32),
+          metric,
+        });
+      }
+    }
+  }
+
+  // Parse L3/L2 ARP neighbors from `ip -4 neigh show` or `arp -an`
+  const arpTable: NonNullable<EndpointAuditResult["arpTable"]> = [];
+  if (sections.NEIGH) {
+    for (const rawLine of sections.NEIGH.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const ipMatch = line.match(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/);
+      const macMatch = line.match(/\b([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\b/);
+      const devMatch = line.match(/\bdev\s+([^\s]+)/);
+      if (ipMatch && macMatch && isValidIPv4(ipMatch[1])) {
+        arpTable.push({
+          ip_address: ipMatch[1],
+          mac_address: normalizeMacAddress(macMatch[1]),
+          interface_name: sanitizeNetworkText(devMatch ? devMatch[1] : "", 64),
+        });
+      }
+    }
+  }
+
+  const vlans: NonNullable<EndpointAuditResult["vlans"]> = [];
+  for (const [vid, sets] of vlanPorts.entries()) {
+    vlans.push({
+      vlan_id: vid,
+      name: `VLAN ${vid}`,
+      status: "active",
+      tagged_ports: Array.from(sets.tagged),
+      untagged_ports: Array.from(sets.untagged),
+    });
   }
 
   const software: EndpointAuditResult["software"] = [];
@@ -479,6 +724,10 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     software,
     connections,
     artifacts,
+    interfaces,
+    ipRoutes,
+    arpTable,
+    vlans,
   };
 }
 

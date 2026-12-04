@@ -44,6 +44,8 @@ export interface StartScanInput {
 export class ScanCoordinator {
   public events = new EventEmitter();
   private cancelledIds = new Set<string>();
+  private pausedIds = new Set<string>();
+  private pauseWaiters = new Map<string, Array<() => void>>();
   private topologyStitcher: TopologyStitcher;
   private diffEngine: DiffEngine;
 
@@ -142,10 +144,49 @@ export class ScanCoordinator {
     return scan;
   }
 
-  cancelScan(scanId: string): boolean {
+  pauseScan(scanId: string): boolean {
     const scan = this.opsRepo.getScan(scanId);
     if (!scan || scan.status !== "running") return false;
+    this.pausedIds.add(scanId);
+    scan.status = "paused";
+    scan.stage = `Paused (${scan.hosts_scanned}/${scan.resolved_host_count} hosts)`;
+    this.opsRepo.upsertScan(scan);
+    this.logScan(scan, "info", "Scan paused by operator.");
+    return true;
+  }
+
+  resumeScan(scanId: string): boolean {
+    const scan = this.opsRepo.getScan(scanId);
+    if (!scan || scan.status !== "paused") return false;
+    this.pausedIds.delete(scanId);
+    scan.status = "running";
+    scan.stage = `Resumed (${scan.hosts_scanned}/${scan.resolved_host_count} hosts)`;
+    this.opsRepo.upsertScan(scan);
+    this.logScan(scan, "info", "Scan resumed by operator.");
+    const waiters = this.pauseWaiters.get(scanId) || [];
+    this.pauseWaiters.delete(scanId);
+    for (const resolve of waiters) resolve();
+    return true;
+  }
+
+  private async waitIfPaused(scanId: string): Promise<void> {
+    while (this.pausedIds.has(scanId) && !this.cancelledIds.has(scanId)) {
+      await new Promise<void>((resolve) => {
+        const list = this.pauseWaiters.get(scanId) || [];
+        list.push(resolve);
+        this.pauseWaiters.set(scanId, list);
+      });
+    }
+  }
+
+  cancelScan(scanId: string): boolean {
+    const scan = this.opsRepo.getScan(scanId);
+    if (!scan || (scan.status !== "running" && scan.status !== "paused")) return false;
     this.cancelledIds.add(scanId);
+    this.pausedIds.delete(scanId);
+    const waiters = this.pauseWaiters.get(scanId) || [];
+    this.pauseWaiters.delete(scanId);
+    for (const resolve of waiters) resolve();
     scan.status = "cancelled";
     scan.stage = "Cancelled by operator";
     scan.completed_at = new Date().toISOString();
@@ -251,6 +292,7 @@ export class ScanCoordinator {
 
       const worker = async () => {
         while (idx < ips.length) {
+          await this.waitIfPaused(scan.id);
           if (this.cancelledIds.has(scan.id)) return;
           const ip = ips[idx++];
 

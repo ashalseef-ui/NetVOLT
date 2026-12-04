@@ -88,11 +88,11 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     return "127.0.0.1";
   };
 
-  const activeScan = scans.find((s) => s.status === "running") || scans[0] || null;
+  const activeScan = scans.find((s) => s.status === "running" || s.status === "paused") || scans[0] || null;
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(() => {
     if (initialTarget) return 2;
-    if (scans.some((s) => s.status === "running")) return 5;
+    if (scans.some((s) => s.status === "running" || s.status === "paused")) return 5;
     return 1;
   });
   const [scopeMode, setScopeMode] = useState<ScopeModeId>(() =>
@@ -224,6 +224,30 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
     }
   };
 
+  const handlePauseScan = async (id: string) => {
+    if (isViewer) return;
+    setScanError(null);
+    try {
+      await apiFetch(`/api/scan/${encodeURIComponent(id)}/pause`, { method: "POST" });
+      await onRefreshAll();
+      onNotify?.({ tone: "info", title: "Scan paused", detail: `Paused sweep ${id}` });
+    } catch (err: unknown) {
+      setScanError(formatHumanError(err, "Failed to pause scan"));
+    }
+  };
+
+  const handleResumeScan = async (id: string) => {
+    if (isViewer) return;
+    setScanError(null);
+    try {
+      await apiFetch(`/api/scan/${encodeURIComponent(id)}/resume`, { method: "POST" });
+      await onRefreshAll();
+      onNotify?.({ tone: "info", title: "Scan resumed", detail: `Resumed sweep ${id}` });
+    } catch (err: unknown) {
+      setScanError(formatHumanError(err, "Failed to resume scan"));
+    }
+  };
+
   const handleCancelScan = async (id: string) => {
     if (isViewer) return;
     setScanError(null);
@@ -258,7 +282,8 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
               {WIZARD_STEPS.map((s) => {
                 const isCurrent = step === s.id;
                 const isPast = step > s.id;
-                const isLiveRunning = s.id === 5 && activeScan?.status === "running";
+                const isLiveRunning =
+                  s.id === 5 && (activeScan?.status === "running" || activeScan?.status === "paused");
                 return (
                   <button
                     key={s.id}
@@ -339,7 +364,7 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
                 snmpCommunity={snmpCommunity}
                 onSnmpCommunityChange={setSnmpCommunity}
                 vaultStatus={vaultStatus}
-                onOpenVault={onNavigate ? () => onNavigate("credentials") : undefined}
+                onOpenVault={onNavigate ? () => onNavigate("settings") : undefined}
               />
             )}
 
@@ -362,6 +387,8 @@ export const DiscoveryView: React.FC<DiscoveryViewProps> = ({
               <LiveScanStep
                 activeScan={activeScan}
                 isViewer={isViewer}
+                onPauseScan={(id) => void handlePauseScan(id)}
+                onResumeScan={(id) => void handleResumeScan(id)}
                 onCancelScan={(id) => void handleCancelScan(id)}
                 onNavigate={onNavigate}
               />

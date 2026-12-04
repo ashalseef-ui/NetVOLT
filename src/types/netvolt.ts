@@ -7,16 +7,16 @@ import type {
 } from "../../shared/types";
 
 export type WorkspaceTab =
-  | "overview"
+  | "dashboard"
   | "topology"
-  | "tracer"
-  | "assets"
-  | "endpoints"
-  | "software"
-  | "cmdb"
   | "discovery"
-  | "credentials"
-  | "reports";
+  | "devices"
+  | "subnets"
+  | "security"
+  | "analytics"
+  | "history"
+  | "ai"
+  | "settings";
 
 export type CredentialSummary = CredentialProfileSummary;
 
@@ -24,6 +24,8 @@ export interface SwitchHeatmap {
   switch_asset_id: string;
   switch_name: string;
   switch_ip: string;
+  stp_is_root?: boolean;
+  stp_root_bridge_id?: string | null;
   ports: Array<{
     interface_id: string;
     if_index: number;
@@ -31,30 +33,25 @@ export interface SwitchHeatmap {
     oper_status: string;
     admin_status: string;
     speed_mbps: number | null;
+    duplex?: string;
+    mtu?: number | null;
     vlan_id: number | null;
+    tagged_vlans?: number[];
+    stp_state?: string;
+    stp_role?: string;
+    lag_group?: string;
+    in_errors?: number;
+    out_errors?: number;
+    in_discards?: number;
+    out_discards?: number;
+    poe_status?: string;
+    poe_power_mw?: number | null;
+    optical_rx_dbm?: number | null;
+    optical_tx_dbm?: number | null;
     is_uplink: boolean;
     mac_count: number;
     connected_hosts: Array<{ mac: string; ip: string | null; hostname: string | null }>;
   }>;
-}
-
-export interface ImpactReport {
-  root_type: "asset" | "rack" | "connection";
-  root_id: string;
-  root_label: string;
-  directly_affected_assets: import("../../shared/types").Asset[];
-  downstream_assets: Array<{
-    asset: import("../../shared/types").Asset;
-    hop_distance: number;
-    path_labels: string[];
-  }>;
-  affected_connections: Array<{
-    id: string;
-    name: string;
-    connection_type: string;
-    vlan_id: number | null;
-  }>;
-  total_impacted_count: number;
 }
 
 export interface AppDependencyEdge {

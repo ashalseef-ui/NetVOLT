@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../api/client";
 import {
+  ArpEntry,
   Asset,
   AssetInterface,
   ChangeEvent,
@@ -9,8 +10,12 @@ import {
   EndpointArtifact,
   EndpointConnection,
   HardwareComponent,
+  IpRouteEntry,
+  RoutingPeer,
   ScanTask,
   SoftwareItem,
+  StpBridgeInfo,
+  VlanDefinition,
   WorkspaceTab,
 } from "../../types/netvolt";
 
@@ -21,6 +26,11 @@ export interface AssetDossierData {
   software: SoftwareItem[];
   connections?: EndpointConnection[];
   artifacts?: EndpointArtifact[];
+  vlans?: VlanDefinition[];
+  stpBridge?: StpBridgeInfo | null;
+  routes?: IpRouteEntry[];
+  routingPeers?: RoutingPeer[];
+  arp?: ArpEntry[];
   changes: ChangeEvent[];
 }
 
@@ -268,7 +278,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 : t === "industrial"
                 ? `OT (${(dossier.asset.industrial_info || []).length})`
                 : t === "ports"
-                ? `Ports (${dossier.asset.open_ports.length})`
+                ? `L1-L3 (${dossier.interfaces.length || dossier.asset.open_ports.length})`
                 : `Diff (${dossier.changes.length})`}
             </button>
           ))}
@@ -393,7 +403,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onNavigate("credentials")}
+                      onClick={() => onNavigate("settings")}
                       className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
                     >
                       Configure Vault Credentials
@@ -454,7 +464,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onNavigate("credentials")}
+                      onClick={() => onNavigate("settings")}
                       className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
                     >
                       Open Credential Vault
@@ -518,7 +528,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => onNavigate("endpoints")}
+                onClick={() => onNavigate("devices")}
                 className="text-[11px] font-medium text-cyan-600 dark:text-[#22D3EE] hover:underline cursor-pointer"
               >
                 Open Endpoint Intel
@@ -620,7 +630,7 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
         )}
 
         {dossierTab === "ports" && (
-          <div className="space-y-2 max-h-96 overflow-y-auto text-xs">
+          <div className="space-y-3 max-h-96 overflow-y-auto text-xs">
             {dossier.asset.open_ports.map((p) => (
               <div key={`${p.protocol}:${p.port}`} className="p-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl">
                 <div className="font-mono font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -634,17 +644,106 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 )}
               </div>
             ))}
-            {dossier.interfaces.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08]">
-                <div className="font-semibold mb-1 text-slate-900 dark:text-[#F8FAFC]">
-                  SNMP Interfaces ({dossier.interfaces.length})
+
+            {dossier.stpBridge && (
+              <div className="p-2.5 border border-slate-200 dark:border-white/[0.08] rounded-xl bg-slate-50/70 dark:bg-[#12263A]/60 space-y-0.5">
+                <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                  STP Bridge {dossier.stpBridge.is_root ? "· Root" : `(Pri ${dossier.stpBridge.priority ?? "-"})`}
                 </div>
-                {dossier.interfaces.slice(0, 15).map((i) => (
-                  <div key={i.id} className="flex justify-between font-mono text-[11px] py-0.5 text-slate-700 dark:text-[#94A3B8]">
-                    <span>{i.name}</span>
-                    <span>
-                      {i.oper_status} {i.vlan_id ? `V${i.vlan_id}` : ""}
+                <div className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                  ID: {dossier.stpBridge.bridge_id} · Root: {dossier.stpBridge.root_bridge_id}
+                </div>
+              </div>
+            )}
+
+            {dossier.interfaces.length > 0 && (
+              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1.5">
+                <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                  L1/L2/L3 Interfaces ({dossier.interfaces.length})
+                </div>
+                {dossier.interfaces.slice(0, 20).map((i) => {
+                  const errs = (i.in_errors || 0) + (i.out_errors || 0);
+                  return (
+                    <div
+                      key={i.id}
+                      className="p-2 rounded-lg border border-slate-200/80 dark:border-white/[0.06] font-mono text-[11px] space-y-0.5"
+                    >
+                      <div className="flex justify-between gap-2">
+                        <span className="font-semibold text-slate-900 dark:text-[#F8FAFC] truncate">
+                          {i.name}
+                          {i.cidr ? ` · ${i.cidr}` : i.ip_address ? ` · ${i.ip_address}` : ""}
+                        </span>
+                        <span
+                          className={
+                            i.oper_status === "up"
+                              ? "text-emerald-600 dark:text-[#34D399]"
+                              : "text-slate-400"
+                          }
+                        >
+                          {i.oper_status} {i.speed_mbps ? `${i.speed_mbps}M` : ""}
+                        </span>
+                      </div>
+                      <div className="text-slate-500 dark:text-[#94A3B8] truncate tabular-nums">
+                        {[
+                          i.vlan_id ? `V${i.vlan_id}` : null,
+                          i.duplex && i.duplex !== "unknown" ? i.duplex : null,
+                          i.mtu ? `MTU ${i.mtu}` : null,
+                          i.stp_state ? `STP:${i.stp_state}` : null,
+                          i.lag_group ? `LAG:${i.lag_group}` : null,
+                          errs > 0 ? `${errs} err` : null,
+                          i.poe_power_mw ? `${(i.poe_power_mw / 1000).toFixed(1)}W` : null,
+                          i.optical_rx_dbm !== null && i.optical_rx_dbm !== undefined
+                            ? `Rx ${i.optical_rx_dbm.toFixed(1)}dBm`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Standard port"}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {(dossier.vlans || []).length > 0 && (
+              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                  VLANs ({dossier.vlans!.length})
+                </div>
+                {dossier.vlans!.slice(0, 12).map((v) => (
+                  <div key={v.vlan_id} className="flex justify-between font-mono text-[11px] text-slate-600 dark:text-[#94A3B8]">
+                    <span>VLAN {v.vlan_id} ({v.name || `VLAN${v.vlan_id}`})</span>
+                    <span className="truncate max-w-[140px]">
+                      {[...v.untagged_ports, ...v.tagged_ports].join(", ") || "-"}
                     </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(dossier.routes || []).length > 0 && (
+              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                  IP Routes ({dossier.routes!.length})
+                </div>
+                {dossier.routes!.slice(0, 12).map((r) => (
+                  <div key={r.id} className="flex justify-between font-mono text-[11px] text-slate-600 dark:text-[#94A3B8]">
+                    <span>{r.cidr} → {r.next_hop || "direct"}</span>
+                    <span>{r.protocol}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(dossier.routingPeers || []).length > 0 && (
+              <div className="pt-2 border-t border-slate-200 dark:border-white/[0.08] space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                  Routing Peers ({dossier.routingPeers!.length})
+                </div>
+                {dossier.routingPeers!.map((p) => (
+                  <div key={p.id} className="flex justify-between font-mono text-[11px] text-slate-600 dark:text-[#94A3B8]">
+                    <span>{p.protocol} {p.neighbor_ip || p.neighbor_id}</span>
+                    <span>{p.state}</span>
                   </div>
                 ))}
               </div>

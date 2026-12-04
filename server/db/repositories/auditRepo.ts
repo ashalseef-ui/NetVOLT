@@ -7,7 +7,6 @@ import {
   EndpointConnection,
   GoldenBaselinePin,
   HardwareComponent,
-  LicensePool,
   SoftwareItem,
 } from "../../types/domain.js";
 import { sanitizeNetworkText } from "../../security/inputSanitizer.js";
@@ -102,6 +101,22 @@ export class AuditRepo {
       .all<AssetSnapshot>(assetId);
   }
 
+  listRecentSnapshots(limit = 100): Array<AssetSnapshot & { asset_ip: string; asset_hostname: string }> {
+    return this.db
+      .prepare(
+        `SELECT s.*, a.ip AS asset_ip, a.hostname AS asset_hostname
+         FROM asset_snapshots s
+         JOIN assets a ON a.id = s.asset_id
+         ORDER BY s.created_at DESC
+         LIMIT ?`
+      )
+      .all<AssetSnapshot & { asset_ip: string; asset_hostname: string }>(limit);
+  }
+
+  getSnapshotById(id: string): AssetSnapshot | null {
+    return this.db.prepare("SELECT * FROM asset_snapshots WHERE id = ?").get<AssetSnapshot>(id) || null;
+  }
+
   getLatestSnapshot(assetId: string): AssetSnapshot | null {
     return (
       this.db
@@ -189,53 +204,6 @@ export class AuditRepo {
     });
 
     return saved;
-  }
-
-  listLicensePools(): LicensePool[] {
-    return this.db
-      .prepare("SELECT * FROM license_pools ORDER BY software_pattern ASC")
-      .all<LicensePool>();
-  }
-
-  upsertLicensePool(pool: {
-    id?: string;
-    software_pattern: string;
-    vendor: string;
-    purchased_seats: number;
-    license_key_masked: string;
-    notes: string;
-  }): LicensePool {
-    const id = pool.id || `lic-${crypto.randomBytes(6).toString("hex")}`;
-    const now = new Date().toISOString();
-    this.db
-      .prepare(
-        `INSERT INTO license_pools (
-          id, software_pattern, vendor, purchased_seats, license_key_masked, notes, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (id) DO UPDATE SET
-          software_pattern = excluded.software_pattern,
-          vendor = excluded.vendor,
-          purchased_seats = excluded.purchased_seats,
-          license_key_masked = excluded.license_key_masked,
-          notes = excluded.notes,
-          updated_at = excluded.updated_at`
-      )
-      .run(
-        id,
-        sanitizeNetworkText(pool.software_pattern, 256),
-        sanitizeNetworkText(pool.vendor, 128),
-        Math.max(0, Number(pool.purchased_seats) || 0),
-        sanitizeNetworkText(pool.license_key_masked, 128),
-        sanitizeNetworkText(pool.notes, 1024),
-        now
-      );
-    return this.db
-      .prepare("SELECT * FROM license_pools WHERE id = ?")
-      .get<LicensePool>(id)!;
-  }
-
-  deleteLicensePool(id: string): boolean {
-    return this.db.prepare("DELETE FROM license_pools WHERE id = ?").run(id).changes > 0;
   }
 
   listConnections(assetId?: string): EndpointConnection[] {

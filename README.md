@@ -1,6 +1,6 @@
 # NetVOLT
 
-Self-hosted Network Discovery, L2/L3 Topology Mapping, Switchport/MAC Tracing, Endpoint Hardware/Software Auditing & Licensing, Endpoint Intelligence, and CMDB for Windows and Linux.
+Self-hosted Network Discovery, L2/L3 Topology Mapping, Switchport/MAC Tracing, Endpoint Hardware/Software Auditing, and Endpoint Intelligence for Windows and Linux.
 
 All records come exclusively from live network/endpoint scans or explicit user entry. NetVOLT ships with zero mock or sample inventory data and operates 100% offline.
 
@@ -72,12 +72,12 @@ server/
     sshCollector.ts, tcpTlsCollector.ts, udpDiscoveryCollector.ts, winrmCollector.ts
   config/                # Runtime paths, bind address, and environment config
   db/
-    migrations/          # Versioned SQLite schema migrations (v1..v10)
-    repositories/        # Parameterized SQLite repos (assets, audit, cmdb, network, ops)
+    migrations/          # Versioned SQLite schema migrations (v1..v12)
+    repositories/        # Parameterized SQLite repos (assets, audit, network, ops)
   engines/
     endpointIntel/       # Golden-Twin, Dependency Map, Patch Simulator, Ghost Hunter
-    cmdbImpactEngine.ts, diffEngine.ts, endpointIntelEngine.ts, licenseEngine.ts, topologyStitcher.ts
-  routes/                # Express routers (auth, discovery, inventory, endpoints, cmdb, ops)
+    diffEngine.ts, endpointIntelEngine.ts, portMapper.ts, topologyStitcher.ts
+  routes/                # Express routers (auth, discovery, inventory, endpoints, ops)
   security/              # scrypt authService, AES-256-GCM vaultCrypto, inputSanitizer
   services/              # scanCoordinator, schedulerService, bundleService, exportService, aiService
 src/
@@ -89,14 +89,13 @@ src/
     discovery/           # LocalAgentCard, SavedSubnetsPanel, ScanSchedulesPanel
     endpointIntel/       # GoldenTwinDriftPanel, AppDependencyPanel, PatchSimulatorPanel, GhostSoftwarePanel
     OverviewView.tsx, DiscoveryView.tsx, TopologyView.tsx, TraceView.tsx,
-    AssetsView.tsx, EndpointIntelView.tsx, SoftwareLicensesView.tsx, CmdbView.tsx,
-    CredentialsView.tsx, ReportsView.tsx
+    AssetsView.tsx, EndpointIntelView.tsx, CredentialsView.tsx, ReportsView.tsx
 ```
 
 ---
 
 ## Optional AI Infrastructure Advisor
 
-All discovery, topology, switchport tracing, endpoint intelligence, endpoint auditing, license compliance, scheduling, CMDB impact analysis, and CSV/JSON/GraphML/HTML exports run **100% offline**.
+All discovery, topology, switchport tracing, endpoint intelligence, endpoint auditing, scheduling, and CSV/JSON/GraphML/HTML exports run **100% offline**.
 
 To enable optional Gemini security recommendations in **Reports & Ops**, set `GEMINI_API_KEY` (and optionally `NETVOLT_AI_MODEL`) in `.env`. Never commit `.env` files.

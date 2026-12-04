@@ -80,6 +80,11 @@ export function createInventoryRouter(
       snapshots: auditRepo.listSnapshots(asset.id),
       changes: auditRepo.listChangeEvents(asset.id, 100),
       fdb: networkRepo.listFdbEntries(asset.id),
+      vlans: networkRepo.listVlans(asset.id),
+      stpBridge: networkRepo.listStpBridges(asset.id)[0] || null,
+      routes: networkRepo.listIpRoutes(asset.id),
+      routingPeers: networkRepo.listRoutingPeers(asset.id),
+      arp: networkRepo.listArpEntries().filter((a) => a.router_asset_id === asset.id),
     });
   });
 
@@ -156,25 +161,6 @@ export function createInventoryRouter(
         body.lifecycle_state !== undefined ? (body.lifecycle_state as LifecycleState) : undefined,
       tags: Array.isArray(body.tags) ? body.tags.map(String) : undefined,
       notes: body.notes !== undefined ? String(body.notes) : undefined,
-      rack_id: body.rack_id !== undefined ? (body.rack_id ? String(body.rack_id) : null) : undefined,
-      rack_u_start:
-        body.rack_u_start !== undefined
-          ? body.rack_u_start === null
-            ? null
-            : Number(body.rack_u_start)
-          : undefined,
-      rack_u_height:
-        body.rack_u_height !== undefined
-          ? body.rack_u_height === null
-            ? null
-            : Number(body.rack_u_height)
-          : undefined,
-      location_id:
-        body.location_id !== undefined
-          ? body.location_id
-            ? String(body.location_id)
-            : null
-          : undefined,
     };
 
     const updated = assetsRepo.updateUserFields(req.params.ip, sanitizedUpdates);
@@ -262,100 +248,48 @@ export function createInventoryRouter(
     res.json({ importedCount: imported.length, devices: imported });
   });
 
-  // Software & License Compliance
-  router.get("/software", (_req, res) => {
-    const items = auditRepo.listSoftware();
-    const assets = assetsRepo.listAll();
-    const assetMap = new Map(assets.map((a) => [a.id, a]));
-    const pools = auditRepo.listLicensePools();
-
-    const agg = new Map<
-      string,
-      {
-        name: string;
-        version: string;
-        publisher: string;
-        source_type: string;
-        install_count: number;
-        hosts: Array<{ id: string; ip: string; hostname: string }>;
-      }
-    >();
-
-    for (const s of items) {
-      const key = `${s.source_type}|${s.name}|${s.version}`;
-      if (!agg.has(key)) {
-        agg.set(key, {
-          name: s.name,
-          version: s.version,
-          publisher: s.publisher,
-          source_type: s.source_type,
-          install_count: 0,
-          hosts: [],
-        });
-      }
-      const bucket = agg.get(key)!;
-      bucket.install_count++;
-      const a = assetMap.get(s.asset_id);
-      if (a && !bucket.hosts.some((h) => h.id === a.id)) {
-        bucket.hosts.push({ id: a.id, ip: a.ip, hostname: a.hostname });
-      }
-    }
-
-    const licenseCompliance = pools.map((pool) => {
-      const rx = pool.software_pattern.toLowerCase();
-      const matchedAssets = new Set(
-        items
-          .filter((s) => s.name.toLowerCase().includes(rx))
-          .map((s) => s.asset_id)
-      );
-      const installedSeats = matchedAssets.size;
-      const status =
-        installedSeats > pool.purchased_seats
-          ? "Shortage"
-          : installedSeats >= Math.max(1, Math.floor(pool.purchased_seats * 0.9))
-          ? "Warning"
-          : "Compliant";
-      return {
-        ...pool,
-        installed_seats: installedSeats,
-        status,
-      };
-    });
-
-    res.json({
-      catalog: Array.from(agg.values()).sort((a, b) => b.install_count - a.install_count),
-      licenses: licenseCompliance,
-      total_software_rows: items.length,
-    });
-  });
-
-  router.post("/licenses", requireAdmin, (req, res) => {
-    const { id, software_pattern, vendor, purchased_seats, license_key_masked, notes } =
-      req.body || {};
-    if (!software_pattern || !String(software_pattern).trim()) {
-      return res.status(400).json({ error: "Software name/pattern is required" });
-    }
-    const saved = auditRepo.upsertLicensePool({
-      id: id ? String(id) : undefined,
-      software_pattern: String(software_pattern),
-      vendor: String(vendor || ""),
-      purchased_seats: Number(purchased_seats ?? 1),
-      license_key_masked: String(license_key_masked || ""),
-      notes: String(notes || ""),
-    });
-    res.status(201).json(saved);
-  });
-
-  router.delete("/licenses/:id", requireAdmin, (req, res) => {
-    if (!auditRepo.deleteLicensePool(req.params.id)) {
-      return res.status(404).json({ error: "License pool not found" });
-    }
-    res.json({ success: true });
-  });
-
   router.get("/changes", (req, res) => {
     const assetId = typeof req.query.assetId === "string" ? req.query.assetId : undefined;
     res.json(auditRepo.listChangeEvents(assetId, 250));
+  });
+
+  router.get("/analytics/traffic", (req, res) => {
+    const hoursRaw = Number(req.query.hours || 24);
+    const hours = Number.isFinite(hoursRaw) && hoursRaw > 0 ? Math.min(720, hoursRaw) : 24;
+    const snmpPoints = networkRepo.listSnmpTrafficSeries(hours);
+    if (snmpPoints.length >= 2) {
+      return res.json({ mode: "snmp_octets", points: snmpPoints });
+    }
+
+    // Real discovery/scan activity fallback when consecutive SNMP counter deltas are not yet collected
+    const scans = opsRepo.listScans(40).slice().reverse();
+    const changes = auditRepo.listChangeEvents(undefined, 120);
+    const cutoffMs = Date.now() - hours * 3600 * 1000;
+    const filteredScans = scans.filter((s) => new Date(s.created_at).getTime() >= cutoffMs);
+    const baseScans = filteredScans.length > 0 ? filteredScans : scans.slice(-12);
+
+    const points = baseScans.map((s) => {
+      const scanMs = new Date(s.created_at).getTime();
+      const nearbyChanges = changes.filter(
+        (c) => Math.abs(new Date(c.created_at).getTime() - scanMs) < 3600 * 1000
+      ).length;
+      return {
+        timestamp: s.created_at,
+        label: new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        in_mbps: Number((s.devices_found || 0).toFixed(2)),
+        out_mbps: Number((s.hosts_scanned || 0).toFixed(2)),
+        source: "scan_activity" as const,
+        devices_seen: s.devices_found || 0,
+        events_count: nearbyChanges,
+      };
+    });
+
+    res.json({ mode: "scan_activity", points });
+  });
+
+  router.get("/history/snapshots", (_req, res) => {
+    const snapshots = auditRepo.listRecentSnapshots(120);
+    res.json({ snapshots });
   });
 
   return router;

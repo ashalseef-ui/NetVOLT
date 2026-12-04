@@ -1,6 +1,6 @@
 import { AssetsRepo } from "../../db/repositories/assetsRepo.js";
 import { AuditRepo } from "../../db/repositories/auditRepo.js";
-import { CmdbImpactEngine } from "../cmdbImpactEngine.js";
+import { NetworkRepo } from "../../db/repositories/networkRepo.js";
 import {
   EndpointArtifact,
   HardwareComponent,
@@ -10,14 +10,40 @@ import {
 } from "../../types/domain.js";
 import { compareVersionStrings, normText } from "./shared.js";
 
+function countTopologyDownstream(
+  rootAssetId: string,
+  adjacency: Map<string, string[]>
+): number {
+  const visited = new Set<string>([rootAssetId]);
+  const queue: string[] = [rootAssetId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const next of adjacency.get(cur) || []) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return Math.max(0, visited.size - 1);
+}
+
 export function simulatePatchCompatibility(
   assetsRepo: AssetsRepo,
+  networkRepo: NetworkRepo,
   auditRepo: AuditRepo,
-  impactEngine: CmdbImpactEngine,
   input: PatchSimulationRuleInput
 ) {
   const allAssets = assetsRepo.listAll();
   const assetById = new Map(allAssets.map((a) => [a.id, a]));
+  const allLinks = networkRepo.listTopologyLinks();
+  const adjacency = new Map<string, string[]>();
+  for (const l of allLinks) {
+    if (l.stale) continue;
+    const list = adjacency.get(l.source_asset_id) || [];
+    list.push(l.target_asset_id);
+    adjacency.set(l.source_asset_id, list);
+  }
   const allHw = auditRepo.listHardware();
   const allSw = auditRepo.listSoftware();
   const allConns = auditRepo.listConnections();
@@ -224,10 +250,9 @@ export function simulatePatchCompatibility(
       totalInboundDependents += inboundDeps.length;
     }
 
-    const impact = impactEngine.analyzeImpact("asset", a.id);
-    const downstreamCount = impact.downstream_assets.length;
+    const downstreamCount = countTopologyDownstream(a.id, adjacency);
     if (downstreamCount > 0) {
-      warnings.push(`${downstreamCount} downstream topology/CMDB device(s) traverse this node`);
+      warnings.push(`${downstreamCount} downstream topology device(s) traverse this node`);
     }
 
     const verdict: PatchSimulationHostResult["verdict"] =

@@ -14,27 +14,6 @@ export interface FdbEntry {
   last_seen: string;
 }
 
-export interface ArpEntry {
-  id: string;
-  router_asset_id: string;
-  ip_address: string;
-  mac_address: string;
-  interface_name: string;
-  missed_scans: number;
-  stale: boolean;
-  last_seen: string;
-}
-
-export interface LicensePool {
-  id: string;
-  software_pattern: string;
-  vendor: string;
-  purchased_seats: number;
-  license_key_masked: string;
-  notes: string;
-  updated_at: string;
-}
-
 export interface AssetSnapshot {
   id: string;
   asset_id: string;

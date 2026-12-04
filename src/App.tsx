@@ -1,77 +1,77 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { apiFetch, downloadBlobFromApi, setAuthToken } from "./api/client";
 import { useTheme } from "./hooks/useTheme";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
+import { AiAssistantRail } from "./components/ai/AiAssistantRail";
 import { CommandPalette } from "./components/common/CommandPalette";
 import { ToastContainer, ToastMessage } from "./components/common/ToastContainer";
 import { AssetDetailDrawer } from "./components/assets/AssetDetailDrawer";
 import { OverviewView } from "./views/OverviewView";
 import { DiscoveryView } from "./views/DiscoveryView";
 import { TopologyView } from "./views/TopologyView";
-import { PortTracerView } from "./views/PortTracerView";
 import { AssetsInitialFilter, AssetsView } from "./views/AssetsView";
-import { EndpointIntelView } from "./views/EndpointIntelView";
-import { SoftwareLicensesView } from "./views/SoftwareLicensesView";
-import { CmdbView } from "./views/CmdbView";
-import { CredentialsView } from "./views/CredentialsView";
-import { ReportsView } from "./views/ReportsView";
+import { SubnetsView } from "./views/SubnetsView";
+import { SecurityView } from "./views/SecurityView";
+import { AnalyticsView } from "./views/AnalyticsView";
+import { HistoryView } from "./views/HistoryView";
+import { AiAssistantView } from "./views/AiAssistantView";
+import { SettingsView } from "./views/SettingsView";
 import { SavedFilterPreset } from "./utils/cockpit";
+import { computeSecurityFindings } from "./utils/networkInsights";
 import {
   Asset,
   AssetInterface,
   ChangeEvent,
-  CmdbLocation,
-  CmdbRack,
   CredentialSummary,
+  IpRouteEntry,
+  L3SubnetSummary,
   LocalInterfaceInfo,
+  RoutingPeer,
   ScanSchedule,
   ScanTask,
   ScannerCapability,
+  StpBridgeInfo,
   Subnet,
   TopologyLink,
+  VlanDefinition,
   WorkspaceTab,
 } from "./types/netvolt";
 
 const BREADCRUMBS: Record<WorkspaceTab, string> = {
-  overview: "Command Center",
-  discovery: "Discover",
-  topology: "Topology",
-  assets: "Assets",
-  tracer: "Trace",
-  endpoints: "Endpoint Intel",
-  software: "Software",
-  cmdb: "CMDB",
-  reports: "Reports & Settings",
-  credentials: "Vault",
-};
-
-const WORKFLOW_MODES: Record<WorkspaceTab, "Orient" | "Discover" | "Investigate" | "Operate"> = {
-  overview: "Orient",
-  discovery: "Discover",
-  topology: "Investigate",
-  tracer: "Investigate",
-  assets: "Investigate",
-  endpoints: "Investigate",
-  software: "Investigate",
-  cmdb: "Operate",
-  credentials: "Operate",
-  reports: "Operate",
+  dashboard: "Dashboard",
+  topology: "Network Topology",
+  discovery: "Discovery",
+  devices: "Devices",
+  subnets: "Subnets",
+  security: "Security",
+  analytics: "Analytics",
+  history: "History",
+  ai: "AI Assistant",
+  settings: "Settings",
 };
 
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const { theme, setTheme } = useTheme();
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [aiRailCollapsed, setAiRailCollapsed] = useState(false);
+
   const [quickTarget, setQuickTarget] = useState<string | undefined>(undefined);
   const [selectedAssetIp, setSelectedAssetIp] = useState<string | null>(null);
   const [drawerAssetTarget, setDrawerAssetTarget] = useState<string | null>(null);
   const [traceQueryPrefill, setTraceQueryPrefill] = useState<string | null>(null);
+  const [devicesSubTabPrefill, setDevicesSubTabPrefill] = useState<
+    "inventory" | "endpoint_intel" | null
+  >(null);
   const [assetFilterPrefill, setAssetFilterPrefill] = useState<AssetsInitialFilter | null>(null);
   const [topoHealthFilterPrefill, setTopoHealthFilterPrefill] = useState<
     "all" | "up" | "down" | undefined
   >(undefined);
+  const [aiHighlightIds, setAiHighlightIds] = useState<Set<string>>(() => new Set());
+  const [aiPendingPrompt, setAiPendingPrompt] = useState<string | null>(null);
+
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -130,6 +130,11 @@ export default function App() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [links, setLinks] = useState<TopologyLink[]>([]);
   const [interfaces, setInterfaces] = useState<AssetInterface[]>([]);
+  const [vlans, setVlans] = useState<VlanDefinition[]>([]);
+  const [stpBridges, setStpBridges] = useState<StpBridgeInfo[]>([]);
+  const [ipRoutes, setIpRoutes] = useState<IpRouteEntry[]>([]);
+  const [routingPeers, setRoutingPeers] = useState<RoutingPeer[]>([]);
+  const [l3Subnets, setL3Subnets] = useState<L3SubnetSummary[]>([]);
   const [subnets, setSubnets] = useState<Subnet[]>([]);
   const [scans, setScans] = useState<ScanTask[]>([]);
   const [changes, setChanges] = useState<ChangeEvent[]>([]);
@@ -144,8 +149,6 @@ export default function App() {
   const [hostInterfaces, setHostInterfaces] = useState<LocalInterfaceInfo[]>([]);
   const [suggestedTargets, setSuggestedTargets] = useState<string[]>([]);
   const [isCloudContainer, setIsCloudContainer] = useState(false);
-  const [cmdbLocations, setCmdbLocations] = useState<CmdbLocation[]>([]);
-  const [cmdbRacks, setCmdbRacks] = useState<CmdbRack[]>([]);
   const [vaultStatus, setVaultStatus] = useState<{
     protection_mode: "master_key" | "device_cipher" | "obfuscated";
     master_unlocked: boolean;
@@ -177,7 +180,7 @@ export default function App() {
       if (authRes.vault) setVaultStatus(authRes.vault);
       if (!authRes.authenticated) return;
 
-      const [topo, subs, scns, chg, caps, creds, schs, netCtx, cmdbRes] = await Promise.all([
+      const [topo, subs, scns, chg, caps, creds, schs, netCtx] = await Promise.all([
         apiFetch("/api/topology"),
         apiFetch("/api/subnets"),
         apiFetch("/api/scans"),
@@ -188,12 +191,16 @@ export default function App() {
           : Promise.resolve({ profiles: [] }),
         apiFetch("/api/schedules"),
         apiFetch("/api/network-context"),
-        apiFetch("/api/cmdb/state").catch(() => ({ locations: [], racks: [] })),
       ]);
 
       setAssets(topo.assets || []);
       setLinks(topo.links || []);
       setInterfaces(topo.interfaces || []);
+      setVlans(topo.vlans || []);
+      setStpBridges(topo.stpBridges || []);
+      setIpRoutes(topo.ipRoutes || []);
+      setRoutingPeers(topo.routingPeers || []);
+      setL3Subnets(topo.l3Subnets || []);
       setSubnets(subs || []);
       setScans(scns || []);
       setChanges(chg || []);
@@ -204,8 +211,6 @@ export default function App() {
       setHostInterfaces(netCtx.interfaces || []);
       setSuggestedTargets(netCtx.suggestedTargets || []);
       setIsCloudContainer(Boolean(netCtx.isCloudContainer));
-      setCmdbLocations(cmdbRes?.locations || []);
-      setCmdbRacks(cmdbRes?.racks || []);
     } catch {
       setCollectorOnline(false);
     }
@@ -296,6 +301,16 @@ export default function App() {
     }
   };
 
+  const securityFindings = useMemo(
+    () => computeSecurityFindings(assets, changes, vaultStatus.master_unlocked),
+    [assets, changes, vaultStatus.master_unlocked]
+  );
+
+  const unreadAlerts = useMemo(
+    () => changes.filter((c) => c.severity === "critical" || c.severity === "warning"),
+    [changes]
+  );
+
   if (!authState.checked) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-[#07111F] text-slate-600 dark:text-[#94A3B8] text-sm">
@@ -335,7 +350,7 @@ export default function App() {
                 {authState.needs_admin_setup ? "Initialize NetVOLT Admin" : "Master Authentication"}
               </h1>
               <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1">
-                Sign in to access live network discovery, AES-256-GCM credentials, and CMDB inventory.
+                Sign in to access live network discovery, AES-256-GCM credentials, and endpoint inventory.
               </p>
             </div>
           </div>
@@ -343,7 +358,7 @@ export default function App() {
           {authState.using_default_password && !authState.needs_admin_setup && (
             <div className="p-3 text-xs text-slate-700 dark:text-[#E2E8F0] bg-slate-50 dark:bg-[#12263A] border border-slate-200 dark:border-white/[0.08] rounded-xl">
               Default credentials: <span className="font-mono font-semibold">admin</span> /{" "}
-              <span className="font-mono font-semibold">admin</span>. Rotate immediately under Reports &amp; Backup.
+              <span className="font-mono font-semibold">admin</span>. Rotate immediately under Settings.
             </div>
           )}
 
@@ -414,167 +429,237 @@ export default function App() {
         onSelect={setActiveTab}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        theme={theme}
+        onSetTheme={setTheme}
         collectorOnline={collectorOnline}
         hasRunningScan={hasRunningScan}
-        userRole={authState.userRole}
         counts={{
           assets: assets.length,
-          links: links.length,
-          changes: changes.length,
+          subnets: Math.max(l3Subnets.length, subnets.length),
+          securityIssues: securityFindings.length,
         }}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar
-          modeLabel={WORKFLOW_MODES[activeTab]}
           breadcrumb={BREADCRUMBS[activeTab]}
-          theme={theme}
-          onToggleTheme={toggleTheme}
+          unreadNotifications={unreadAlerts.length}
+          recentAlerts={changes}
           onQuickScan={() => setActiveTab("discovery")}
           onDownloadBundle={() => void handleDownloadBundle()}
           downloadingZip={downloadingZip}
           username={authState.username}
           userRole={authState.userRole}
           onLogout={() => void handleLogout()}
+          onNavigate={setActiveTab}
+          onOpenAssetDrawer={setDrawerAssetTarget}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         />
 
-        <main className="flex-1 p-4 md:p-6 pb-20 md:pb-6 overflow-y-auto max-w-[1440px] w-full mx-auto">
-          {activeTab === "overview" && (
-            <OverviewView
-              assets={assets}
-              links={links}
-              subnets={subnets}
-              changes={changes}
-              scans={scans}
-              interfaces={hostInterfaces}
-              isCloudContainer={isCloudContainer}
-              vaultStatus={vaultStatus}
-              userRole={authState.userRole}
-              onNavigate={setActiveTab}
-              onNavigateAssetsFiltered={(opts) => {
-                setAssetFilterPrefill(opts);
-                setActiveTab("assets");
+        <div className="flex-1 flex min-w-0">
+          <main className="flex-1 p-4 md:p-5 pb-20 md:pb-6 overflow-y-auto max-w-[1440px] w-full mx-auto">
+            {activeTab === "dashboard" && (
+              <OverviewView
+                assets={assets}
+                links={links}
+                interfaces={interfaces}
+                stpBridges={stpBridges}
+                l3Subnets={l3Subnets}
+                subnets={subnets}
+                changes={changes}
+                scans={scans}
+                credentials={credentials}
+                localInterfaces={hostInterfaces}
+                isCloudContainer={isCloudContainer}
+                vaultStatus={vaultStatus}
+                userRole={authState.userRole}
+                highlightAssetIds={aiHighlightIds}
+                onClearHighlight={() => setAiHighlightIds(new Set())}
+                onNavigate={setActiveTab}
+                onNavigateDevicesFiltered={(opts) => {
+                  setAssetFilterPrefill(opts);
+                  setDevicesSubTabPrefill("inventory");
+                  setActiveTab("devices");
+                }}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+                onTraceAsset={(query) => {
+                  setTraceQueryPrefill(query);
+                  setActiveTab("topology");
+                }}
+                onQuickTargetScan={(cidr) => {
+                  setQuickTarget(cidr);
+                  setActiveTab("discovery");
+                }}
+                onDownloadBundle={() => void handleDownloadBundle()}
+                onAskAiPrompt={(prompt) => {
+                  setAiRailCollapsed(false);
+                  setAiPendingPrompt(prompt);
+                }}
+                onRefreshAll={refreshAll}
+                onNotify={(tone, title, detail) => addToast({ tone, title, detail })}
+              />
+            )}
+
+            {activeTab === "topology" && (
+              <TopologyView
+                assets={assets}
+                links={links}
+                interfaces={interfaces}
+                vlans={vlans}
+                stpBridges={stpBridges}
+                ipRoutes={ipRoutes}
+                routingPeers={routingPeers}
+                l3Subnets={l3Subnets}
+                initialHealthFilter={topoHealthFilterPrefill}
+                initialTraceQuery={traceQueryPrefill}
+                highlightAssetIds={aiHighlightIds}
+                onClearInitialFilter={() => setTopoHealthFilterPrefill(undefined)}
+                onClearInitialTraceQuery={() => setTraceQueryPrefill(null)}
+                onClearHighlight={() => setAiHighlightIds(new Set())}
+                userRole={authState.userRole}
+                onRefresh={refreshAll}
+                onNavigate={setActiveTab}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+                onNotify={(tone, title, detail) => addToast({ tone, title, detail })}
+              />
+            )}
+
+            {activeTab === "discovery" && (
+              <DiscoveryView
+                subnets={subnets}
+                scans={scans}
+                capabilities={capabilities}
+                credentials={credentials}
+                schedules={schedules}
+                interfaces={hostInterfaces}
+                suggestedTargets={suggestedTargets}
+                isCloudContainer={isCloudContainer}
+                initialTarget={quickTarget}
+                userRole={authState.userRole}
+                vaultStatus={vaultStatus}
+                onNavigate={setActiveTab}
+                onNotify={addToast}
+                onRefreshAll={refreshAll}
+              />
+            )}
+
+            {activeTab === "devices" && (
+              <AssetsView
+                assets={assets}
+                credentials={credentials}
+                initialSelectedIp={selectedAssetIp}
+                initialFilter={assetFilterPrefill}
+                initialSubTab={devicesSubTabPrefill}
+                highlightAssetIds={aiHighlightIds}
+                userRole={authState.userRole}
+                onClearInitialSelectedIp={() => setSelectedAssetIp(null)}
+                onClearInitialFilter={() => setAssetFilterPrefill(null)}
+                onClearInitialSubTab={() => setDevicesSubTabPrefill(null)}
+                onClearHighlight={() => setAiHighlightIds(new Set())}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+                onNotify={addToast}
+                onRefresh={refreshAll}
+                onNavigate={setActiveTab}
+              />
+            )}
+
+            {activeTab === "subnets" && (
+              <SubnetsView
+                assets={assets}
+                subnets={subnets}
+                l3Subnets={l3Subnets}
+                userRole={authState.userRole}
+                onQuickTargetScan={(cidr) => {
+                  setQuickTarget(cidr);
+                  setActiveTab("discovery");
+                }}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+                onRefresh={refreshAll}
+                onNavigate={setActiveTab}
+                onNotify={addToast}
+              />
+            )}
+
+            {activeTab === "security" && (
+              <SecurityView
+                assets={assets}
+                changes={changes}
+                vaultUnlocked={vaultStatus.master_unlocked}
+                userRole={authState.userRole}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+                onHighlightOnTopology={(ids) => {
+                  setAiHighlightIds(new Set(ids));
+                  setActiveTab("topology");
+                }}
+                onNavigate={setActiveTab}
+              />
+            )}
+
+            {activeTab === "analytics" && (
+              <AnalyticsView
+                assets={assets}
+                interfaces={interfaces}
+                onNavigate={setActiveTab}
+                onNavigateDevicesFiltered={(opts) => {
+                  setAssetFilterPrefill(opts);
+                  setDevicesSubTabPrefill("inventory");
+                  setActiveTab("devices");
+                }}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+              />
+            )}
+
+            {activeTab === "history" && (
+              <HistoryView
+                assets={assets}
+                changes={changes}
+                scans={scans}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+                onNavigate={setActiveTab}
+              />
+            )}
+
+            {activeTab === "ai" && (
+              <AiAssistantView
+                assets={assets}
+                userRole={authState.userRole}
+                onOpenAssetDrawer={setDrawerAssetTarget}
+                onViewOnTopology={(ids, targetTab = "topology") => {
+                  setAiHighlightIds(new Set(ids));
+                  setActiveTab(targetTab);
+                }}
+                onNavigate={setActiveTab}
+              />
+            )}
+
+            {activeTab === "settings" && (
+              <SettingsView
+                credentials={credentials}
+                vaultStatus={vaultStatus}
+                winrmMatrix={winrmMatrix}
+                userRole={authState.userRole}
+                onNotify={addToast}
+                onRefreshAll={refreshAll}
+              />
+            )}
+          </main>
+
+          {activeTab !== "ai" && (
+            <AiAssistantRail
+              collapsed={aiRailCollapsed}
+              onToggleCollapse={() => setAiRailCollapsed((c) => !c)}
+              activeTab={activeTab}
+              selectedAssetId={drawerAssetTarget}
+              pendingPrompt={aiPendingPrompt}
+              onConsumePendingPrompt={() => setAiPendingPrompt(null)}
+              onOpenAssetDrawer={setDrawerAssetTarget}
+              onViewOnTopology={(ids, targetTab = "topology") => {
+                setAiHighlightIds(new Set(ids));
+                setActiveTab(targetTab);
               }}
-              onNavigateTopologyFiltered={(opts) => {
-                setTopoHealthFilterPrefill(opts.health);
-                setActiveTab("topology");
-              }}
-              onOpenAssetDrawer={setDrawerAssetTarget}
-              onQuickTargetScan={(cidr) => {
-                setQuickTarget(cidr);
-                setActiveTab("discovery");
-              }}
-              onDownloadBundle={() => void handleDownloadBundle()}
             />
           )}
-
-          {activeTab === "topology" && (
-            <TopologyView
-              assets={assets}
-              links={links}
-              interfaces={interfaces}
-              locations={cmdbLocations}
-              initialHealthFilter={topoHealthFilterPrefill}
-              onClearInitialFilter={() => setTopoHealthFilterPrefill(undefined)}
-              userRole={authState.userRole}
-              onRefresh={refreshAll}
-              onNavigate={setActiveTab}
-              onOpenAssetDrawer={setDrawerAssetTarget}
-              onNotify={(tone, title, detail) => addToast({ tone, title, detail })}
-            />
-          )}
-
-          {activeTab === "tracer" && (
-            <PortTracerView
-              initialQuery={traceQueryPrefill}
-              onClearInitialQuery={() => setTraceQueryPrefill(null)}
-              onNavigate={setActiveTab}
-              onOpenAssetDrawer={setDrawerAssetTarget}
-            />
-          )}
-
-          {activeTab === "assets" && (
-            <AssetsView
-              assets={assets}
-              credentials={credentials}
-              initialSelectedIp={selectedAssetIp}
-              initialFilter={assetFilterPrefill}
-              userRole={authState.userRole}
-              onClearInitialSelectedIp={() => setSelectedAssetIp(null)}
-              onClearInitialFilter={() => setAssetFilterPrefill(null)}
-              onOpenAssetDrawer={setDrawerAssetTarget}
-              onNotify={addToast}
-              onRefresh={refreshAll}
-              onNavigate={setActiveTab}
-            />
-          )}
-
-          {activeTab === "endpoints" && (
-            <EndpointIntelView
-              assets={assets}
-              userRole={authState.userRole}
-              onNavigate={setActiveTab}
-              onOpenAssetDrawer={setDrawerAssetTarget}
-            />
-          )}
-
-          {activeTab === "software" && (
-            <SoftwareLicensesView
-              userRole={authState.userRole}
-              onNavigate={setActiveTab}
-              onOpenAssetDrawer={setDrawerAssetTarget}
-              onNotify={addToast}
-            />
-          )}
-
-          {activeTab === "cmdb" && (
-            <CmdbView
-              userRole={authState.userRole}
-              onOpenAssetDrawer={setDrawerAssetTarget}
-              onNotify={addToast}
-              onRefreshAll={refreshAll}
-            />
-          )}
-
-          {activeTab === "discovery" && (
-            <DiscoveryView
-              subnets={subnets}
-              scans={scans}
-              capabilities={capabilities}
-              credentials={credentials}
-              schedules={schedules}
-              interfaces={hostInterfaces}
-              suggestedTargets={suggestedTargets}
-              isCloudContainer={isCloudContainer}
-              initialTarget={quickTarget}
-              userRole={authState.userRole}
-              vaultStatus={vaultStatus}
-              onNavigate={setActiveTab}
-              onNotify={addToast}
-              onRefreshAll={refreshAll}
-            />
-          )}
-
-          {activeTab === "credentials" && (
-            <CredentialsView
-              credentials={credentials}
-              vaultStatus={vaultStatus}
-              winrmMatrix={winrmMatrix}
-              userRole={authState.userRole}
-              onNotify={addToast}
-              onRefresh={refreshAll}
-            />
-          )}
-
-          {activeTab === "reports" && (
-            <ReportsView
-              userRole={authState.userRole}
-              onNotify={addToast}
-              onRefreshAll={refreshAll}
-            />
-          )}
-        </main>
+        </div>
       </div>
 
       <CommandPalette
@@ -584,8 +669,6 @@ export default function App() {
         subnets={subnets}
         schedules={schedules}
         changes={changes}
-        locations={cmdbLocations}
-        racks={cmdbRacks}
         onNavigate={setActiveTab}
         onSelectAsset={(ip) => setDrawerAssetTarget(ip)}
         onSelectSubnetCidr={(cidr) => {
@@ -599,7 +682,7 @@ export default function App() {
               state: st === "up" || st === "down" ? st : "all",
               role: typeof preset.payload.role === "string" ? preset.payload.role : "all",
             });
-            setActiveTab("assets");
+            setActiveTab("devices");
           } else {
             const h = preset.payload.health;
             setTopoHealthFilterPrefill(h === "up" || h === "down" ? h : undefined);
@@ -612,19 +695,20 @@ export default function App() {
         assetIpOrId={drawerAssetTarget}
         onClose={() => setDrawerAssetTarget(null)}
         credentials={credentials}
-        locations={cmdbLocations}
-        racks={cmdbRacks}
         userRole={authState.userRole}
         onTraceDevice={(query) => {
           setTraceQueryPrefill(query);
-          setActiveTab("tracer");
+          setActiveTab("topology");
         }}
         onOpenFullAsset={(ip) => {
           setSelectedAssetIp(ip);
-          setActiveTab("assets");
+          setDevicesSubTabPrefill("inventory");
+          setActiveTab("devices");
         }}
-        onOpenCmdb={() => setActiveTab("cmdb")}
-        onOpenEndpointIntel={() => setActiveTab("endpoints")}
+        onOpenEndpointIntel={() => {
+          setDevicesSubTabPrefill("endpoint_intel");
+          setActiveTab("devices");
+        }}
         onNotify={addToast}
         onRefreshAll={refreshAll}
       />

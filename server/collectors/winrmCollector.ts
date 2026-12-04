@@ -5,7 +5,8 @@ import os from "os";
 import { promisify } from "util";
 import { CredentialProfileSecret } from "../types/domain.js";
 import { EndpointAuditResult } from "./sshCollector.js";
-import { escapeXml, sanitizeNetworkText } from "../security/inputSanitizer.js";
+import { computeCidr, isValidIPv4, prefixLenToNetmask } from "../ipRange.js";
+import { escapeXml, normalizeMacAddress, sanitizeNetworkText } from "../security/inputSanitizer.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -56,7 +57,35 @@ export function parseWindowsAuditJson(rawJson: string): EndpointAuditResult {
       cpus?: Array<{ name?: string; cores?: number; clockMhz?: number }>;
       memoryBytes?: number;
       disks?: Array<{ name?: string; sizeBytes?: number; freeBytes?: number; model?: string }>;
-      nics?: Array<{ name?: string; mac?: string; speedMbps?: number | null }>;
+      nics?: Array<{
+        name?: string;
+        mac?: string;
+        speedMbps?: number | null;
+        ifIndex?: number | null;
+        mtu?: number | null;
+        duplex?: string | null;
+        operStatus?: string | null;
+        inErrors?: number | null;
+        outErrors?: number | null;
+        inDiscards?: number | null;
+        outDiscards?: number | null;
+        inOctets?: number | null;
+        outOctets?: number | null;
+        ipAddress?: string | null;
+        prefixLength?: number | null;
+      }>;
+      routes?: Array<{
+        destinationPrefix?: string;
+        nextHop?: string;
+        interfaceAlias?: string;
+        routeMetric?: number;
+        protocol?: string;
+      }>;
+      arp?: Array<{
+        ipAddress?: string;
+        linkLayerAddress?: string;
+        interfaceAlias?: string;
+      }>;
       software?: Array<{ name?: string; version?: string; publisher?: string; installDate?: string }>;
       hotfixes?: Array<{ id?: string; installedOn?: string; description?: string }>;
       services?: Array<{ name?: string; displayName?: string; state?: string }>;
@@ -149,6 +178,8 @@ export function parseWindowsAuditJson(rawJson: string): EndpointAuditResult {
       });
     }
 
+    const interfaces: NonNullable<EndpointAuditResult["interfaces"]> = [];
+    let winIfFallbackIdx = 1;
     for (const nic of data.nics || []) {
       if (!nic.name) continue;
       hardware.push({
@@ -158,7 +189,76 @@ export function parseWindowsAuditJson(rawJson: string): EndpointAuditResult {
         model: "Network Adapter",
         serial_number: sanitizeNetworkText(nic.mac || "", 32),
         capacity_bytes: null,
-        details: { mac: nic.mac || null, speed_mbps: nic.speedMbps ?? null },
+        details: {
+          mac: nic.mac || null,
+          speed_mbps: nic.speedMbps ?? null,
+          mtu: nic.mtu ?? null,
+          duplex: nic.duplex ?? null,
+        },
+      });
+      const ip = nic.ipAddress && isValidIPv4(nic.ipAddress) ? nic.ipAddress : "";
+      const prefix = typeof nic.prefixLength === "number" ? nic.prefixLength : null;
+      const mask = prefix !== null ? prefixLenToNetmask(prefix) : "";
+      const cidr = ip && prefix !== null ? computeCidr(ip, prefix) || `${ip}/${prefix}` : "";
+      const operNorm =
+        String(nic.operStatus || "").toLowerCase() === "up"
+          ? "up"
+          : String(nic.operStatus || "").toLowerCase() === "down"
+          ? "down"
+          : "unknown";
+      interfaces.push({
+        if_index: nic.ifIndex && nic.ifIndex > 0 ? nic.ifIndex : winIfFallbackIdx++,
+        name: sanitizeNetworkText(nic.name, 128),
+        description: cidr || sanitizeNetworkText(nic.operStatus || "", 128),
+        mac: nic.mac ? normalizeMacAddress(nic.mac) : "",
+        speed_mbps: nic.speedMbps ?? null,
+        admin_status: operNorm === "up" ? "up" : "unknown",
+        oper_status: operNorm,
+        vlan_id: null,
+        duplex: sanitizeNetworkText(nic.duplex || "", 32),
+        ip_address: ip,
+        subnet_mask: mask,
+        cidr,
+        is_uplink: false,
+        if_type: "ethernetCsmacd",
+        mtu: nic.mtu ?? null,
+        media_type: nic.speedMbps && nic.speedMbps >= 10000 ? "10G+ NIC" : "Ethernet",
+        in_errors: nic.inErrors ?? 0,
+        out_errors: nic.outErrors ?? 0,
+        in_discards: nic.inDiscards ?? 0,
+        out_discards: nic.outDiscards ?? 0,
+        in_octets: nic.inOctets ?? 0,
+        out_octets: nic.outOctets ?? 0,
+      });
+    }
+
+    const ipRoutes: NonNullable<EndpointAuditResult["ipRoutes"]> = [];
+    for (const r of data.routes || []) {
+      if (!r.destinationPrefix || !r.destinationPrefix.includes("/")) continue;
+      const [dest, pStr] = r.destinationPrefix.split("/");
+      const prefixLen = Number(pStr);
+      if (!isValidIPv4(dest) || !Number.isFinite(prefixLen)) continue;
+      const nh = r.nextHop && r.nextHop !== "0.0.0.0" && isValidIPv4(r.nextHop) ? r.nextHop : "";
+      ipRoutes.push({
+        destination: dest,
+        prefix_len: prefixLen,
+        cidr: `${dest}/${prefixLen}`,
+        next_hop: nh,
+        interface_name: sanitizeNetworkText(r.interfaceAlias || "", 64),
+        protocol: sanitizeNetworkText(r.protocol || (nh ? "static" : "local"), 32),
+        metric: Number(r.routeMetric || 0),
+      });
+    }
+
+    const arpTable: NonNullable<EndpointAuditResult["arpTable"]> = [];
+    for (const a of data.arp || []) {
+      if (!a.ipAddress || !isValidIPv4(a.ipAddress) || !a.linkLayerAddress) continue;
+      const cleanMac = a.linkLayerAddress.replace(/-/g, ":");
+      if (!/^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/.test(cleanMac)) continue;
+      arpTable.push({
+        ip_address: a.ipAddress,
+        mac_address: normalizeMacAddress(cleanMac),
+        interface_name: sanitizeNetworkText(a.interfaceAlias || "", 64),
       });
     }
 
@@ -278,6 +378,9 @@ export function parseWindowsAuditJson(rawJson: string): EndpointAuditResult {
       software,
       connections,
       artifacts,
+      interfaces,
+      ipRoutes,
+      arpTable,
     };
   } catch (err: any) {
     return {
@@ -315,7 +418,36 @@ $bios = Get-CimInstance Win32_BIOS ${cimArg} | Select-Object -First 1
 $bb = Get-CimInstance Win32_BaseBoard ${cimArg} | Select-Object -First 1
 $cpus = @(Get-CimInstance Win32_Processor ${cimArg} | ForEach-Object { @{ name=$_.Name; cores=$_.NumberOfCores; clockMhz=$_.MaxClockSpeed } })
 $disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" ${cimArg} | ForEach-Object { @{ name=$_.DeviceID; sizeBytes=[int64]$_.Size; freeBytes=[int64]$_.FreeSpace; model=$_.VolumeName } })
-$nics = @(Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" ${cimArg} | ForEach-Object { @{ name=$_.Name; mac=$_.MACAddress; speedMbps=$(if($_.Speed){[math]::Round($_.Speed/1000000)}else{$null}) } })
+$netStats = @{}; Get-NetAdapterStatistics | ForEach-Object { $netStats[$_.ifIndex] = $_ }
+$netIps = @{}; Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -ne '127.0.0.1' } | ForEach-Object { if (-not $netIps.ContainsKey($_.InterfaceIndex)) { $netIps[$_.InterfaceIndex] = $_ } }
+$netIfs = @{}; Get-NetIPInterface -AddressFamily IPv4 | ForEach-Object { $netIfs[$_.InterfaceIndex] = $_ }
+$netAdapters = @{}; Get-NetAdapter | ForEach-Object { $netAdapters[$_.ifIndex] = $_ }
+$nics = @(Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" ${cimArg} | ForEach-Object {
+  $idx = [int]$_.InterfaceIndex
+  $st = $netStats[$idx]
+  $ip = $netIps[$idx]
+  $ni = $netIfs[$idx]
+  $na = $netAdapters[$idx]
+  @{
+    name = $_.Name
+    mac = $_.MACAddress
+    speedMbps = $(if($_.Speed){[math]::Round($_.Speed/1000000)}else{$null})
+    ifIndex = $idx
+    mtu = $(if($ni){[int]$ni.NlMtu}else{$null})
+    duplex = $(if($na -and $null -ne $na.FullDuplex){if($na.FullDuplex){'full'}else{'half'}}else{''})
+    operStatus = $(if($na){"$($na.Status)".ToLower()}else{''})
+    inErrors = $(if($st){[int64]$st.ReceivedPacketErrors}else{0})
+    outErrors = $(if($st){[int64]$st.OutboundPacketErrors}else{0})
+    inDiscards = $(if($st){[int64]$st.ReceivedDiscardedPackets}else{0})
+    outDiscards = $(if($st){[int64]$st.OutboundDiscardedPackets}else{0})
+    inOctets = $(if($st){[int64]$st.ReceivedBytes}else{0})
+    outOctets = $(if($st){[int64]$st.SentBytes}else{0})
+    ipAddress = $(if($ip){$ip.IPAddress}else{''})
+    prefixLength = $(if($ip){[int]$ip.PrefixLength}else{$null})
+  }
+})
+$routes = @(Get-NetRoute -AddressFamily IPv4 | Where-Object { $_.DestinationPrefix -notlike '224.*' -and $_.DestinationPrefix -ne '255.255.255.255/32' } | Select-Object -First 120 | ForEach-Object { @{ destinationPrefix=$_.DestinationPrefix; nextHop=$_.NextHop; interfaceAlias=$_.InterfaceAlias; routeMetric=[int]$_.RouteMetric; protocol="$($_.Protocol)" } })
+$arp = @(Get-NetNeighbor -AddressFamily IPv4 | Where-Object { $_.State -in 'Reachable','Stale','Permanent' } | Select-Object -First 150 | ForEach-Object { @{ ipAddress=$_.IPAddress; linkLayerAddress=$_.LinkLayerAddress; interfaceAlias=$_.InterfaceAlias } })
 $sw = @(Get-ItemProperty "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*","HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*" | Where-Object { $_.DisplayName } | Select-Object -First 350 | ForEach-Object { @{ name=$_.DisplayName; version=$_.DisplayVersion; publisher=$_.Publisher; installDate=$_.InstallDate } })
 $hf = @(Get-HotFix | Select-Object -First 60 | ForEach-Object { @{ id=$_.HotFixID; description=$_.Description; installedOn="$($_.InstalledOn)" } })
 $svcs = @(Get-Service | Where-Object { $_.Status -eq 'Running' } | Select-Object -First 100 | ForEach-Object { @{ name=$_.Name; displayName=$_.DisplayName; state="$($_.Status)" } })
@@ -342,6 +474,8 @@ if ($os.LastBootUpTime) { $span = (Get-Date) - $os.LastBootUpTime; $upStr = "$($
   cpus = $cpus
   disks = $disks
   nics = $nics
+  routes = $routes
+  arp = $arp
   software = $sw
   hotfixes = $hf
   services = $svcs
