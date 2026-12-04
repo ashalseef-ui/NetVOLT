@@ -110,7 +110,13 @@ export function simulatePatchCompatibility(
     const warnings: string[] = [];
 
     if (input.min_ram_gb && input.min_ram_gb > 0) {
-      const memComps = hw.filter((h) => h.component_type === "memory" && h.capacity_bytes);
+      const summaryMem = hw.filter(
+        (h) => h.component_type === "memory" && h.capacity_bytes && !h.details?.is_module
+      );
+      const memComps =
+        summaryMem.length > 0
+          ? summaryMem
+          : hw.filter((h) => h.component_type === "memory" && h.capacity_bytes);
       const totalRamBytes = memComps.reduce((sum, h) => sum + (h.capacity_bytes || 0), 0);
       if (totalRamBytes === 0) {
         warnings.push(`RAM capacity unverified (run SSH/WinRM/SNMP audit; requires >= ${input.min_ram_gb} GB)`);
@@ -125,7 +131,9 @@ export function simulatePatchCompatibility(
     }
 
     if (input.min_free_disk_gb && input.min_free_disk_gb > 0) {
-      const disks = hw.filter((h) => h.component_type === "disk");
+      const disks = hw.filter(
+        (h) => h.component_type === "disk" && !h.details?.is_physical_drive
+      );
       const freeBytesList = disks
         .map((d) => {
           if (typeof d.details?.free_bytes === "number") return d.details.free_bytes;

@@ -1,12 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
+import express from "express";
 import { openSqliteDatabase } from "../../server/core/db/sqliteDriver.js";
 import { runMigrations } from "../../server/core/db/migrations/index.js";
 import { isPrivateRandomizedMac, lookupMacVendor } from "../../server/core/net/oui.js";
 import { AssetsRepo } from "../../server/features/assets/assets.repo.js";
+import { createAssetsRouter } from "../../server/features/assets/assets.routes.js";
 import { AuditRepo } from "../../server/features/assets/audit.repo.js";
 import { DiffEngine } from "../../server/features/assets/diff.engine.js";
+import { AuthRepo } from "../../server/features/auth/auth.repo.js";
+import { AuthService } from "../../server/features/auth/auth.service.js";
+import { initVaultCipher, setMasterPassphrase } from "../../server/features/auth/vault.crypto.js";
+import { CredentialsRepo } from "../../server/features/credentials/credentials.repo.js";
 import { computeScanSafeLocalCidrs } from "../../server/features/discovery/collectors/arp/arp.collector.js";
 import {
   parseBacnetIam,
@@ -20,9 +27,21 @@ import {
   extractUpnpXmlMetadata,
   parseMdnsResponsePacket,
 } from "../../server/features/discovery/collectors/udp/udp.collector.js";
-import { parseWindowsAuditJson } from "../../server/features/discovery/collectors/winrm/winrm.collector.js";
-import { inferRoleFromPorts } from "../../server/features/discovery/host.scanner.js";
-import { makeTempDbPath } from "../helpers/testEnv.js";
+import {
+  buildAuditFromWsmanMap,
+  parseWindowsAuditJson,
+  parseWsmanXmlItems,
+} from "../../server/features/discovery/collectors/winrm/winrm.collector.js";
+import { DiscoveryRepo } from "../../server/features/discovery/discovery.repo.js";
+import {
+  inferRoleFromPorts,
+  selectOrderedCredentialsForHost,
+} from "../../server/features/discovery/host.scanner.js";
+import { ScanCoordinator } from "../../server/features/discovery/scan.coordinator.js";
+import { simulatePatchCompatibility } from "../../server/features/endpoint-intel/analyzers/patchSimulator.analyzer.js";
+import { SettingsRepo } from "../../server/features/ops/settings.repo.js";
+import { NetworkRepo } from "../../server/features/topology/network.repo.js";
+import { makeTempDbPath, makeTestConfig } from "../helpers/testEnv.js";
 
 test("Stage 4: Two endpoint audits on one host emit accurate hardware, software & port change diffs", async () => {
   const { dir, dbPath } = makeTempDbPath("stage4");
@@ -400,3 +419,342 @@ test("Mobile & LAN discovery: RFC 1035 mDNS parser with compression pointers, UP
   assert.equal(inferRoleFromPorts([], "Galaxy-S24-Ultra.local"), "mobile");
   assert.equal(inferRoleFromPorts([], "192.168.1.88", "OnePlus Technology"), "mobile");
 });
+
+test("Vault credential auto-matching orders by OS/ports and /api/devices/:id/audit defaults to auto-match unless __none__", async () => {
+  const winFirst = selectOrderedCredentialsForHost(
+    {
+      credKind: null,
+      credSecret: null,
+      candidateCredentials: [
+        { id: "c-snmp", name: "Core SNMP", kind: "snmp_v1v2", secret: { community: "public" } },
+        { id: "c-ssh", name: "Linux SSH", kind: "ssh", secret: { username: "root", password: "pw" } },
+        { id: "c-win-http", name: "Win HTTP", kind: "winrm", secret: { username: "admin", password: "pw", useHttps: false } },
+        { id: "c-win-tls", name: "Win TLS", kind: "winrm", secret: { username: "admin", password: "pw", useHttps: true } },
+      ],
+    },
+    [{ port: 445, protocol: "tcp", name: "SMB" }, { port: 5986, protocol: "tcp", name: "WinRM-HTTPS" }],
+    "Windows Server 2022"
+  );
+  assert.equal(winFirst[0].id, "c-win-tls");
+  assert.equal(winFirst[1].id, "c-win-http");
+
+  const linuxFirst = selectOrderedCredentialsForHost(
+    {
+      credKind: null,
+      credSecret: null,
+      candidateCredentials: [
+        { id: "c-win", name: "Win TLS", kind: "winrm", secret: { username: "admin", password: "pw", useHttps: true } },
+        { id: "c-ssh", name: "Linux SSH", kind: "ssh", secret: { username: "ubuntu", password: "pw" } },
+      ],
+    },
+    [{ port: 22, protocol: "tcp", name: "SSH" }],
+    "Ubuntu 24.04"
+  );
+  assert.equal(linuxFirst[0].id, "c-ssh");
+
+  const { dir, dbPath } = makeTempDbPath("audit-automatch");
+  let httpServer: http.Server | null = null;
+  try {
+    initVaultCipher(dir);
+    setMasterPassphrase("");
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const assetsRepo = new AssetsRepo(db);
+    const networkRepo = new NetworkRepo(db);
+    const auditRepo = new AuditRepo(db);
+    const discoveryRepo = new DiscoveryRepo(db);
+    const credentialsRepo = new CredentialsRepo(db);
+    const settingsRepo = new SettingsRepo(db);
+    const authRepo = new AuthRepo(db);
+
+    credentialsRepo.saveCredentialProfile({
+      name: "Lab SSH",
+      kind: "ssh",
+      secret: { username: "ops", password: "secret" },
+    });
+    credentialsRepo.saveCredentialProfile({
+      name: "Lab WinRM",
+      kind: "winrm",
+      secret: { username: "Admin", password: "secret", useHttps: true },
+    });
+
+    const target = assetsRepo.mergeDiscoveredAsset("127.0.0.10", {
+      hostname: "ep-audit-target",
+      role: "workstation",
+      sourceMethod: "TCP",
+    });
+
+    const testConfig = makeTestConfig(dir, dbPath);
+    const authService = new AuthService(authRepo, settingsRepo, testConfig);
+    authService.ensureDefaultAdmin();
+    const adminSession = authService.login("admin", "admin");
+    const coordinator = new ScanCoordinator(
+      assetsRepo,
+      networkRepo,
+      auditRepo,
+      discoveryRepo,
+      credentialsRepo,
+      settingsRepo,
+      testConfig
+    );
+
+    const app = express();
+    app.use(express.json());
+    app.use("/api", (req: any, _res, next) => {
+      req.user = authService.verifySession(adminSession.token);
+      next();
+    });
+    app.use(
+      "/api",
+      createAssetsRouter(assetsRepo, networkRepo, auditRepo, discoveryRepo, credentialsRepo, coordinator)
+    );
+    httpServer = http.createServer(app);
+    await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", () => resolve()));
+    const addr = httpServer.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    // Empty body defaults to auto-match across all saved Vault profiles & full endpoint protocols
+    const autoRes = await fetch(`${baseUrl}/api/devices/${target.id}/audit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ports: "65531" }),
+    });
+    assert.equal(autoRes.status, 202);
+    const autoPayload = (await autoRes.json()) as {
+      credential_profile_name: string | null;
+      scan: { id: string; credential_profile_id: string | null; methods: string[] };
+    };
+    assert.equal(autoPayload.scan.credential_profile_id, null);
+    assert.equal(autoPayload.credential_profile_name, "Auto-match (2 saved)");
+    assert.ok(autoPayload.scan.methods.includes("winrm"));
+    assert.ok(autoPayload.scan.methods.includes("ssh"));
+
+    // Explicit __none__ skips Vault
+    const noneRes = await fetch(`${baseUrl}/api/devices/${target.id}/audit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential_profile_id: "__none__", methods: ["ports"], ports: "65531" }),
+    });
+    assert.equal(noneRes.status, 202);
+    const nonePayload = (await noneRes.json()) as {
+      credential_profile_name: string | null;
+      scan: { id: string; credential_profile_id: string | null };
+    };
+    assert.equal(nonePayload.scan.credential_profile_id, "__none__");
+    assert.equal(nonePayload.credential_profile_name, "Unauthenticated only");
+
+    for (const sid of [autoPayload.scan.id, nonePayload.scan.id]) {
+      for (let i = 0; i < 40; i++) {
+        const st = discoveryRepo.getScan(sid);
+        if (st && st.status !== "running") break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    db.close();
+  } finally {
+    setMasterPassphrase("");
+    if (httpServer) await new Promise<void>((resolve) => httpServer!.close(() => resolve()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Commercial Endpoint Collectors: Enriched Windows JSON, WS-Man XML WMI fallback, Linux SSH telemetry, and Patch Simulator DIMM guard", async () => {
+  // 1. Enriched Windows JSON payload
+  const gb = 1024 ** 3;
+  const winEnriched = parseWindowsAuditJson(
+    JSON.stringify({
+      hostname: "WS-CAD-04",
+      domain: "CORP.LOCAL",
+      loggedOnUser: "CORP\\m.ali",
+      timezone: "(UTC+00:00) UTC",
+      uuid: "4C4C4544-0038-3310-8052-B1C04F4A3333",
+      osCaption: "Microsoft Windows 10 Enterprise",
+      osVersion: "10.0.19045",
+      osBuild: "19045",
+      osArchitecture: "64-bit",
+      manufacturer: "Dell Inc.",
+      model: "Precision 3660",
+      biosVersion: "2.18.0",
+      cpus: [
+        { name: "13th Gen Intel Core i7-13700K", manufacturer: "GenuineIntel", cores: 16, threads: 24, clockMhz: 3400, socket: "LGA1700", l3CacheKb: 30720 },
+      ],
+      memoryBytes: 32 * gb,
+      memoryUsedBytes: 18 * gb,
+      memoryFreeBytes: 14 * gb,
+      memoryModules: [
+        { slot: "DIMM_A1", capacityBytes: 16 * gb, speedMhz: 4800, manufacturer: "Micron", partNumber: "MTC8C1084S1UC48BA1", memoryType: 34 },
+        { slot: "DIMM_B1", capacityBytes: 16 * gb, speedMhz: 4800, manufacturer: "Micron", partNumber: "MTC8C1084S1UC48BA1", memoryType: 34 },
+      ],
+      disks: [{ name: "C:", model: "System", fileSystem: "NTFS", sizeBytes: 1000 * gb, freeBytes: 250 * gb }],
+      physicalDisks: [{ name: "Samsung SSD 980 PRO 1TB", model: "Samsung SSD 980 PRO 1TB", interfaceType: "NVMe", mediaType: "SSD", sizeBytes: 1000 * gb, deviceId: "\\\\.\\PHYSICALDRIVE0" }],
+      gpus: [{ name: "NVIDIA RTX A4000", adapterRam: 4 * gb, driverVersion: "551.86", videoProcessor: "NVIDIA RTX A4000" }],
+      appx: [{ name: "Microsoft.WindowsTerminal", version: "1.20.11381.0", publisher: "CN=Microsoft", arch: "x64" }],
+      services: [
+        { name: "Spooler", displayName: "Print Spooler", state: "Running", startMode: "Auto", startName: "LocalSystem" },
+        { name: "RemoteRegistry", displayName: "Remote Registry", state: "Stopped", startMode: "Disabled", startName: "NT AUTHORITY\\LocalService" },
+      ],
+      shares: [{ name: "Engineering$", path: "D:\\Engineering", description: "CAD Assets" }],
+      defender: { amServiceEnabled: true, realTimeProtectionEnabled: true, antivirusSignatureVersion: "1.421.11.0", firewallProfiles: "Domain:On Private:On Public:On" },
+      localAdmins: [{ name: "CORP\\Domain Admins", objectClass: "Group", principalSource: "ActiveDirectory" }],
+    })
+  );
+
+  assert.equal(winEnriched.success, true);
+  assert.ok(winEnriched.hardware.some((h) => h.component_type === "cpu" && h.details.cores === 16 && h.details.threads === 24));
+  const ramSummary = winEnriched.hardware.find((h) => h.component_type === "memory" && !h.details.is_module)!;
+  assert.equal(ramSummary.details.used_bytes, 18 * gb);
+  assert.equal(winEnriched.hardware.filter((h) => h.component_type === "memory" && h.details.is_module).length, 2);
+  assert.ok(winEnriched.hardware.some((h) => h.component_type === "disk" && h.details.filesystem === "NTFS" && !h.details.is_physical_drive));
+  assert.ok(winEnriched.hardware.some((h) => h.component_type === "disk" && h.details.is_physical_drive === true));
+  assert.ok(winEnriched.hardware.some((h) => h.component_type === "gpu" && h.name === "NVIDIA RTX A4000"));
+  assert.ok(winEnriched.software.some((s) => s.source_type === "appx" && s.name === "Microsoft.WindowsTerminal"));
+  assert.ok(winEnriched.software.some((s) => s.source_type === "service" && s.version === "Stopped (Disabled)"));
+  assert.ok(winEnriched.artifacts?.some((a) => a.artifact_kind === "security_control" && a.version === "Protected" && !a.is_unmanaged));
+  assert.ok(winEnriched.artifacts?.some((a) => a.artifact_kind === "share" && a.name === "Engineering$" && !a.is_unmanaged));
+  assert.ok(winEnriched.artifacts?.some((a) => a.artifact_kind === "local_admin" && a.name === "CORP\\Domain Admins"));
+
+  // Ensure Patch Simulator ignores DIMM detail rows & physical disk rows via real SQLite persistence
+  const { dir, dbPath } = makeTempDbPath("patch-sim-dimm");
+  try {
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const assetsRepo = new AssetsRepo(db);
+    const networkRepo = new NetworkRepo(db);
+    const auditRepo = new AuditRepo(db);
+    const winAsset = assetsRepo.mergeDiscoveredAsset("10.0.0.50", {
+      hostname: "WS-CAD-04",
+      role: "workstation",
+      os_family: "Windows",
+      os_version: winEnriched.osVersion || "Windows 10",
+      kernel_version: winEnriched.kernelVersion || "",
+      architecture: "64-bit",
+      firmware_version: "2.18.0",
+      manufacturer: "Dell Inc.",
+      model: "Precision 3660",
+      sourceMethod: "WINRM",
+    });
+    auditRepo.replaceHardwareForAsset(winAsset.id, winEnriched.hardware);
+    auditRepo.replaceSoftwareForAsset(winAsset.id, winEnriched.software);
+    auditRepo.replaceArtifactsForAsset(winAsset.id, winEnriched.artifacts || []);
+
+    const simCheck = simulatePatchCompatibility(assetsRepo, networkRepo, auditRepo, {
+      target_scope: "windows",
+      patch_name: "Win11 24H2",
+      min_ram_gb: 36,
+      min_free_disk_gb: 200,
+    });
+    // 32 GB summary RAM should fail >= 36 GB check (would falsely pass as 64 GB if DIMMs were summed!)
+    assert.equal(simCheck.hosts[0].verdict, "blocked");
+    assert.ok(simCheck.hosts[0].blockers.some((b) => /Insufficient RAM: 32\.0 GB/i.test(b)));
+    assert.ok(!simCheck.hosts[0].blockers.some((b) => /Low free disk/i.test(b)));
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 2. WS-Man SOAP XML parser + builder
+  const wsmanOsXml = `<s:Envelope><s:Body><wsen:PullResponse><wsen:Items>
+    <p:Win32_OperatingSystem>
+      <p:Caption>Microsoft Windows Server 2022 Standard</p:Caption>
+      <p:Version>10.0.20348</p:Version>
+      <p:BuildNumber>20348</p:BuildNumber>
+      <p:OSArchitecture>64-bit</p:OSArchitecture>
+      <p:FreePhysicalMemory>4194304</p:FreePhysicalMemory>
+      <p:CSName>DC-01</p:CSName>
+    </p:Win32_OperatingSystem>
+  </wsen:Items></wsen:PullResponse></s:Body></s:Envelope>`;
+  const wsmanCsXml = `<wsen:Items><p:Win32_ComputerSystem>
+    <p:Name>DC-01</p:Name><p:Domain>AD.CORP</p:Domain>
+    <p:Manufacturer>HPE</p:Manufacturer><p:Model>ProLiant DL380 Gen10</p:Model>
+    <p:TotalPhysicalMemory>17179869184</p:TotalPhysicalMemory>
+  </p:Win32_ComputerSystem></wsen:Items>`;
+  const wsmanDiskXml = `<wsen:Items><p:Win32_LogicalDisk>
+    <p:DeviceID>C:</p:DeviceID><p:DriveType>3</p:DriveType><p:FileSystem>NTFS</p:FileSystem>
+    <p:Size>214748364800</p:Size><p:FreeSpace>107374182400</p:FreeSpace><p:VolumeName>OS</p:VolumeName>
+  </p:Win32_LogicalDisk></wsen:Items>`;
+  const wsmanRes = buildAuditFromWsmanMap({
+    Win32_OperatingSystem: parseWsmanXmlItems(wsmanOsXml, "Win32_OperatingSystem"),
+    Win32_ComputerSystem: parseWsmanXmlItems(wsmanCsXml, "Win32_ComputerSystem"),
+    Win32_LogicalDisk: parseWsmanXmlItems(wsmanDiskXml, "Win32_LogicalDisk"),
+  });
+  assert.equal(wsmanRes.hostname, "DC-01");
+  assert.equal(wsmanRes.domainWorkgroup, "AD.CORP");
+  assert.equal(wsmanRes.hardware.find((h) => h.component_type === "memory")?.details.free_bytes, 4194304 * 1024);
+  assert.equal(wsmanRes.hardware.find((h) => h.component_type === "disk")?.details.filesystem, "NTFS");
+
+  // 3. Enriched Linux SSH telemetry parser
+  const linuxEnriched = parseSshAuditOutput(
+    `===HOSTNAME===
+db-prod-01.infra.local
+===OS===
+PRETTY_NAME="Ubuntu 24.04.1 LTS"
+===KERNEL===
+6.8.0-45-generic
+x86_64
+up 24 days, 3 hours
+===CPU===
+Architecture:                    x86_64
+Vendor ID:                       AuthenticAMD
+Model name:                      AMD EPYC 9354P 32-Core Processor
+CPU(s):                          64
+Thread(s) per core:              2
+Core(s) per socket:              32
+Socket(s):                       1
+L3 cache:                        256 MiB
+===MEM===
+Mem: 137438953472 85899345920 17179869184 51539607552
+Swap: 8589934592 1073741824 7516192768
+===MEM_SLOTS===
+Memory Device
+\tSize: 32768 MB
+\tLocator: DIMM_A1
+\tType: DDR5
+\tSpeed: 4800 MT/s
+\tManufacturer: Samsung
+\tSerial Number: SN1001
+\tPart Number: M321R4GA3BB6-CQK
+Memory Device
+\tSize: 32768 MB
+\tLocator: DIMM_B1
+\tType: DDR5
+\tSpeed: 4800 MT/s
+\tManufacturer: Samsung
+\tSerial Number: SN1002
+\tPart Number: M321R4GA3BB6-CQK
+===DISK===
+/dev/nvme0n1p2 ext4 499963174912 145000000000 329463174912 31% /
+/dev/nvme1n1p1 xfs 1999844147200 400000000000 1599844147200 20% /var/lib/postgresql
+===BLKDEV===
+nvme0n1 500107862016 nvme 0 S5GXNG0R Samsung SSD 980 PRO
+===GPU===
+01:00.0 VGA compatible controller [0300]: NVIDIA Corporation AD102GL [L40S]
+===PKG===
+postgresql-16\t16.4-1\tPostgreSQL Global Development Group
+===EXTRA_PKG===
+certbot\t2.11.0\tCanonical Snap
+org.gimp.GIMP\t2.10.38\tflathub
+===SVC===
+postgresql.service loaded active running PostgreSQL RDBMS
+fail2ban.service loaded active exited Ban hosts
+cups.service loaded inactive dead CUPS Scheduler
+===POSTURE===
+FW|Status: active
+MAC|Enforcing
+EXPORT|/srv/nfs|10.0.0.0/24(rw,sync)
+LOCALUSER|ops|/home/ops|/bin/bash`,
+    "ssh-ed25519 AAAAC3"
+  );
+  assert.equal(linuxEnriched.success, true);
+  assert.equal(linuxEnriched.hardware.find((h) => h.component_type === "cpu")?.details.cores, 32);
+  assert.equal(linuxEnriched.hardware.find((h) => h.component_type === "memory" && !h.details.is_module)?.details.swap_total_bytes, 8589934592);
+  assert.equal(linuxEnriched.hardware.filter((h) => h.component_type === "memory" && h.details.is_module).length, 2);
+  assert.ok(linuxEnriched.hardware.some((h) => h.component_type === "disk" && h.details.filesystem === "xfs"));
+  assert.ok(linuxEnriched.hardware.some((h) => h.component_type === "disk" && h.details.is_physical_drive === true));
+  assert.ok(linuxEnriched.hardware.some((h) => h.component_type === "gpu" && h.name.includes("NVIDIA")));
+  assert.ok(linuxEnriched.software.some((s) => s.source_type === "snap" && s.name === "certbot"));
+  assert.ok(linuxEnriched.software.some((s) => s.source_type === "service" && s.name === "cups.service" && s.version === "dead"));
+  assert.ok(linuxEnriched.artifacts?.some((a) => a.artifact_kind === "security_control" && /Host Firewall/i.test(a.name)));
+  assert.ok(linuxEnriched.artifacts?.some((a) => a.artifact_kind === "share" && a.name === "/srv/nfs"));
+  assert.ok(linuxEnriched.artifacts?.some((a) => a.artifact_kind === "local_admin" && a.name === "ops"));
+});
+

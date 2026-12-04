@@ -590,7 +590,7 @@ const KIND_LABELS: Record<CredentialKind, string> = {
   ssh: "SSH",
   snmp_v1v2: "SNMP v1/v2c",
   snmp_v3: "SNMPv3",
-  winrm: "WinRM HTTPS",
+  winrm: "WinRM / CIM",
 };
 
 export const CredentialsStep: React.FC<CredentialsStepProps> = ({
@@ -644,19 +644,39 @@ export const CredentialsStep: React.FC<CredentialsStepProps> = ({
           type="button"
           onClick={() => onCredChange("")}
           className={`text-left p-4 rounded-xl border transition-colors cursor-pointer space-y-1.5 ${
-            selectedCredId === ""
+            selectedCredId === "" || selectedCredId === "__auto__"
               ? "border-cyan-500 dark:border-[#38BDF8] bg-cyan-50/70 dark:bg-[#38BDF8]/10"
               : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/50 dark:bg-[#112654]/45"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
-              Unauthenticated + SNMP Fallback
+              Auto-match Saved Vault Profiles
             </span>
-            <span className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">Default</span>
+            <span className="text-[11px] font-mono text-cyan-700 dark:text-[#38BDF8]">Recommended</span>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
-            Skip authenticated SSH/WinRM collectors and use the fallback SNMP read string below.
+            Automatically match and try saved SNMP, SSH, and WinRM/CIM Vault profiles by host OS and open ports ({credentials.length} saved).
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onCredChange("__none__")}
+          className={`text-left p-4 rounded-xl border transition-colors cursor-pointer space-y-1.5 ${
+            selectedCredId === "__none__"
+              ? "border-cyan-500 dark:border-[#38BDF8] bg-cyan-50/70 dark:bg-[#38BDF8]/10"
+              : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/50 dark:bg-[#112654]/45"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+              None (Unauthenticated Only)
+            </span>
+            <span className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">Skip Vault</span>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+            Skip saved SSH/WinRM/SNMP Vault profiles and only use the fallback SNMP community string below.
           </p>
         </button>
 
@@ -816,7 +836,7 @@ export const ReviewStep: React.FC<ReviewStepProps> = ({
           <dd className="text-slate-900 dark:text-[#F8FAFC] mt-0.5 truncate">
             {selectedCredential
               ? `${selectedCredential.name} (${KIND_LABELS[selectedCredential.kind]})`
-              : "SNMP fallback / Unauthenticated"}
+              : "Auto-match Saved Vault Profiles"}
           </dd>
         </div>
         <div className="sm:col-span-2 lg:col-span-3">

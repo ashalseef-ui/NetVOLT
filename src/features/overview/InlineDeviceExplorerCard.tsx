@@ -7,16 +7,22 @@ import {
   Layers,
   LayoutGrid,
   List,
+  Radar,
   Search,
   Server,
 } from "lucide-react";
-import { Asset, WorkspaceTab } from "../../shared/types/netvolt";
+import { apiFetch } from "../../shared/api/client";
+import { Asset, ScanTask, WorkspaceTab } from "../../shared/types/netvolt";
+import { formatHumanError } from "../../shared/utils/cockpit";
 
 interface InlineDeviceExplorerCardProps {
   assets: Asset[];
+  userRole?: "admin" | "viewer" | null;
   onOpenAssetDrawer: (ipOrId: string) => void;
   onNavigateDevices: (opts: { state?: "all" | "up" | "down"; role?: string }) => void;
   onFocusTopologyAsset?: (asset: Asset) => void;
+  onRefreshAll?: () => Promise<void>;
+  onNotify?: (tone: "success" | "info" | "warning" | "error", title: string, detail?: string) => void;
   onNavigate: (tab: WorkspaceTab) => void;
 }
 
@@ -34,15 +40,59 @@ function formatRelativeSeen(iso: string): string {
 
 export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> = ({
   assets,
+  userRole = "admin",
   onOpenAssetDrawer,
   onNavigateDevices,
   onFocusTopologyAsset,
+  onRefreshAll,
+  onNotify,
 }) => {
+  const isViewer = userRole === "viewer";
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [issuesOnly, setIssuesOnly] = useState(false);
   const [groupByRole, setGroupByRole] = useState(false);
   const [page, setPage] = useState(1);
+  const [scanningIp, setScanningIp] = useState<string | null>(null);
+
+  const handleQuickScan = async (asset: Asset) => {
+    if (isViewer || scanningIp) return;
+    setScanningIp(asset.ip);
+    try {
+      const startRes = await apiFetch<{ scan: ScanTask; credential_profile_name: string | null }>(
+        `/api/devices/${encodeURIComponent(asset.id)}/audit`,
+        { method: "POST", body: JSON.stringify({}) }
+      );
+      onNotify?.(
+        "info",
+        `Scanning ${asset.ip}`,
+        startRes.credential_profile_name || "Auto-matching Vault credentials"
+      );
+      const startedAt = Date.now();
+      const poll = async () => {
+        try {
+          const latest = await apiFetch<ScanTask>(`/api/scan/${encodeURIComponent(startRes.scan.id)}`);
+          if (latest.status === "running" && Date.now() - startedAt < 120_000) {
+            window.setTimeout(() => void poll(), 950);
+            return;
+          }
+          if (onRefreshAll) await onRefreshAll();
+          onNotify?.(
+            latest.status === "completed" ? "success" : "warning",
+            latest.status === "completed" ? `Scan complete (${asset.ip})` : `Scan ${latest.status}`,
+            latest.stage
+          );
+          setScanningIp(null);
+        } catch {
+          setScanningIp(null);
+        }
+      };
+      window.setTimeout(() => void poll(), 950);
+    } catch (err: unknown) {
+      onNotify?.("error", "Scan failed", formatHumanError(err, `Failed to scan ${asset.ip}`));
+      setScanningIp(null);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -203,6 +253,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                   <th className="py-2 px-2 font-medium">Vendor</th>
                   <th className="py-2 px-2 font-medium">OS</th>
                   <th className="py-2 pl-2 text-right font-medium">Last Seen</th>
+                  {!isViewer && <th className="py-2 pl-2 text-right font-medium">Scan</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
@@ -257,6 +308,23 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
                       <td className="py-2 pl-2 text-right font-mono tabular-nums text-slate-500 dark:text-[#64748B] whitespace-nowrap">
                         {formatRelativeSeen(a.last_seen)}
                       </td>
+                      {!isViewer && (
+                        <td className="py-2 pl-2 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={Boolean(scanningIp)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleQuickScan(a);
+                            }}
+                            title="Deep scan endpoint using saved Vault credentials"
+                            aria-label={`Scan ${a.ip}`}
+                            className="p-1 rounded-md text-slate-400 hover:text-cyan-600 dark:hover:text-[#38BDF8] hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer disabled:opacity-40"
+                          >
+                            <Radar className={`w-3.5 h-3.5 ${scanningIp === a.ip ? "animate-spin text-cyan-500" : ""}`} />
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

@@ -32,7 +32,7 @@ import {
 } from "./collectors/udp/udp.collector.js";
 import { UdpDiscoveryInfo } from "./collectors/udp/udp.types.js";
 import { DiscoveryRepo } from "./discovery.repo.js";
-import { inferRoleFromPorts, probeAndAuditHost } from "./host.scanner.js";
+import { inferRoleFromPorts, probeAndAuditHost, ResolvedVaultCredential } from "./host.scanner.js";
 
 export interface StartScanInput {
   targets: string[];
@@ -45,6 +45,7 @@ export interface StartScanInput {
 
 export class ScanCoordinator {
   public events = new EventEmitter();
+  private activeScanIds = new Set<string>();
   private cancelledIds = new Set<string>();
   private pausedIds = new Set<string>();
   private pauseWaiters = new Map<string, Array<() => void>>();
@@ -205,7 +206,9 @@ export class ScanCoordinator {
       .filter((s) => s.status === "running" || s.status === "paused");
     let count = 0;
     for (const scan of active) {
-      this.cancelledIds.add(scan.id);
+      if (this.activeScanIds.has(scan.id)) {
+        this.cancelledIds.add(scan.id);
+      }
       this.pausedIds.delete(scan.id);
       const waiters = this.pauseWaiters.get(scan.id) || [];
       this.pauseWaiters.delete(scan.id);
@@ -228,6 +231,7 @@ export class ScanCoordinator {
     staleAfterScans: number,
     snapshotRetention: number
   ) {
+    this.activeScanIds.add(scan.id);
     try {
       const icmpCap = await checkPingCapability();
       const useTcpFallbackForIcmp = scan.methods.includes("icmp") && !icmpCap.available;
@@ -241,15 +245,64 @@ export class ScanCoordinator {
 
       let credKind: string | null = null;
       let credSecret: CredentialProfileSecret | null = null;
-      if (scan.credential_profile_id) {
+      const candidateCredentials: ResolvedVaultCredential[] = [];
+      const rawCredSelection = scan.credential_profile_id?.trim() || "";
+
+      if (rawCredSelection !== "__none__") {
+        const summaries = this.credentialsRepo.listCredentialSummaries();
+        const tryDecryptSummary = (id: string, nameHint?: string) => {
+          try {
+            const decrypted = this.credentialsRepo.getDecryptedCredential(id);
+            if (decrypted && (decrypted.kind === "ssh" || decrypted.kind === "winrm" || decrypted.kind === "snmp_v1v2" || decrypted.kind === "snmp_v3")) {
+              candidateCredentials.push({
+                id,
+                name: nameHint || id,
+                kind: decrypted.kind,
+                secret: decrypted.secret,
+              });
+              return decrypted;
+            }
+          } catch (err: any) {
+            throw err;
+          }
+          return null;
+        };
+
         try {
-          const decrypted = this.credentialsRepo.getDecryptedCredential(scan.credential_profile_id);
-          if (decrypted) {
-            credKind = decrypted.kind;
-            credSecret = decrypted.secret;
+          if (rawCredSelection && rawCredSelection !== "__auto__") {
+            const summaryMeta = summaries.find((s) => s.id === rawCredSelection);
+            const primary = tryDecryptSummary(rawCredSelection, summaryMeta?.name);
+            if (primary) {
+              credKind = primary.kind;
+              credSecret = primary.secret;
+            }
+            if (scan.methods.includes("snmp")) {
+              for (const s of summaries) {
+                if (s.id === rawCredSelection) continue;
+                if (s.kind === "snmp_v1v2" || s.kind === "snmp_v3") {
+                  tryDecryptSummary(s.id, s.name);
+                }
+              }
+            }
+          } else {
+            for (const s of summaries) {
+              tryDecryptSummary(s.id, s.name);
+            }
+            if (candidateCredentials.length > 0) {
+              credKind = candidateCredentials[0].kind;
+              credSecret = candidateCredentials[0].secret;
+            }
           }
         } catch (err: any) {
           this.logScan(scan, "warn", `Credential decrypt warning: ${err?.message || "Vault locked"}`);
+        }
+
+        if (candidateCredentials.length > 0) {
+          this.logScan(
+            scan,
+            "info",
+            `Loaded ${candidateCredentials.length} encrypted Vault profile(s) for multi-protocol endpoint collection.`
+          );
         }
       }
 
@@ -327,6 +380,7 @@ export class ScanCoordinator {
             rawSnmpCommunity,
             credKind,
             credSecret,
+            candidateCredentials,
             nmapMap,
             kernelArp,
             lanUdpHints,
@@ -455,6 +509,13 @@ export class ScanCoordinator {
       scan.stage = err?.message || "Scan failed unexpectedly";
       this.discoveryRepo.upsertScan(scan);
       this.logScan(scan, "error", scan.stage);
+    } finally {
+      this.activeScanIds.delete(scan.id);
+      this.cancelledIds.delete(scan.id);
+      this.pausedIds.delete(scan.id);
+      const leftoverWaiters = this.pauseWaiters.get(scan.id) || [];
+      this.pauseWaiters.delete(scan.id);
+      for (const resolve of leftoverWaiters) resolve();
     }
   }
 }

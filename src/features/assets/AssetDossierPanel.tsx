@@ -18,6 +18,7 @@ import {
   VlanDefinition,
   WorkspaceTab,
 } from "../../shared/types/netvolt";
+import { EndpointTelemetrySummary } from "./EndpointTelemetrySummary";
 
 export interface AssetDossierData {
   asset: Asset;
@@ -228,7 +229,8 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
               onChange={(e) => setSelectedCredId(e.target.value)}
               className="w-full px-2.5 py-1.5 text-[11px] bg-white dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
             >
-              <option value="">Auto-match Vault Credential</option>
+              <option value="">Auto-match all saved Vault profiles ({credentials.length})</option>
+              <option value="__none__">None (Unauthenticated only)</option>
               {credentials.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.kind})
@@ -384,8 +386,8 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
         )}
 
         {dossierTab === "hardware" && (
-          <div className="space-y-2 max-h-96 overflow-y-auto text-xs">
-            {dossier.hardware.length === 0 ? (
+          <div className="space-y-3 max-h-[28rem] overflow-y-auto text-xs pr-0.5">
+            {dossier.hardware.length === 0 && (!dossier.artifacts || dossier.artifacts.length === 0) ? (
               <div className="p-3.5 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#112654]/40 space-y-2">
                 <div className="font-semibold text-slate-800 dark:text-[#F8FAFC]">
                   {dossier.asset.role === "mobile" || /ios|ipados|android/i.test(dossier.asset.os_family || "")
@@ -418,28 +420,38 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                 )}
               </div>
             ) : (
-              dossier.hardware.map((h) => {
-                const detailParts = Object.entries(h.details || {})
-                  .filter(([, v]) => v !== null && v !== "" && v !== undefined)
-                  .map(([k, v]) => `${k}: ${v}`);
-                return (
-                  <div key={h.id} className="p-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl">
-                    <div className="font-medium text-slate-900 dark:text-[#F8FAFC]">
-                      {h.component_type.toUpperCase()} · {h.name}
+              <>
+                <EndpointTelemetrySummary hardware={dossier.hardware} artifacts={dossier.artifacts} />
+                {dossier.hardware.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#94A3B8]">
+                      Raw Hardware Records ({dossier.hardware.length})
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8] mt-0.5">
-                      {h.capacity_bytes ? `${(h.capacity_bytes / 1024 ** 3).toFixed(2)} GB` : h.model || "N/A"}
-                      {h.manufacturer ? ` · ${h.manufacturer}` : ""}
-                      {h.serial_number ? ` · SN: ${h.serial_number}` : ""}
-                    </div>
-                    {detailParts.length > 0 && (
-                      <div className="text-[11px] font-mono text-slate-400 dark:text-[#64748B] mt-0.5 truncate">
-                        {detailParts.join(" · ")}
-                      </div>
-                    )}
+                    {dossier.hardware.map((h) => {
+                      const detailParts = Object.entries(h.details || {})
+                        .filter(([, v]) => v !== null && v !== "" && v !== undefined && !Array.isArray(v))
+                        .map(([k, v]) => `${k}: ${v}`);
+                      return (
+                        <div key={h.id} className="p-2.5 border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl">
+                          <div className="font-medium text-slate-900 dark:text-[#F8FAFC]">
+                            {h.component_type.toUpperCase()} · {h.name}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8] mt-0.5">
+                            {h.capacity_bytes ? `${(h.capacity_bytes / 1024 ** 3).toFixed(2)} GB` : h.model || "N/A"}
+                            {h.manufacturer ? ` · ${h.manufacturer}` : ""}
+                            {h.serial_number ? ` · SN: ${h.serial_number}` : ""}
+                          </div>
+                          {detailParts.length > 0 && (
+                            <div className="text-[11px] font-mono text-slate-400 dark:text-[#64748B] mt-0.5 truncate">
+                              {detailParts.join(" · ")}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })
+                )}
+              </>
             )}
           </div>
         )}
@@ -494,32 +506,46 @@ export const AssetDossierPanel: React.FC<AssetDossierPanelProps> = ({
                     onChange={(e) => setSwTypeFilter(e.target.value)}
                     className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg"
                   >
-                    <option value="all">All</option>
+                    <option value="all">All ({dossier.software.length})</option>
                     <option value="package">Packages</option>
                     <option value="registry">Registry</option>
+                    <option value="appx">Store / AppX</option>
+                    <option value="snap">Snap / Flatpak</option>
                     <option value="hotfix">Hotfixes</option>
                     <option value="service">Services</option>
                   </select>
                 </div>
                 <div className="space-y-1 max-h-80 overflow-y-auto">
-                  {filteredSoftware.map((s) => (
-                    <div
-                      key={s.id}
-                      className="py-1.5 border-b border-slate-200 dark:border-white/[0.06] flex justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium text-slate-900 dark:text-[#F8FAFC]">{s.name}</div>
-                        {(s.publisher || s.install_date) && (
-                          <div className="text-[11px] text-slate-400 dark:text-[#64748B] truncate">
-                            {[s.publisher, s.install_date].filter(Boolean).join(" · ")}
-                          </div>
-                        )}
+                  {filteredSoftware.map((s) => {
+                    const isSvc = s.source_type === "service";
+                    const isRunning = isSvc && /running/i.test(s.version);
+                    return (
+                      <div
+                        key={s.id}
+                        className="py-1.5 border-b border-slate-200 dark:border-white/[0.06] flex justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-slate-900 dark:text-[#F8FAFC]">{s.name}</div>
+                          {(s.publisher || s.install_date) && (
+                            <div className="text-[11px] text-slate-400 dark:text-[#64748B] truncate">
+                              {[s.publisher, s.install_date].filter(Boolean).join(" · ")}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`font-mono shrink-0 ${
+                            isSvc
+                              ? isRunning
+                                ? "text-emerald-600 dark:text-[#34D399]"
+                                : "text-amber-600 dark:text-[#FBBF24]"
+                              : "text-slate-500 dark:text-[#94A3B8]"
+                          }`}
+                        >
+                          {s.version || s.source_type}
+                        </span>
                       </div>
-                      <span className="font-mono text-slate-500 dark:text-[#94A3B8] shrink-0">
-                        {s.version || s.source_type}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}

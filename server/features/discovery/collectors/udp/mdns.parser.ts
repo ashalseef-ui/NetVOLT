@@ -311,40 +311,47 @@ export async function probeMdnsReverse(ip: string, timeoutMs = 600): Promise<str
   const arpaName = `${[...parts].reverse().join(".")}.in-addr.arpa`;
 
   return new Promise((resolve) => {
-    const sock = dgram.createSocket("udp4");
+    let sock: dgram.Socket | null = null;
     let settled = false;
     const pkt = buildMdnsQueryPacket([arpaName], 12);
+    let timer: NodeJS.Timeout | null = null;
 
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        sock.close();
-        resolve(null);
-      }
-    }, timeoutMs);
-
-    sock.on("error", () => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        sock.close();
-        resolve(null);
-      }
-    });
-
-    sock.on("message", (buf) => {
+    const finish = (result: string | null) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      sock.close();
-
-      const parsed = parseMdnsResponsePacket(buf);
-      if (parsed && parsed.hostnames.length > 0) {
-        return resolve(parsed.hostnames[0]);
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
       }
-      resolve(null);
+      try {
+        sock?.close();
+      } catch {
+        // ignore close error
+      }
+      resolve(result);
+    };
+
+    try {
+      sock = dgram.createSocket("udp4");
+    } catch {
+      return resolve(null);
+    }
+
+    timer = setTimeout(() => finish(null), timeoutMs);
+
+    sock.on("error", () => finish(null));
+
+    sock.on("message", (buf) => {
+      const parsed = parseMdnsResponsePacket(buf);
+      finish(parsed && parsed.hostnames.length > 0 ? parsed.hostnames[0] : null);
     });
 
-    sock.send(pkt, 5353, ip);
+    try {
+      sock.send(pkt, 5353, ip, (err) => {
+        if (err) finish(null);
+      });
+    } catch {
+      finish(null);
+    }
   });
 }

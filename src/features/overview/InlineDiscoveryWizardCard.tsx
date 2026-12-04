@@ -286,7 +286,8 @@ export const InlineDiscoveryWizardCard: React.FC<InlineDiscoveryWizardCardProps>
                     onChange={(e) => setSelectedCredId(e.target.value)}
                     className="w-full px-2 py-1 text-[11px] rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] text-slate-900 dark:text-[#F8FAFC]"
                   >
-                    <option value="">None (Unauth)</option>
+                    <option value="">Auto-match ({credentials.length} saved)</option>
+                    <option value="__none__">None (Unauth)</option>
                     {credentials.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}

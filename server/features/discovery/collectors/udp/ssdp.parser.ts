@@ -171,36 +171,39 @@ export async function runLanSsdpBrowse(
 
 export async function probeSsdp(ip: string, timeoutMs = 650): Promise<UdpDiscoveryInfo | null> {
   return new Promise((resolve) => {
-    const sock = dgram.createSocket("udp4");
+    let sock: dgram.Socket | null = null;
     let settled = false;
+    let timer: NodeJS.Timeout | null = null;
     const msg = Buffer.from(
       `M-SEARCH * HTTP/1.1\r\nHOST: ${ip}:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n`,
       "ascii"
     );
 
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        sock.close();
-        resolve(null);
-      }
-    }, timeoutMs);
-
-    sock.on("error", () => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        sock.close();
-        resolve(null);
-      }
-    });
-
-    sock.on("message", (buf) => {
+    const finish = (res: UdpDiscoveryInfo | null) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      sock.close();
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      try {
+        sock?.close();
+      } catch {
+        // ignore close error
+      }
+      resolve(res);
+    };
 
+    try {
+      sock = dgram.createSocket("udp4");
+    } catch {
+      return resolve(null);
+    }
+
+    timer = setTimeout(() => finish(null), timeoutMs);
+    sock.on("error", () => finish(null));
+
+    sock.on("message", (buf) => {
       const text = buf.toString("utf8");
       const serverMatch = text.match(/^SERVER:\s*(.+)$/im);
       const locMatch = text.match(/^LOCATION:\s*(.+)$/im);
@@ -216,9 +219,15 @@ export async function probeSsdp(ip: string, timeoutMs = 650): Promise<UdpDiscove
       else if (low.includes("idrac") || low.includes("ilo") || low.includes("bmc")) roleHint = "bmc";
       else if (low.includes("siemens") || low.includes("rockwell") || low.includes("schneider")) roleHint = "plc";
 
-      resolve(ssdpServer || ssdpLocation ? { ssdpServer, ssdpLocation, roleHint } : null);
+      finish(ssdpServer || ssdpLocation ? { ssdpServer, ssdpLocation, roleHint } : null);
     });
 
-    sock.send(msg, 1900, ip);
+    try {
+      sock.send(msg, 1900, ip, (err) => {
+        if (err) finish(null);
+      });
+    } catch {
+      finish(null);
+    }
   });
 }

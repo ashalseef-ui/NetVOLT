@@ -103,31 +103,33 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     "DMI",
     "CPU",
     "MEM",
+    "MEM_SLOTS",
     "DISK",
+    "BLKDEV",
+    "GPU",
     "NIC",
     "IP4",
     "ROUTE",
     "NEIGH",
     "VLAN",
     "PKG",
+    "EXTRA_PKG",
     "SVC",
     "SOCKETS",
     "TIMERS",
+    "POSTURE",
     "GHOST",
   ];
-  for (let i = 0; i < markers.length; i++) {
-    const cur = `===${markers[i]}===`;
-    const start = raw.indexOf(cur);
-    if (start === -1) continue;
-    let end = raw.length;
-    for (let j = i + 1; j < markers.length; j++) {
-      const nxt = raw.indexOf(`===${markers[j]}===`, start);
-      if (nxt !== -1) {
-        end = nxt;
-        break;
-      }
-    }
-    sections[markers[i]] = raw.slice(start + cur.length, end).trim();
+  const markerPositions = markers
+    .map((m) => ({ name: m, tag: `===${m}===`, idx: raw.indexOf(`===${m}===`) }))
+    .filter((x) => x.idx !== -1)
+    .sort((a, b) => a.idx - b.idx);
+
+  for (let i = 0; i < markerPositions.length; i++) {
+    const cur = markerPositions[i];
+    const start = cur.idx + cur.tag.length;
+    const end = i + 1 < markerPositions.length ? markerPositions[i + 1].idx : raw.length;
+    sections[cur.name] = raw.slice(start, end).trim();
   }
 
   const hostnameRaw = sections.HOSTNAME
@@ -193,38 +195,156 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
 
   if (sections.CPU) {
     const lines = sections.CPU.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const cpuModelLine = lines[0]?.replace(/^model name\s*:\s*/i, "").trim() || "";
-    const cores = Number(lines[1]) || null;
+    const lscpuMap = new Map<string, string>();
+    for (const l of lines) {
+      const m = l.match(/^([^:]+):\s*(.+)$/);
+      if (m) lscpuMap.set(m[1].trim().toLowerCase(), m[2].trim());
+    }
+    const cpuModelLine =
+      lscpuMap.get("model name") ||
+      lines[0]?.replace(/^model name\s*:\s*/i, "").trim() ||
+      "";
+    const coresLine = lines.find((l) => /^\d+$/.test(l));
+    const sockets = Number(lscpuMap.get("socket(s)") || 1);
+    const coresPerSock = Number(lscpuMap.get("core(s) per socket") || 0);
+    const threadsPerCore = Number(lscpuMap.get("thread(s) per core") || 0);
+    const totalLogical = coresLine ? Number(coresLine) : sockets * coresPerSock * Math.max(1, threadsPerCore);
+    const physCores = coresPerSock > 0 ? sockets * coresPerSock : totalLogical || null;
+    const clockStr = lscpuMap.get("cpu max mhz") || lscpuMap.get("cpu mhz") || "";
+    const clockMhz = clockStr ? Math.round(Number(clockStr)) : null;
+
     if (cpuModelLine && !/^\d+$/.test(cpuModelLine)) {
       hardware.push({
         component_type: "cpu",
         name: sanitizeNetworkText(cpuModelLine, 128),
-        manufacturer: "",
+        manufacturer: sanitizeNetworkText(lscpuMap.get("vendor id") || "", 64),
         model: sanitizeNetworkText(cpuModelLine, 128),
         serial_number: "",
         capacity_bytes: null,
-        details: { cores, architecture: architecture || null },
+        details: {
+          cores: physCores,
+          threads: totalLogical || null,
+          clock_mhz: clockMhz && Number.isFinite(clockMhz) ? clockMhz : null,
+          l3_cache: lscpuMap.get("l3 cache") || null,
+          architecture: architecture || null,
+        },
       });
     }
   }
 
-  const memBytes = Number((sections.MEM || "").trim());
-  if (Number.isFinite(memBytes) && memBytes > 0) {
-    hardware.push({
-      component_type: "memory",
-      name: `System RAM (${(memBytes / 1024 ** 3).toFixed(1)} GB)`,
-      manufacturer: "",
-      model: "Physical Memory",
-      serial_number: "",
-      capacity_bytes: memBytes,
-      details: {},
-    });
+  if (sections.MEM) {
+    const memRaw = sections.MEM.trim();
+    const numericDirect = Number(memRaw);
+    if (Number.isFinite(numericDirect) && numericDirect > 0) {
+      hardware.push({
+        component_type: "memory",
+        name: `System RAM (${(numericDirect / 1024 ** 3).toFixed(1)} GB)`,
+        manufacturer: "",
+        model: "Physical Memory",
+        serial_number: "",
+        capacity_bytes: numericDirect,
+        details: { total_bytes: numericDirect },
+      });
+    } else {
+      const memLine = memRaw.split(/\r?\n/).find((l) => /^Mem:\s+/i.test(l.trim()));
+      const swapLine = memRaw.split(/\r?\n/).find((l) => /^Swap:\s+/i.test(l.trim()));
+      if (memLine) {
+        const cols = memLine.trim().split(/\s+/);
+        const totalB = Number(cols[1]);
+        const usedB = Number(cols[2]);
+        const freeB = Number(cols[3]);
+        const availB = cols[6] ? Number(cols[6]) : freeB;
+        let swapTotalB: number | null = null;
+        let swapUsedB: number | null = null;
+        if (swapLine) {
+          const sCols = swapLine.trim().split(/\s+/);
+          if (Number.isFinite(Number(sCols[1]))) swapTotalB = Number(sCols[1]);
+          if (Number.isFinite(Number(sCols[2]))) swapUsedB = Number(sCols[2]);
+        }
+        if (Number.isFinite(totalB) && totalB > 0) {
+          hardware.push({
+            component_type: "memory",
+            name: `System RAM (${(totalB / 1024 ** 3).toFixed(1)} GB)`,
+            manufacturer: "",
+            model: "Physical Memory",
+            serial_number: "",
+            capacity_bytes: totalB,
+            details: {
+              total_bytes: totalB,
+              used_bytes: Number.isFinite(usedB) ? usedB : null,
+              free_bytes: Number.isFinite(availB) ? availB : Number.isFinite(freeB) ? freeB : null,
+              swap_total_bytes: swapTotalB,
+              swap_used_bytes: swapUsedB,
+            },
+          });
+        }
+      }
+    }
+  }
+
+  if (sections.MEM_SLOTS) {
+    const blocks = sections.MEM_SLOTS.split(/Memory Device\s*\r?\n/i).slice(1);
+    for (const blk of blocks) {
+      const kv = new Map<string, string>();
+      for (const line of blk.split(/\r?\n/)) {
+        const m = line.match(/^\s*([^:]+):\s*(.+)$/);
+        if (m) kv.set(m[1].trim().toLowerCase(), m[2].trim());
+      }
+      const sizeStr = kv.get("size") || "";
+      if (!sizeStr || /no module/i.test(sizeStr)) continue;
+      const sizeMatch = sizeStr.match(/(\d+)\s*(GB|MB)/i);
+      if (!sizeMatch) continue;
+      const bytes =
+        sizeMatch[2].toUpperCase() === "GB"
+          ? Number(sizeMatch[1]) * 1024 ** 3
+          : Number(sizeMatch[1]) * 1024 ** 2;
+      const slot = sanitizeNetworkText(kv.get("locator") || "DIMM", 64);
+      const memType = sanitizeNetworkText(kv.get("type") || "DRAM", 32);
+      const speedMatch = (kv.get("speed") || "").match(/(\d+)/);
+      hardware.push({
+        component_type: "memory",
+        name: `${slot} · ${(bytes / 1024 ** 3).toFixed(0)} GB ${memType}`,
+        manufacturer: sanitizeNetworkText(kv.get("manufacturer") || "", 64),
+        model: sanitizeNetworkText(kv.get("part number") || memType, 128),
+        serial_number: sanitizeNetworkText(kv.get("serial number") || "", 64),
+        capacity_bytes: bytes,
+        details: {
+          is_module: true,
+          slot,
+          speed_mhz: speedMatch ? Number(speedMatch[1]) : null,
+          memory_type: memType,
+        },
+      });
+    }
   }
 
   if (sections.DISK) {
     for (const line of sections.DISK.split(/\r?\n/)) {
       const parts = line.trim().split(/\s+/);
-      if (parts.length >= 6) {
+      // 7-col df -T: fs, fstype, size, used, avail, pct, mount
+      if (parts.length >= 7 && !/^\d+$/.test(parts[1]) && /^\d+$/.test(parts[2])) {
+        const fsType = sanitizeNetworkText(parts[1], 32);
+        const sizeBytes = Number(parts[2]);
+        const usedBytes = Number(parts[3]);
+        const availBytes = Number(parts[4]);
+        const mount = parts.slice(6).join(" ");
+        if (Number.isFinite(sizeBytes) && sizeBytes > 0) {
+          hardware.push({
+            component_type: "disk",
+            name: `${parts[0]} (${mount})`,
+            manufacturer: "",
+            model: mount,
+            serial_number: "",
+            capacity_bytes: sizeBytes,
+            details: {
+              mount,
+              filesystem: fsType,
+              used_bytes: Number.isFinite(usedBytes) ? usedBytes : null,
+              free_bytes: Number.isFinite(availBytes) ? availBytes : null,
+            },
+          });
+        }
+      } else if (parts.length >= 6 && /^\d+$/.test(parts[1])) {
         const sizeBytes = Number(parts[1]);
         const usedBytes = Number(parts[2]);
         const availBytes = Number(parts[3]);
@@ -245,6 +365,52 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
           });
         }
       }
+    }
+  }
+
+  if (sections.BLKDEV) {
+    for (const line of sections.BLKDEV.split(/\r?\n/)) {
+      const m = line.trim().match(/^(\S+)\s+(\d+)\s*(\S*)\s*([01]?)\s*(\S*)\s*(.*)$/);
+      if (!m) continue;
+      const devName = m[1];
+      const sizeBytes = Number(m[2]);
+      if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || devName.startsWith("loop")) continue;
+      const tran = sanitizeNetworkText(m[3] || "", 32);
+      const rota = m[4];
+      const serial = sanitizeNetworkText(m[5] || "", 64);
+      const blkModel = sanitizeNetworkText(m[6] || devName, 128);
+      hardware.push({
+        component_type: "disk",
+        name: blkModel ? `${blkModel} (/dev/${devName})` : `/dev/${devName}`,
+        manufacturer: "",
+        model: blkModel,
+        serial_number: serial,
+        capacity_bytes: sizeBytes,
+        details: {
+          is_physical_drive: true,
+          device_id: `/dev/${devName}`,
+          interface_type: tran || null,
+          media_type: rota === "0" ? "SSD / NVMe" : rota === "1" ? "HDD" : null,
+        },
+      });
+    }
+  }
+
+  if (sections.GPU) {
+    for (const line of sections.GPU.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const cleanName = sanitizeNetworkText(trimmed.replace(/^[0-9a-f:.]+\s+[^:]+:\s*/i, ""), 128);
+      if (!cleanName) continue;
+      hardware.push({
+        component_type: "gpu",
+        name: cleanName,
+        manufacturer: "",
+        model: cleanName,
+        serial_number: "",
+        capacity_bytes: null,
+        details: {},
+      });
     }
   }
 
@@ -519,14 +685,42 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
     }
   }
 
+  if (sections.EXTRA_PKG) {
+    for (const line of sections.EXTRA_PKG.split(/\r?\n/)) {
+      const cols = line.trim().split("\t");
+      if (cols.length >= 2 && cols[0]) {
+        software.push({
+          name: sanitizeNetworkText(cols[0], 180),
+          version: sanitizeNetworkText(cols[1], 128),
+          publisher: sanitizeNetworkText(cols[2] || "Snap / Flatpak", 128),
+          install_date: "",
+          source_type: "snap",
+        });
+      }
+    }
+  }
+
   if (sections.SVC) {
     for (const line of sections.SVC.split(/\r?\n/)) {
-      const svc = sanitizeNetworkText(line, 128);
-      if (svc) {
+      const trimmed = line.trim().replace(/^●\s*/, "");
+      if (!trimmed) continue;
+      const cols = trimmed.split(/\s+/);
+      if (cols.length === 1) {
         software.push({
-          name: svc,
+          name: sanitizeNetworkText(cols[0], 128),
           version: "running",
           publisher: "systemd",
+          install_date: "",
+          source_type: "service",
+        });
+      } else if (cols.length >= 4) {
+        const unit = sanitizeNetworkText(cols[0], 128);
+        const sub = sanitizeNetworkText(cols[3], 32);
+        const desc = cols.slice(4).join(" ");
+        software.push({
+          name: unit,
+          version: sub,
+          publisher: desc ? sanitizeNetworkText(`systemd · ${desc}`, 128) : "systemd",
           install_date: "",
           source_type: "service",
         });
@@ -538,6 +732,71 @@ export function parseSshAuditOutput(raw: string, hostKey?: string): EndpointAudi
 
   const pkgNamesLower = software.map((s) => s.name.toLowerCase());
   const artifacts: NonNullable<EndpointAuditResult["artifacts"]> = [];
+
+  if (sections.POSTURE) {
+    for (const rawLine of sections.POSTURE.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const parts = line.split("|");
+      const kind = parts[0];
+      if (kind === "FW" && parts[1] && parts[1] !== "unavailable") {
+        artifacts.push({
+          artifact_kind: "security_control",
+          name: "Host Firewall (UFW / firewalld)",
+          version: sanitizeNetworkText(parts[1], 64),
+          path: "/etc/ufw",
+          publisher: "Linux Security",
+          trigger_schedule: "Firewall",
+          is_unmanaged: false,
+          details: {},
+        });
+      } else if (kind === "MAC" && parts[1] && parts[1] !== "unavailable") {
+        artifacts.push({
+          artifact_kind: "security_control",
+          name: "SELinux / AppArmor",
+          version: sanitizeNetworkText(parts[1], 64),
+          path: "/etc/selinux",
+          publisher: "Kernel MAC",
+          trigger_schedule: "Mandatory Access Control",
+          is_unmanaged: false,
+          details: {},
+        });
+      } else if (kind === "USER" && parts[1]) {
+        artifacts.push({
+          artifact_kind: "local_admin",
+          name: `${sanitizeNetworkText(parts[1], 64)} (Logged On)`,
+          version: "Active Session",
+          path: sanitizeNetworkText(parts[2] || "", 64),
+          publisher: "Interactive Session",
+          trigger_schedule: sanitizeNetworkText(parts[3] || "", 64),
+          is_unmanaged: false,
+          details: {},
+        });
+      } else if (kind === "LOCALUSER" && parts[1]) {
+        artifacts.push({
+          artifact_kind: "local_admin",
+          name: sanitizeNetworkText(parts[1], 64),
+          version: "Interactive Account",
+          path: sanitizeNetworkText(parts[2] || "", 128),
+          publisher: "/etc/passwd",
+          trigger_schedule: sanitizeNetworkText(parts[3] || "", 64),
+          is_unmanaged: false,
+          details: {},
+        });
+      } else if (kind === "EXPORT" && parts[1]) {
+        artifacts.push({
+          artifact_kind: "share",
+          name: sanitizeNetworkText(parts[1], 180),
+          version: "NFS Export",
+          path: sanitizeNetworkText(parts[1], 260),
+          publisher: "NFS",
+          trigger_schedule: sanitizeNetworkText(parts[2] || "*", 128),
+          is_unmanaged: false,
+          details: {},
+        });
+      }
+    }
+  }
 
   if (sections.TIMERS) {
     for (const rawLine of sections.TIMERS.split(/\r?\n/)) {

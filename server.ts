@@ -17,11 +17,37 @@ async function bootstrap() {
   const { app, db, scheduler } = await createNetVoltApp(config);
   scheduler.start();
 
-  app.listen(config.port, config.bindHost, () => {
+  const server = app.listen(config.port, config.bindHost, () => {
     console.log(
       `NetVOLT listening on http://${config.bindHost}:${config.port} (SQLite: ${db.engine} @ ${config.dbPath})`
     );
   });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    scheduler.stop();
+    server.close(() => {
+      try {
+        db.close();
+      } catch {
+        // ignore close errors
+      }
+      process.exit(0);
+    });
+    setTimeout(() => {
+      try {
+        db.close();
+      } catch {
+        // ignore
+      }
+      process.exit(0);
+    }, 3000).unref();
+  };
+
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 }
 
 bootstrap().catch((err) => {

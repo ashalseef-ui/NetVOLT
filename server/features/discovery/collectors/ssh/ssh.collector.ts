@@ -48,7 +48,7 @@ export async function collectSshAudit(
         hardware: [],
         software: [],
       });
-    }, 12000);
+    }, 30000);
 
     conn.on("ready", () => {
       conn.exec(LINUX_AUDIT_CMD, (err, stream) => {
@@ -113,7 +113,7 @@ export async function collectSshAudit(
       password: secret.password,
       privateKey: secret.privateKey,
       passphrase: secret.passphrase,
-      readyTimeout: 8000,
+      readyTimeout: 10000,
       hostHash: "sha256",
       hostVerifier: (hash: string) => {
         recordedHostKey = `sha256:${hash}`;

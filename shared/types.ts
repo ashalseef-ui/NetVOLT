@@ -262,7 +262,7 @@ export interface SoftwareItem {
   version: string;
   publisher: string;
   install_date: string;
-  source_type: "package" | "hotfix" | "service" | "registry";
+  source_type: "package" | "hotfix" | "service" | "registry" | "appx" | "snap";
   last_seen: string;
 }
 
@@ -308,7 +308,10 @@ export type EndpointArtifactKind =
   | "portable_binary"
   | "scheduled_task"
   | "systemd_timer"
-  | "startup_script";
+  | "startup_script"
+  | "share"
+  | "security_control"
+  | "local_admin";
 
 export interface EndpointArtifact {
   id: string;

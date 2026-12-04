@@ -99,36 +99,43 @@ export function createAssetsRouter(
 
     const { credential_profile_id, methods, snmp_community, ports } = req.body || {};
     const profiles = credentialsRepo.listCredentialSummaries();
-    let chosenCredId: string | null =
-      credential_profile_id ? String(credential_profile_id) : null;
+    const rawCred = typeof credential_profile_id === "string" ? credential_profile_id.trim() : "";
+    const explicitNone = rawCred === "__none__";
+    const explicitProfile =
+      rawCred && rawCred !== "__none__" && rawCred !== "__auto__"
+        ? profiles.find((p) => p.id === rawCred) || null
+        : null;
 
-    if (!chosenCredId && profiles.length > 0) {
-      const osLow = `${asset.os_family} ${asset.os_version}`.toLowerCase();
-      const hasSshPort = asset.open_ports.some((p) => p.port === 22);
-      const hasWinPort = asset.open_ports.some((p) =>
-        [135, 445, 5985, 5986].includes(p.port)
-      );
-      if (osLow.includes("windows") || hasWinPort) {
-        chosenCredId = profiles.find((p) => p.kind === "winrm")?.id ?? null;
-      }
-      if (!chosenCredId && (osLow.includes("linux") || hasSshPort)) {
-        chosenCredId = profiles.find((p) => p.kind === "ssh")?.id ?? null;
-      }
-      if (!chosenCredId) {
-        chosenCredId =
-          profiles.find((p) => p.kind === "ssh" || p.kind === "winrm" || p.kind === "snmp_v3")
-            ?.id ?? profiles[0].id;
-      }
-    }
+    // null tells ScanCoordinator to auto-match and try all saved Vault profiles across SNMP, SSH, WinRM
+    const chosenCredId: string | null = explicitNone
+      ? "__none__"
+      : explicitProfile
+      ? explicitProfile.id
+      : rawCred && rawCred !== "__auto__"
+      ? rawCred
+      : null;
 
-    const chosenProfile = chosenCredId ? profiles.find((p) => p.id === chosenCredId) : null;
-    const defaultMethods: ScanMethod[] = ["icmp", "ports", "udp_discovery", "snmp"];
-    if (chosenProfile?.kind === "ssh") defaultMethods.push("ssh");
-    if (chosenProfile?.kind === "winrm") defaultMethods.push("winrm");
+    const defaultMethods: ScanMethod[] = [
+      "icmp",
+      "ports",
+      "arp",
+      "udp_discovery",
+      "snmp",
+      "ssh",
+      "winrm",
+    ];
 
     const requestedMethods: ScanMethod[] = Array.isArray(methods)
       ? methods.filter((m: any): m is ScanMethod => VALID_SCAN_METHODS.has(m))
       : defaultMethods;
+
+    const credLabel = explicitProfile
+      ? explicitProfile.name
+      : explicitNone
+      ? "Unauthenticated only"
+      : profiles.length > 0
+      ? `Auto-match (${profiles.length} saved)`
+      : null;
 
     try {
       const scan = await scanCoordinator.startScan({
@@ -141,7 +148,7 @@ export function createAssetsRouter(
         credential_profile_id: chosenCredId,
         snmp_community: snmp_community ? String(snmp_community) : "public",
       });
-      res.status(202).json({ scan, credential_profile_name: chosenProfile?.name || null });
+      res.status(202).json({ scan, credential_profile_name: credLabel });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || "Failed to launch single-host audit" });
     }

@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Network,
   PanelRightOpen,
+  Radar,
   Server,
   Table2,
   Trash2,
@@ -16,7 +17,7 @@ import { ConfirmDialog } from "../../shared/components/ConfirmDialog";
 import { EmptyState } from "../../shared/components/EmptyState";
 import { StatusLabel } from "../../shared/components/StatusLabel";
 import { ToastMessage } from "../../shared/components/ToastContainer";
-import { Asset, CredentialSummary, DeviceRole, WorkspaceTab } from "../../shared/types/netvolt";
+import { Asset, CredentialSummary, DeviceRole, ScanTask, WorkspaceTab } from "../../shared/types/netvolt";
 import {
   SavedFilterPreset,
   deleteSavedFilterPreset,
@@ -94,6 +95,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const [editNotes, setEditNotes] = useState("");
   const [editTags, setEditTags] = useState("");
   const [saving, setSaving] = useState(false);
+  const [quickScanningIp, setQuickScanningIp] = useState<string | null>(null);
 
   const isViewer = userRole === "viewer";
   const recentAssets = useMemo(() => getRecentAssets(), [selectedIp, assets.length]);
@@ -245,6 +247,51 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       const msg = formatHumanError(err, `Failed to remove asset ${ip}`);
       setActionError(msg);
       onNotify?.({ tone: "error", title: "Remove failed", detail: msg });
+    }
+  };
+
+  const handleQuickAudit = async (asset: Asset) => {
+    if (isViewer || quickScanningIp) return;
+    setQuickScanningIp(asset.ip);
+    setSelectedIp(asset.ip);
+    try {
+      const startRes = await apiFetch<{ scan: ScanTask; credential_profile_name: string | null }>(
+        `/api/devices/${encodeURIComponent(asset.id)}/audit`,
+        { method: "POST", body: JSON.stringify({}) }
+      );
+      onNotify?.({
+        tone: "info",
+        title: `Endpoint scan started (${asset.ip})`,
+        detail: startRes.credential_profile_name || "Using saved Vault profiles",
+      });
+      const startedAt = Date.now();
+      const poll = async () => {
+        try {
+          const latest = await apiFetch<ScanTask>(`/api/scan/${encodeURIComponent(startRes.scan.id)}`);
+          if (latest.status === "running" && Date.now() - startedAt < 120_000) {
+            window.setTimeout(() => void poll(), 950);
+            return;
+          }
+          await onRefresh();
+          const freshDossier = await apiFetch<AssetDossierData>(
+            `/api/assets/${encodeURIComponent(asset.ip)}/dossier`
+          ).catch(() => null);
+          if (freshDossier) setDossier(freshDossier);
+          onNotify?.({
+            tone: latest.status === "completed" ? "success" : "warning",
+            title: latest.status === "completed" ? `Scan complete (${asset.ip})` : `Scan ${latest.status}`,
+            detail: latest.stage,
+          });
+          setQuickScanningIp(null);
+        } catch {
+          setQuickScanningIp(null);
+        }
+      };
+      window.setTimeout(() => void poll(), 950);
+    } catch (err: unknown) {
+      const msg = formatHumanError(err, `Failed to scan ${asset.ip}`);
+      onNotify?.({ tone: "error", title: "Scan failed", detail: msg });
+      setQuickScanningIp(null);
     }
   };
 
@@ -639,6 +686,21 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {!isViewer && (
+                            <button
+                              type="button"
+                              disabled={Boolean(quickScanningIp)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleQuickAudit(a);
+                              }}
+                              title="Scan endpoint using saved Vault credentials"
+                              aria-label={`Scan ${a.ip}`}
+                              className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-[#38BDF8] cursor-pointer disabled:opacity-40"
+                            >
+                              <Radar className={`w-3.5 h-3.5 ${quickScanningIp === a.ip ? "animate-spin text-cyan-500" : ""}`} />
+                            </button>
+                          )}
                           {onOpenAssetDrawer && (
                             <button
                               type="button"
@@ -718,18 +780,33 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                     <span className="text-slate-500 dark:text-[#94A3B8]">
                       {a.open_ports.length} open port(s)
                     </span>
-                    {onOpenAssetDrawer && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenAssetDrawer(a.ip);
-                        }}
-                        className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
-                      >
-                        Drawer →
-                      </button>
-                    )}
+                    <div className="inline-flex items-center gap-2.5">
+                      {!isViewer && (
+                        <button
+                          type="button"
+                          disabled={Boolean(quickScanningIp)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleQuickAudit(a);
+                          }}
+                          className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer disabled:opacity-40"
+                        >
+                          {quickScanningIp === a.ip ? "Scanning..." : "Scan"}
+                        </button>
+                      )}
+                      {onOpenAssetDrawer && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenAssetDrawer(a.ip);
+                          }}
+                          className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
+                        >
+                          Drawer →
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

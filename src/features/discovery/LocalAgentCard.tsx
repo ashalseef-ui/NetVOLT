@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { PYTHON_LOCAL_AGENT_SCRIPT } from "../../../shared/agentScript";
 import { apiFetch, downloadTextFile } from "../../shared/api/client";
 
@@ -22,6 +22,18 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
   const [agentToken, setAgentToken] = useState("");
   const [agentStatus, setAgentStatus] = useState<any>(null);
   const [agentScan, setAgentScan] = useState<any>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const clearPollTimer = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearPollTimer();
+  }, []);
 
   const authHeaders = (): Record<string, string> =>
     agentToken.trim() ? { "X-NetVOLT-Token": agentToken.trim() } : {};
@@ -47,6 +59,7 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
 
   const runLocalAgentScan = async () => {
     onError(null);
+    clearPollTimer();
     try {
       const targets = targetInput.split(",").map((s) => s.trim()).filter(Boolean);
       const r = await fetch("http://127.0.0.1:8765/scan", {
@@ -68,24 +81,35 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
         return;
       }
       setAgentScan(job);
-      const timer = setInterval(async () => {
-        const sr = await fetch(`http://127.0.0.1:8765/scan/${job.id}`, {
-          headers: authHeaders(),
-        });
-        const sd = await sr.json();
-        setAgentScan(sd);
-        if (sd.status !== "running") {
-          clearInterval(timer);
-          if (Array.isArray(sd.devices) && sd.devices.length > 0) {
-            await apiFetch("/api/devices/import", {
-              method: "POST",
-              body: JSON.stringify({ devices: sd.devices, scan: sd }),
-            });
-            await onRefreshAll();
+      pollTimerRef.current = window.setInterval(async () => {
+        try {
+          const sr = await fetch(`http://127.0.0.1:8765/scan/${encodeURIComponent(job.id)}`, {
+            headers: authHeaders(),
+          });
+          const sd = await sr.json().catch(() => ({}));
+          if (!sr.ok) {
+            clearPollTimer();
+            onError(sd.error || `Local Agent polling failed (${sr.status})`);
+            return;
           }
+          setAgentScan(sd);
+          if (sd.status !== "running") {
+            clearPollTimer();
+            if (Array.isArray(sd.devices) && sd.devices.length > 0) {
+              await apiFetch("/api/devices/import", {
+                method: "POST",
+                body: JSON.stringify({ devices: sd.devices, scan: sd }),
+              });
+              await onRefreshAll();
+            }
+          }
+        } catch (err: any) {
+          clearPollTimer();
+          onError(err?.message || "Lost connection while polling Local Agent");
         }
       }, 900);
     } catch (err: any) {
+      clearPollTimer();
       onError(err?.message || "Failed to contact Local Agent");
     }
   };

@@ -18,6 +18,7 @@ import argparse
 import concurrent.futures
 import datetime
 import hmac
+import html as html_mod
 import ipaddress
 import json
 import os
@@ -686,10 +687,10 @@ class AgentHandler(BaseHTTPRequestHandler):
 <body>
   <div class="card">
     <h1>NetVOLT Local Agent is running</h1>
-    <p>Local IP: <strong>{local_ip}</strong> &middot; Suggested Subnet: <strong>{suggested}</strong> &middot; Host: <strong>{socket.gethostname()}</strong></p>
+    <p>Local IP: <strong>{html_mod.escape(local_ip)}</strong> &middot; Suggested Subnet: <strong>{html_mod.escape(suggested)}</strong> &middot; Host: <strong>{html_mod.escape(socket.gethostname())}</strong></p>
     <p>Return to your NetVOLT web tab, paste your Agent Token, and run a local LAN scan. You can also run a quick local scan directly below:</p>
     <div class="row">
-      <input id="target" value="{suggested}" placeholder="Enter target CIDR or IP" />
+      <input id="target" value="{html_mod.escape(suggested, quote=True)}" placeholder="Enter target CIDR or IP" />
       <button onclick="runScan()">Scan Local Network</button>
       <button id="dlBtn" style="display:none;background:#1e293b" onclick="downloadJson()">Download scan.json</button>
     </div>
@@ -721,15 +722,35 @@ class AgentHandler(BaseHTTPRequestHandler):
         return;
       }}
       const poll = setInterval(async () => {{
-        const r = await fetch('/scan/' + job.id, {{ headers: {{ 'X-NetVOLT-Token': AGENT_TOKEN }} }});
-        const s = await r.json();
-        st.textContent = s.progress + '% - ' + s.stage;
-        if (s.status !== 'running') {{
+        try {{
+          const r = await fetch('/scan/' + encodeURIComponent(job.id), {{ headers: {{ 'X-NetVOLT-Token': AGENT_TOKEN }} }});
+          const s = await r.json();
+          if (!r.ok) {{
+            clearInterval(poll);
+            st.textContent = s.error || 'Polling failed';
+            return;
+          }}
+          st.textContent = s.progress + '% - ' + s.stage;
+          if (s.status !== 'running') {{
+            clearInterval(poll);
+            lastDevices = s.devices || [];
+            tbl.style.display = lastDevices.length ? 'table' : 'none';
+            dl.style.display = lastDevices.length ? 'inline-block' : 'none';
+            tbody.replaceChildren();
+            for (const d of lastDevices) {{
+              const tr = document.createElement('tr');
+              const portsText = (d.open_ports || []).map(p => p.port + '/' + p.name).join(', ');
+              for (const val of [d.ip, d.hostname, d.mac, d.vendor, portsText]) {{
+                const td = document.createElement('td');
+                td.textContent = val == null ? '' : String(val);
+                tr.appendChild(td);
+              }}
+              tbody.appendChild(tr);
+            }}
+          }}
+        }} catch (err) {{
           clearInterval(poll);
-          lastDevices = s.devices || [];
-          tbl.style.display = lastDevices.length ? 'table' : 'none';
-          dl.style.display = lastDevices.length ? 'inline-block' : 'none';
-          tbody.innerHTML = lastDevices.map(d => '<tr><td>' + d.ip + '</td><td>' + d.hostname + '</td><td>' + d.mac + '</td><td>' + d.vendor + '</td><td>' + (d.open_ports || []).map(p => p.port + '/' + p.name).join(', ') + '</td></tr>').join('');
+          st.textContent = (err && err.message) ? err.message : 'Lost connection to agent';
         }}
       }}, 800);
     }}

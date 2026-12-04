@@ -42,6 +42,7 @@ import {
   VlanDefinition,
 } from "../../shared/types/netvolt";
 import { formatHumanError, recordRecentAsset } from "../../shared/utils/cockpit";
+import { EndpointTelemetrySummary } from "./EndpointTelemetrySummary";
 
 interface AssetDossierPayload {
   asset: Asset;
@@ -137,6 +138,8 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   const [togglingTrust, setTogglingTrust] = useState(false);
   const [noteFeedback, setNoteFeedback] = useState<string | null>(null);
   const [selectedCredId, setSelectedCredId] = useState("");
+  const [swQuery, setSwQuery] = useState("");
+  const [swKindFilter, setSwKindFilter] = useState("all");
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
   const [scanTone, setScanTone] = useState<"info" | "error">("info");
@@ -227,6 +230,26 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
       inbound: depEdges.filter((e) => e.target_asset_id === id),
     };
   }, [depEdges, dossier]);
+
+  const filteredDrawerSoftware = useMemo(() => {
+    if (!dossier) return [];
+    const q = swQuery.trim().toLowerCase();
+    return dossier.software.filter((sw) => {
+      if (swKindFilter !== "all") {
+        if (swKindFilter === "apps") {
+          if (!["registry", "package", "appx", "snap"].includes(sw.source_type)) return false;
+        } else if (sw.source_type !== swKindFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
+        sw.name.toLowerCase().includes(q) ||
+        sw.version.toLowerCase().includes(q) ||
+        sw.publisher.toLowerCase().includes(q)
+      );
+    });
+  }, [dossier, swQuery, swKindFilter]);
 
   if (!assetIpOrId) return null;
 
@@ -531,7 +554,8 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 onChange={(e) => setSelectedCredId(e.target.value)}
                 className="flex-1 min-w-0 px-2.5 py-1 text-[11px] bg-white dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-md text-slate-800 dark:text-[#E2E8F0]"
               >
-                <option value="">Auto-match encrypted vault profile</option>
+                <option value="">Auto-match all saved Vault profiles ({credentials.length})</option>
+                <option value="__none__">None (Unauthenticated only)</option>
                 {credentials.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.kind})
@@ -675,25 +699,34 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 </dl>
               </div>
 
-              {dossier.hardware.length > 0 ? (
-                <div className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 p-4 space-y-2 text-xs">
-                  <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
-                    Hardware Components ({dossier.hardware.length})
-                  </div>
-                  <div className="space-y-1.5">
-                    {dossier.hardware.slice(0, 8).map((hw) => (
-                      <div key={hw.id} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-medium text-slate-800 dark:text-[#E2E8F0] truncate">
-                          [{hw.component_type.toUpperCase()}] {hw.name || hw.model}
-                        </span>
-                        <span className="font-mono text-slate-500 dark:text-[#94A3B8] shrink-0">
-                          {hw.capacity_bytes
-                            ? `${Math.round(hw.capacity_bytes / (1024 * 1024 * 1024))} GB`
-                            : hw.serial_number || hw.manufacturer || "N/A"}
-                        </span>
+              {dossier.hardware.length > 0 || (dossier.artifacts && dossier.artifacts.length > 0) ? (
+                <div className="space-y-3">
+                  <EndpointTelemetrySummary
+                    hardware={dossier.hardware}
+                    artifacts={dossier.artifacts}
+                    compact
+                  />
+                  {dossier.hardware.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 p-4 space-y-2 text-xs">
+                      <div className="font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                        All Hardware Inventory ({dossier.hardware.length})
                       </div>
-                    ))}
-                  </div>
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                        {dossier.hardware.map((hw) => (
+                          <div key={hw.id} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-medium text-slate-800 dark:text-[#E2E8F0] truncate">
+                              [{hw.component_type.toUpperCase()}] {hw.name || hw.model}
+                            </span>
+                            <span className="font-mono text-slate-500 dark:text-[#94A3B8] shrink-0">
+                              {hw.capacity_bytes
+                                ? `${(hw.capacity_bytes / 1024 ** 3).toFixed(1)} GB`
+                                : hw.serial_number || hw.manufacturer || "N/A"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-slate-200 dark:border-white/[0.12] bg-slate-50/50 dark:bg-[#112654]/40 p-3.5 text-xs space-y-1.5">
@@ -1048,24 +1081,72 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               </div>
 
               {dossier.software.length > 0 ? (
-                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
-                    Installed Software Packages ({dossier.software.length})
+                <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-[#38BDF8]/[0.16]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
+                      Software, Hotfixes &amp; Services ({filteredDrawerSoftware.length} / {dossier.software.length})
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    {dossier.software.slice(0, 18).map((sw) => (
-                      <div
-                        key={sw.id}
-                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="font-medium text-slate-800 dark:text-[#E2E8F0] truncate">
-                          {sw.name}
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-500 dark:text-[#94A3B8] shrink-0">
-                          {sw.version || "N/A"}
-                        </span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={swQuery}
+                      onChange={(e) => setSwQuery(e.target.value)}
+                      placeholder="Filter name, version, publisher..."
+                      className="flex-1 min-w-0 px-2.5 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                    />
+                    <select
+                      aria-label="Filter drawer software category"
+                      value={swKindFilter}
+                      onChange={(e) => setSwKindFilter(e.target.value)}
+                      className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
+                    >
+                      <option value="all">All</option>
+                      <option value="apps">Apps &amp; Packages</option>
+                      <option value="appx">Store / AppX</option>
+                      <option value="snap">Snap / Flatpak</option>
+                      <option value="service">Services</option>
+                      <option value="hotfix">Hotfixes / KBs</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                    {filteredDrawerSoftware.slice(0, 150).map((sw) => {
+                      const isSvc = sw.source_type === "service";
+                      const isRunning = isSvc && /running/i.test(sw.version);
+                      return (
+                        <div
+                          key={sw.id}
+                          className="px-3 py-2 rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/60 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-slate-800 dark:text-[#E2E8F0] truncate">
+                              {sw.name}
+                            </div>
+                            {(sw.publisher || sw.install_date) && (
+                              <div className="text-[10px] text-slate-500 dark:text-[#64748B] truncate">
+                                {[sw.publisher, sw.install_date].filter(Boolean).join(" · ")}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className={`font-mono text-[11px] shrink-0 ${
+                              isSvc
+                                ? isRunning
+                                  ? "text-emerald-600 dark:text-[#34D399]"
+                                  : "text-amber-600 dark:text-[#FBBF24]"
+                                : "text-slate-500 dark:text-[#94A3B8]"
+                            }`}
+                          >
+                            {sw.version || sw.source_type}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {filteredDrawerSoftware.length > 150 && (
+                      <div className="text-[11px] text-center text-slate-500 dark:text-[#64748B] pt-1">
+                        Showing first 150 matches. Refine filter or open Full Asset view to inspect all {filteredDrawerSoftware.length}.
                       </div>
-                    ))}
+                    )}
                   </div>
                 </div>
               ) : (

@@ -164,19 +164,48 @@ export function createDiscoveryRouter(
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders?.();
 
-    const onScan = (scan: any) => {
-      res.write(`event: scan\ndata: ${JSON.stringify(scan)}\n\n`);
+    let closed = false;
+    let keepAlive: NodeJS.Timeout | null = null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (keepAlive) {
+        clearInterval(keepAlive);
+        keepAlive = null;
+      }
+      coordinator.events.off("scan", onScan);
     };
+
+    const onScan = (scan: any) => {
+      if (closed || res.writableEnded || res.destroyed) {
+        cleanup();
+        return;
+      }
+      try {
+        res.write(`event: scan\ndata: ${JSON.stringify(scan)}\n\n`);
+      } catch {
+        cleanup();
+      }
+    };
+
     coordinator.events.on("scan", onScan);
 
-    const keepAlive = setInterval(() => {
-      res.write(": ping\n\n");
+    keepAlive = setInterval(() => {
+      if (closed || res.writableEnded || res.destroyed) {
+        cleanup();
+        return;
+      }
+      try {
+        res.write(": ping\n\n");
+      } catch {
+        cleanup();
+      }
     }, 15000);
 
-    req.on("close", () => {
-      clearInterval(keepAlive);
-      coordinator.events.off("scan", onScan);
-    });
+    req.on("close", cleanup);
+    res.on("close", cleanup);
+    res.on("error", cleanup);
   });
 
   router.get("/scans", (_req, res) => {

@@ -4,8 +4,30 @@ import { UdpDiscoveryInfo } from "./udp.types.js";
 
 export async function probeNetBios(ip: string, timeoutMs = 700): Promise<UdpDiscoveryInfo | null> {
   return new Promise((resolve) => {
-    const sock = dgram.createSocket("udp4");
+    let sock: dgram.Socket | null = null;
     let settled = false;
+    let timer: NodeJS.Timeout | null = null;
+
+    const finish = (res: UdpDiscoveryInfo | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      try {
+        sock?.close();
+      } catch {
+        // ignore close error
+      }
+      resolve(res);
+    };
+
+    try {
+      sock = dgram.createSocket("udp4");
+    } catch {
+      return resolve(null);
+    }
 
     const txId = Math.floor(Math.random() * 0xffff);
     const packet = Buffer.from([
@@ -21,30 +43,12 @@ export async function probeNetBios(ip: string, timeoutMs = 700): Promise<UdpDisc
       0x00, 0x01,
     ]);
 
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        sock.close();
-        resolve(null);
-      }
-    }, timeoutMs);
-
-    sock.on("error", () => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        sock.close();
-        resolve(null);
-      }
-    });
+    timer = setTimeout(() => finish(null), timeoutMs);
+    sock.on("error", () => finish(null));
 
     sock.on("message", (msg) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      sock.close();
       try {
-        if (msg.length < 58) return resolve(null);
+        if (msg.length < 58) return finish(null);
         const numNames = msg[56];
         let offset = 57;
         let machineName: string | undefined;
@@ -75,17 +79,23 @@ export async function probeNetBios(ip: string, timeoutMs = 700): Promise<UdpDisc
           }
         }
 
-        if (!machineName && !mac) return resolve(null);
-        resolve({
+        if (!machineName && !mac) return finish(null);
+        finish({
           netbiosName: machineName,
           netbiosWorkgroup: workgroup,
           mac,
         });
       } catch {
-        resolve(null);
+        finish(null);
       }
     });
 
-    sock.send(packet, 137, ip);
+    try {
+      sock.send(packet, 137, ip, (err) => {
+        if (err) finish(null);
+      });
+    } catch {
+      finish(null);
+    }
   });
 }

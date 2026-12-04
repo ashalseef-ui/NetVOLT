@@ -129,6 +129,10 @@ export const GhostSoftwarePanel: React.FC<GhostSoftwarePanelProps> = ({
                 <option value="portable_binary">Portable Binaries</option>
                 <option value="scheduled_task">Scheduled Tasks</option>
                 <option value="systemd_timer">Systemd Timers</option>
+                <option value="startup_script">Startup Scripts</option>
+                <option value="share">SMB / NFS Shares</option>
+                <option value="security_control">Security Posture</option>
+                <option value="local_admin">Local Admins</option>
               </select>
               <input
                 type="text"

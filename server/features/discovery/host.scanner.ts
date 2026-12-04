@@ -27,6 +27,13 @@ import {
 import { UdpDiscoveryInfo } from "./collectors/udp/udp.types.js";
 import { collectWindowsAudit } from "./collectors/winrm/winrm.collector.js";
 
+export interface ResolvedVaultCredential {
+  id: string;
+  name: string;
+  kind: "snmp_v1v2" | "snmp_v3" | "ssh" | "winrm";
+  secret: CredentialProfileSecret;
+}
+
 export interface HostScanContext {
   scan: ScanTask;
   useTcpFallbackForIcmp: boolean;
@@ -34,6 +41,7 @@ export interface HostScanContext {
   rawSnmpCommunity: string;
   credKind: string | null;
   credSecret: CredentialProfileSecret | null;
+  candidateCredentials?: ResolvedVaultCredential[];
   nmapMap: Map<string, { hostname?: string; mac?: string; vendor?: string; ports: OpenPort[] }>;
   kernelArp: Map<string, { ip: string; mac: string; interfaceName?: string }>;
   lanUdpHints?: Map<string, UdpDiscoveryInfo>;
@@ -51,13 +59,64 @@ export interface HostScanOutcome {
   snmpResult?: { asset: Asset; walk: SnmpWalkResult };
 }
 
-const DEFAULT_FALLBACK_PORTS = [22, 80, 443, 445, 3389, 5555, 5985, 8008, 8080, 62078];
+const DEFAULT_FALLBACK_PORTS = [22, 80, 135, 139, 443, 445, 3389, 5555, 5985, 5986, 8008, 8080, 62078];
+
+export function selectOrderedCredentialsForHost(
+  ctx: Pick<HostScanContext, "credKind" | "credSecret" | "candidateCredentials">,
+  openPorts: OpenPort[],
+  osHint?: string
+): ResolvedVaultCredential[] {
+  const list: ResolvedVaultCredential[] = [];
+  const seen = new Set<string>();
+
+  if (ctx.candidateCredentials && ctx.candidateCredentials.length > 0) {
+    for (const c of ctx.candidateCredentials) {
+      if (!seen.has(c.id)) {
+        seen.add(c.id);
+        list.push(c);
+      }
+    }
+  } else if (ctx.credKind && ctx.credSecret) {
+    list.push({
+      id: "bound-profile",
+      name: "Selected Profile",
+      kind: ctx.credKind as ResolvedVaultCredential["kind"],
+      secret: ctx.credSecret,
+    });
+  }
+
+  const osLow = (osHint || "").toLowerCase();
+  const hasWinPort = openPorts.some((p) => [135, 139, 445, 3389, 5985, 5986].includes(p.port));
+  const hasSshPort = openPorts.some((p) => p.port === 22);
+  const preferWin = osLow.includes("windows") || (hasWinPort && !hasSshPort);
+  const preferHttpsWinrm = openPorts.some((p) => p.port === 5986);
+
+  return [...list].sort((a, b) => {
+    const score = (c: ResolvedVaultCredential): number => {
+      if (c.kind === "winrm") {
+        let s = preferWin ? 30 : 10;
+        if (preferHttpsWinrm && c.secret.useHttps) s += 5;
+        return s;
+      }
+      if (c.kind === "ssh") {
+        return hasSshPort || (!preferWin && (osLow.includes("linux") || osLow.includes("mac") || osLow.includes("bsd")))
+          ? 28
+          : 12;
+      }
+      if (c.kind === "snmp_v3") return 22;
+      if (c.kind === "snmp_v1v2") return 20;
+      return 0;
+    };
+    return score(b) - score(a);
+  });
+}
 
 export async function probeAndAuditHost(
   ip: string,
   ctx: HostScanContext
 ): Promise<HostScanOutcome> {
   const { scan } = ctx;
+  const existingAsset = ctx.assetsRepo.getByIp(ip);
   let alive = false;
   let latencyMs: number | null = null;
   let hostname: string | undefined;
@@ -92,7 +151,7 @@ export async function probeAndAuditHost(
   const [pRes, tcpRes, udpPair] = await Promise.all([
     runIcmp ? pingHost(ip, 1) : Promise.resolve(null),
     runTcp
-      ? scanTcpPorts(ip, effectivePorts, Math.min(effectivePorts.length, 10), 850)
+      ? scanTcpPorts(ip, effectivePorts, Math.min(effectivePorts.length, 12), 850)
       : Promise.resolve([]),
     runUdp
       ? Promise.all([runUdpDiscoveryProbes(ip), probeIndustrialUdp(ip)])
@@ -246,20 +305,56 @@ export async function probeAndAuditHost(
     }
   }
 
+  const combinedPorts = openPorts.length > 0 ? openPorts : existingAsset?.open_ports || [];
+  const osHint = `${osFamily || ""} ${osVersion || ""} ${existingAsset?.os_family || ""} ${existingAsset?.os_version || ""}`.trim();
+  const orderedCreds = selectOrderedCredentialsForHost(ctx, combinedPorts, osHint);
+
   let snmpWalk: SnmpWalkResult | null = null;
   if (scan.methods.includes("snmp")) {
-    const useV3 = ctx.credKind === "snmp_v3" && ctx.credSecret;
-    const community =
-      ctx.credKind === "snmp_v1v2" && ctx.credSecret?.community
-        ? ctx.credSecret.community
-        : ctx.rawSnmpCommunity || "public";
-    snmpWalk = await walkSnmpDevice(ip, {
-      version: useV3 ? "3" : "2c",
-      community,
-      v3: useV3 ? ctx.credSecret! : undefined,
-      deepWalk: true,
-    });
-    if (snmpWalk.reachable) {
+    const snmpCreds = orderedCreds.filter((c) => c.kind === "snmp_v3" || c.kind === "snmp_v1v2");
+    const triedCommunities = new Set<string>();
+    let usedV3 = false;
+
+    for (const c of snmpCreds) {
+      if (c.kind === "snmp_v1v2") {
+        const comm = c.secret.community?.trim() || "public";
+        if (triedCommunities.has(comm)) continue;
+        triedCommunities.add(comm);
+        const attempt = await walkSnmpDevice(ip, { version: "2c", community: comm, deepWalk: true });
+        if (attempt.reachable) {
+          snmpWalk = attempt;
+          usedV3 = false;
+          ctx.onLog("info", `SNMPv2c succeeded on ${ip} using Vault profile "${c.name}".`);
+          break;
+        }
+      } else {
+        const attempt = await walkSnmpDevice(ip, {
+          version: "3",
+          community: "public",
+          v3: c.secret,
+          deepWalk: true,
+        });
+        if (attempt.reachable) {
+          snmpWalk = attempt;
+          usedV3 = true;
+          ctx.onLog("info", `SNMPv3 succeeded on ${ip} using Vault profile "${c.name}".`);
+          break;
+        }
+      }
+    }
+
+    if (!snmpWalk?.reachable) {
+      const fallbackComm = ctx.rawSnmpCommunity?.trim() || "public";
+      if (!triedCommunities.has(fallbackComm)) {
+        snmpWalk = await walkSnmpDevice(ip, {
+          version: "2c",
+          community: fallbackComm,
+          deepWalk: true,
+        });
+      }
+    }
+
+    if (snmpWalk?.reachable) {
       alive = true;
       hostname = hostname || snmpWalk.system.sysName;
       manufacturer = snmpWalk.manufacturer || manufacturer;
@@ -273,7 +368,7 @@ export async function probeAndAuditHost(
         industrialRecords.push(...snmpWalk.industrialRecords);
       }
       role = snmpWalk.inferredRole !== "unknown" ? snmpWalk.inferredRole : role;
-      sources.push(useV3 ? "snmpv3" : "snmp");
+      sources.push(usedV3 ? "snmpv3" : "snmp");
     }
   }
 
@@ -379,49 +474,81 @@ export async function probeAndAuditHost(
   }
 
   const hasPort22 = openPorts.some((p) => p.port === 22);
+  const sshPortScanned = runTcp && effectivePorts.includes(22);
   const hasWinPort = openPorts.some(
     (p) => p.port === 5985 || p.port === 5986 || p.port === 445 || p.port === 135
   );
-  let auditRes: EndpointAuditResult | null = null;
+  const winPortScanned =
+    runTcp && [5985, 5986, 445, 135].some((p) => effectivePorts.includes(p));
+  const looksWindows = `${osHint} ${asset.os_family} ${asset.os_version}`
+    .toLowerCase()
+    .includes("windows");
+
+  const sshCreds = orderedCreds.filter((c) => c.kind === "ssh");
+  const winrmCreds = orderedCreds.filter((c) => c.kind === "winrm");
+  const auditResults: EndpointAuditResult[] = [];
 
   if (
     scan.methods.includes("ssh") &&
-    ctx.credKind === "ssh" &&
-    ctx.credSecret &&
-    (hasPort22 || openPorts.length === 0)
+    sshCreds.length > 0 &&
+    (hasPort22 || !sshPortScanned)
   ) {
-    auditRes = await collectSshAudit(ip, ctx.credSecret, asset.ssh_host_key);
-    if (auditRes.sshHostKeyStatus === "first_seen" && auditRes.sshHostKey) {
-      ctx.onLog(
-        "warn",
-        `SSH TOFU warning for ${ip}: trusted first-seen host key (${auditRes.sshHostKey}); fingerprint will be pinned for future scans.`
-      );
-    } else if (auditRes.sshHostKeyStatus === "mismatch") {
-      ctx.onLog(
-        "error",
-        `SSH host key mismatch for ${ip}: host key changed since last scan (received ${auditRes.sshHostKey || "unknown"}).`
-      );
+    let lastSshErr = "";
+    for (const cred of sshCreds) {
+      const res = await collectSshAudit(ip, cred.secret, asset.ssh_host_key);
+      if (res.sshHostKeyStatus === "first_seen" && res.sshHostKey) {
+        ctx.onLog(
+          "warn",
+          `SSH TOFU warning for ${ip}: trusted first-seen host key (${res.sshHostKey}); fingerprint will be pinned for future scans.`
+        );
+      } else if (res.sshHostKeyStatus === "mismatch") {
+        ctx.onLog(
+          "error",
+          `SSH host key mismatch for ${ip}: host key changed since last scan (received ${res.sshHostKey || "unknown"}).`
+        );
+        lastSshErr = res.error || "SSH host key mismatch";
+        break;
+      }
+      if (res.success) {
+        sources.push("ssh-audit");
+        auditResults.push(res);
+        ctx.onLog("info", `SSH inventory collected on ${ip} using Vault profile "${cred.name}".`);
+        break;
+      }
+      lastSshErr = res.error || "SSH audit failed";
+      if (/ECONNREFUSED|ETIMEDOUT|timeout|host unreachable/i.test(lastSshErr)) {
+        break;
+      }
     }
-    if (auditRes.success) {
-      sources.push("ssh-audit");
-    } else if (auditRes.error) {
-      ctx.onLog("warn", `SSH audit ${ip}: ${auditRes.error}`);
-    }
-  } else if (
-    scan.methods.includes("winrm") &&
-    ctx.credKind === "winrm" &&
-    ctx.credSecret &&
-    (hasWinPort || ip === "127.0.0.1")
-  ) {
-    auditRes = await collectWindowsAudit(ip, ctx.credSecret);
-    if (auditRes.success) {
-      sources.push("winrm-audit");
-    } else if (auditRes.error) {
-      ctx.onLog("warn", `WinRM audit ${ip}: ${auditRes.error}`);
+    if (!auditResults.length && lastSshErr) {
+      ctx.onLog("warn", `SSH audit ${ip} (${sshCreds.length} profile tried): ${lastSshErr}`);
     }
   }
 
-  if (auditRes?.success) {
+  const shouldTryWinrm =
+    scan.methods.includes("winrm") &&
+    winrmCreds.length > 0 &&
+    (auditResults.length === 0 || hasWinPort || looksWindows) &&
+    (hasWinPort || ip === "127.0.0.1" || looksWindows || !winPortScanned);
+
+  if (shouldTryWinrm) {
+    let lastWinErr = "";
+    for (const cred of winrmCreds) {
+      const res = await collectWindowsAudit(ip, cred.secret);
+      if (res.success) {
+        sources.push("winrm-audit");
+        auditResults.push(res);
+        ctx.onLog("info", `Windows CIM/WinRM inventory collected on ${ip} using Vault profile "${cred.name}".`);
+        break;
+      }
+      lastWinErr = res.error || "WinRM audit failed";
+    }
+    if (!auditResults.some((r) => r.osFamily === "Windows") && lastWinErr) {
+      ctx.onLog("warn", `WinRM audit ${ip} (${winrmCreds.length} profile tried): ${lastWinErr}`);
+    }
+  }
+
+  for (const auditRes of auditResults) {
     asset = ctx.assetsRepo.mergeDiscoveredAsset(ip, {
       hostname: auditRes.hostname,
       os_family: auditRes.osFamily,
@@ -439,10 +566,10 @@ export async function probeAndAuditHost(
     });
     collectedHardware.push(...auditRes.hardware);
     collectedSoftware.push(...auditRes.software);
-    if (auditRes.connections) {
+    if (auditRes.connections && auditRes.connections.length > 0) {
       ctx.auditRepo.replaceConnectionsForAsset(asset.id, auditRes.connections);
     }
-    if (auditRes.artifacts) {
+    if (auditRes.artifacts && auditRes.artifacts.length > 0) {
       ctx.auditRepo.replaceArtifactsForAsset(asset.id, auditRes.artifacts);
     }
     if (auditRes.interfaces && auditRes.interfaces.length > 0) {
