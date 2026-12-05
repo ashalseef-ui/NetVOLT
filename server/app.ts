@@ -2,6 +2,7 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 import { createServer as createViteServer } from "vite";
+import { ServerContext } from "./core/types/context.js";
 import { RuntimeConfig } from "./core/config/runtime.js";
 import { runMigrations } from "./core/db/migrations/index.js";
 import { openSqliteDatabase } from "./core/db/sqliteDriver.js";
@@ -47,29 +48,27 @@ export async function createNetVoltApp(config: RuntimeConfig) {
 
   credentialsRepo.upgradeLegacyObfuscatedCredentials();
 
-  // Services & Coordinators
-  const authService = new AuthService(authRepo, settingsRepo, config);
-  authService.ensureDefaultAdmin();
-
-  const scanCoordinator = new ScanCoordinator(
+  // Unified Server Context Container
+  const ctx: ServerContext = {
+    db,
+    config,
     assetsRepo,
     networkRepo,
     auditRepo,
     discoveryRepo,
     credentialsRepo,
     settingsRepo,
-    config
-  );
+    authRepo,
+  };
+
+  // Services & Coordinators
+  const authService = new AuthService(authRepo, settingsRepo, config);
+  authService.ensureDefaultAdmin();
+
+  const scanCoordinator = new ScanCoordinator(ctx);
   const scheduler = new SchedulerService(discoveryRepo, scanCoordinator);
   const exportService = new ExportService(assetsRepo, networkRepo, auditRepo);
-  const aiAdvisor = new AiAdvisorService(
-    assetsRepo,
-    networkRepo,
-    auditRepo,
-    discoveryRepo,
-    settingsRepo,
-    config
-  );
+  const aiAdvisor = new AiAdvisorService(ctx);
 
   const app = express();
   app.disable("x-powered-by");

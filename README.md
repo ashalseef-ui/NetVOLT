@@ -66,30 +66,31 @@ Open **Endpoint Intel** in the sidebar to inspect cross-fleet endpoint telemetry
 
 ```text
 server/
-  collectors/
-    industrial/          # Pure OT binary decoders & TCP/UDP/Redfish probes
-    arpCollector.ts, icmpCollector.ts, nmapCollector.ts, snmpCollector.ts,
-    sshCollector.ts, tcpTlsCollector.ts, udpDiscoveryCollector.ts, winrmCollector.ts
-  config/                # Runtime paths, bind address, and environment config
-  db/
-    migrations/          # Versioned SQLite schema migrations (v1..v12)
-    repositories/        # Parameterized SQLite repos (assets, audit, network, ops)
-  engines/
-    endpointIntel/       # Golden-Twin, Dependency Map, Patch Simulator, Ghost Hunter
-    diffEngine.ts, endpointIntelEngine.ts, portMapper.ts, topologyStitcher.ts
-  routes/                # Express routers (auth, discovery, inventory, endpoints, ops)
-  security/              # scrypt authService, AES-256-GCM vaultCrypto, inputSanitizer
-  services/              # scanCoordinator, schedulerService, bundleService, exportService, aiService
+  app.ts                 # Express application setup and middleware mounting
+  core/
+    config/              # Runtime configuration & bind environment
+    db/                  # SQLite driver (native node:sqlite + WASM fallback) & migrations
+    net/                 # IP range math, subnet calc, OUI vendor lookup
+    utils/               # Bundle & archive builders
+    types/               # Domain type definitions
+  collectors/            # Legacy / compatibility collector wrappers
+  features/
+    ai-advisor/          # Local offline NL query engine + optional Gemini advisor
+    assets/              # Asset inventory, normalizer, deduplication, audit repo, diff engine
+    auth/                # scrypt authentication service, vault AES-256-GCM crypto, input sanitizer
+    credentials/         # Credential profile vault repo and routes
+    discovery/           # ARP, ICMP, Nmap, SNMP, SSH, TCP/TLS, UDP, WinRM collectors & host scanner
+    endpoint-intel/      # Golden twin, dependency map, patch simulator, and ghost software analyzers
+    ops/                 # Master cleanup, backup/export service, settings repo, bundle service
+    topology/            # L2/L3 repositories, port mapper, L3 path tracer, topology stitcher
+  engines/               # Engine entrypoints
+  routes/                # Root router aggregators
+  services/              # Scan coordinator & scheduler services
 src/
   api/                   # Memory-token Bearer HTTP client
   components/            # Layout chrome, login modal, topology canvas, common UI
   hooks/                 # Polling/SSE workspace state hook
-  views/
-    assets/              # AssetDossierPanel
-    discovery/           # LocalAgentCard, SavedSubnetsPanel, ScanSchedulesPanel
-    endpointIntel/       # GoldenTwinDriftPanel, AppDependencyPanel, PatchSimulatorPanel, GhostSoftwarePanel
-    OverviewView.tsx, DiscoveryView.tsx, TopologyView.tsx, TraceView.tsx,
-    AssetsView.tsx, EndpointIntelView.tsx, CredentialsView.tsx, ReportsView.tsx
+  views/                 # Overview, Topology, Discovery, Devices, Subnets, Security, Analytics, History, AI Assistant, Settings
 ```
 
 ---

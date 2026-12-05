@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { EventEmitter } from "events";
+import { ServerContext } from "../../core/types/context.js";
 import { RuntimeConfig } from "../../core/config/runtime.js";
 import { isPrivateRfc1918, parsePortList, resolveTargetsToIps } from "../../core/net/ipRange.js";
 import { lookupMacVendor } from "../../core/net/oui.js";
@@ -52,18 +53,53 @@ export class ScanCoordinator {
   private topologyStitcher: TopologyStitcher;
   private diffEngine: DiffEngine;
 
+  private get assetsRepo() { return this._ctx.assetsRepo; }
+  private get networkRepo() { return this._ctx.networkRepo; }
+  private get auditRepo() { return this._ctx.auditRepo; }
+  private get discoveryRepo() { return this._ctx.discoveryRepo; }
+  private get credentialsRepo() { return this._ctx.credentialsRepo; }
+  private get settingsRepo() { return this._ctx.settingsRepo; }
+  private get config() { return this._ctx.config; }
+
+  private _ctx!: ServerContext;
+
+  constructor(ctx: ServerContext);
   constructor(
-    private assetsRepo: AssetsRepo,
-    private networkRepo: NetworkRepo,
-    private auditRepo: AuditRepo,
-    private discoveryRepo: DiscoveryRepo,
-    private credentialsRepo: CredentialsRepo,
-    private settingsRepo: SettingsRepo,
-    private config: RuntimeConfig
+    assetsRepo: AssetsRepo,
+    networkRepo: NetworkRepo,
+    auditRepo: AuditRepo,
+    discoveryRepo: DiscoveryRepo,
+    credentialsRepo: CredentialsRepo,
+    settingsRepo: SettingsRepo,
+    config: RuntimeConfig
+  );
+  constructor(
+    ctxOrAssets: ServerContext | AssetsRepo,
+    networkRepo?: NetworkRepo,
+    auditRepo?: AuditRepo,
+    discoveryRepo?: DiscoveryRepo,
+    credentialsRepo?: CredentialsRepo,
+    settingsRepo?: SettingsRepo,
+    config?: RuntimeConfig
   ) {
-    this.topologyStitcher = new TopologyStitcher(assetsRepo, networkRepo);
-    this.diffEngine = new DiffEngine(auditRepo);
-    this.discoveryRepo.failStaleRunningScans("Interrupted by server restart");
+    if (ctxOrAssets && typeof ctxOrAssets === "object" && "db" in ctxOrAssets && "config" in ctxOrAssets && "assetsRepo" in ctxOrAssets) {
+      this._ctx = ctxOrAssets as ServerContext;
+    } else {
+      this._ctx = {
+        db: (ctxOrAssets as any)?.db,
+        config: config!,
+        assetsRepo: ctxOrAssets as AssetsRepo,
+        networkRepo: networkRepo!,
+        auditRepo: auditRepo!,
+        discoveryRepo: discoveryRepo!,
+        credentialsRepo: credentialsRepo!,
+        settingsRepo: settingsRepo!,
+        authRepo: (config as any)?.authRepo,
+      };
+    }
+    this.topologyStitcher = new TopologyStitcher(this._ctx.assetsRepo, this._ctx.networkRepo);
+    this.diffEngine = new DiffEngine(this._ctx.auditRepo);
+    this._ctx.discoveryRepo.failStaleRunningScans("Interrupted by server restart");
   }
 
   async getCapabilities(): Promise<ScannerCapability[]> {
