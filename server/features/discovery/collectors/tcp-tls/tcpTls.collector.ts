@@ -121,20 +121,30 @@ async function inspectTlsCertificate(
 function probeSingleTcpPort(
   ip: string,
   port: number,
-  timeoutMs = 950
+  timeoutMs = 950,
+  signal?: AbortSignal
 ): Promise<OpenPort | null> {
+  if (signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const socket = new net.Socket();
     let settled = false;
     let isOpen = false;
     let receivedData = "";
+    let bannerTimer: NodeJS.Timeout | undefined;
+
+    const onAbort = () => {
+      void finish(false);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     const finish = async (open: boolean) => {
       if (settled) return;
       settled = true;
+      if (bannerTimer) clearTimeout(bannerTimer);
+      signal?.removeEventListener("abort", onAbort);
       socket.destroy();
 
-      if (!open) {
+      if (!open || signal?.aborted) {
         resolve(null);
         return;
       }
@@ -179,7 +189,7 @@ function probeSingleTcpPort(
       }
 
       let tlsInfo: { subject?: string; issuer?: string; validTo?: string } | null = null;
-      if (TLS_PORTS.has(port)) {
+      if (TLS_PORTS.has(port) && !signal?.aborted) {
         tlsInfo = await inspectTlsCertificate(ip, port, timeoutMs);
       }
 
@@ -208,7 +218,7 @@ function probeSingleTcpPort(
       } else if (port === 554) {
         socket.write(`OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n`);
       }
-      setTimeout(() => void finish(true), port === 8008 ? 350 : 220);
+      bannerTimer = setTimeout(() => void finish(true), port === 8008 ? 350 : 220);
     });
 
     socket.on("data", (chunk) => {
@@ -229,22 +239,24 @@ export async function scanTcpPorts(
   ip: string,
   ports: number[],
   concurrency = 64,
-  timeoutMs = 950
+  timeoutMs = 950,
+  signal?: AbortSignal
 ): Promise<OpenPort[]> {
+  if (signal?.aborted || ports.length === 0) return [];
   const openPorts: OpenPort[] = [];
   let idx = 0;
 
   async function worker() {
-    while (idx < ports.length) {
+    while (idx < ports.length && !signal?.aborted) {
       const currentIdx = idx++;
       const port = ports[currentIdx];
-      const result = await probeSingleTcpPort(ip, port, timeoutMs);
+      const result = await probeSingleTcpPort(ip, port, timeoutMs, signal);
       if (result) openPorts.push(result);
     }
   }
 
   const workers = Array.from(
-    { length: Math.min(concurrency, ports.length) },
+    { length: Math.min(Math.max(1, concurrency), ports.length) },
     () => worker()
   );
   await Promise.all(workers);

@@ -3,6 +3,8 @@ export {
   parseEtherNetIpListIdentity,
   parseIpmiRmcpPong,
   parseBacnetIam,
+  buildOpcUaHelloPacket,
+  parseOpcUaAckResponse,
 } from "./decoders.js";
 
 export {
@@ -12,6 +14,7 @@ export {
   probeEtherNetIpTcp,
   probeIpmiRmcp,
   probeBacnetWhoIs,
+  probeOpcUaHello,
   probeRedfishRoot,
   runIndustrialTcpProbes,
   probeIndustrialUdp,

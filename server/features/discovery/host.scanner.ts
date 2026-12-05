@@ -52,6 +52,9 @@ export interface HostScanContext {
   auditRepo: AuditRepo;
   diffEngine: DiffEngine;
   onLog: (level: ScanLogEntry["level"], message: string) => void;
+  signal?: AbortSignal;
+  waitIfPaused?: () => Promise<void>;
+  portScanConcurrency?: number;
 }
 
 export interface HostScanOutcome {
@@ -116,6 +119,12 @@ export async function probeAndAuditHost(
   ctx: HostScanContext
 ): Promise<HostScanOutcome> {
   const { scan } = ctx;
+  const checkInterrupted = async (): Promise<boolean> => {
+    if (ctx.waitIfPaused) await ctx.waitIfPaused();
+    return Boolean(ctx.signal?.aborted);
+  };
+  if (await checkInterrupted()) return { alive: false };
+
   const existingAsset = ctx.assetsRepo.getByIp(ip);
   let alive = false;
   let latencyMs: number | null = null;
@@ -147,16 +156,19 @@ export async function probeAndAuditHost(
   const runTcp =
     (scan.methods.includes("ports") || ctx.useTcpFallbackForIcmp) && effectivePorts.length > 0;
   const runUdp = scan.methods.includes("udp_discovery");
+  const portConcurrency = ctx.portScanConcurrency ?? 10;
 
   const [pRes, tcpRes, udpPair] = await Promise.all([
-    runIcmp ? pingHost(ip, 1) : Promise.resolve(null),
+    runIcmp ? pingHost(ip, 1, ctx.signal) : Promise.resolve(null),
     runTcp
-      ? scanTcpPorts(ip, effectivePorts, Math.min(effectivePorts.length, 12), 850)
+      ? scanTcpPorts(ip, effectivePorts, Math.min(effectivePorts.length, portConcurrency), 850, ctx.signal)
       : Promise.resolve([]),
     runUdp
-      ? Promise.all([runUdpDiscoveryProbes(ip), probeIndustrialUdp(ip)])
+      ? Promise.all([runUdpDiscoveryProbes(ip), probeIndustrialUdp(ip, ctx.signal)])
       : Promise.resolve(null),
   ]);
+
+  if (await checkInterrupted()) return { alive: false };
 
   if (pRes?.alive) {
     alive = true;
@@ -273,7 +285,8 @@ export async function probeAndAuditHost(
   }
 
   if (openPorts.length > 0) {
-    const indTcp = await runIndustrialTcpProbes(ip, openPorts);
+    if (await checkInterrupted()) return { alive: false };
+    const indTcp = await runIndustrialTcpProbes(ip, openPorts, ctx.signal);
     if (indTcp.records.length > 0) {
       industrialRecords.push(...indTcp.records);
       manufacturer = manufacturer || indTcp.manufacturer;
@@ -310,17 +323,23 @@ export async function probeAndAuditHost(
   const orderedCreds = selectOrderedCredentialsForHost(ctx, combinedPorts, osHint);
 
   let snmpWalk: SnmpWalkResult | null = null;
-  if (scan.methods.includes("snmp")) {
+  if (scan.methods.includes("snmp") && !(await checkInterrupted())) {
     const snmpCreds = orderedCreds.filter((c) => c.kind === "snmp_v3" || c.kind === "snmp_v1v2");
     const triedCommunities = new Set<string>();
     let usedV3 = false;
 
     for (const c of snmpCreds) {
+      if (await checkInterrupted()) return { alive: false };
       if (c.kind === "snmp_v1v2") {
         const comm = c.secret.community?.trim() || "public";
         if (triedCommunities.has(comm)) continue;
         triedCommunities.add(comm);
-        const attempt = await walkSnmpDevice(ip, { version: "2c", community: comm, deepWalk: true });
+        const attempt = await walkSnmpDevice(ip, {
+          version: "2c",
+          community: comm,
+          deepWalk: true,
+          signal: ctx.signal,
+        });
         if (attempt.reachable) {
           snmpWalk = attempt;
           usedV3 = false;
@@ -333,6 +352,7 @@ export async function probeAndAuditHost(
           community: "public",
           v3: c.secret,
           deepWalk: true,
+          signal: ctx.signal,
         });
         if (attempt.reachable) {
           snmpWalk = attempt;
@@ -343,13 +363,13 @@ export async function probeAndAuditHost(
       }
     }
 
-    if (!snmpWalk?.reachable) {
+    if (!snmpWalk?.reachable && !(await checkInterrupted())) {
       const fallbackComm = ctx.rawSnmpCommunity?.trim() || "public";
       if (!triedCommunities.has(fallbackComm)) {
         snmpWalk = await walkSnmpDevice(ip, {
-          version: "2c",
           community: fallbackComm,
           deepWalk: true,
+          signal: ctx.signal,
         });
       }
     }
@@ -367,12 +387,15 @@ export async function probeAndAuditHost(
       if (snmpWalk.industrialRecords.length > 0) {
         industrialRecords.push(...snmpWalk.industrialRecords);
       }
+      if (snmpWalk.warnings && snmpWalk.warnings.length > 0) {
+        ctx.onLog("warn", `SNMP partial walk on ${ip}: ${snmpWalk.warnings.slice(0, 2).join("; ")}`);
+      }
       role = snmpWalk.inferredRole !== "unknown" ? snmpWalk.inferredRole : role;
       sources.push(usedV3 ? "snmpv3" : "snmp");
     }
   }
 
-  if (!alive) {
+  if (!alive || (await checkInterrupted())) {
     return { alive: false };
   }
 
@@ -491,11 +514,13 @@ export async function probeAndAuditHost(
   if (
     scan.methods.includes("ssh") &&
     sshCreds.length > 0 &&
-    (hasPort22 || !sshPortScanned)
+    (hasPort22 || !sshPortScanned) &&
+    !(await checkInterrupted())
   ) {
     let lastSshErr = "";
     for (const cred of sshCreds) {
-      const res = await collectSshAudit(ip, cred.secret, asset.ssh_host_key);
+      if (await checkInterrupted()) break;
+      const res = await collectSshAudit(ip, cred.secret, asset.ssh_host_key, 22, ctx.signal);
       if (res.sshHostKeyStatus === "first_seen" && res.sshHostKey) {
         ctx.onLog(
           "warn",
@@ -516,11 +541,11 @@ export async function probeAndAuditHost(
         break;
       }
       lastSshErr = res.error || "SSH audit failed";
-      if (/ECONNREFUSED|ETIMEDOUT|timeout|host unreachable/i.test(lastSshErr)) {
+      if (/ECONNREFUSED|ETIMEDOUT|timeout|host unreachable|cancelled/i.test(lastSshErr)) {
         break;
       }
     }
-    if (!auditResults.length && lastSshErr) {
+    if (!auditResults.length && lastSshErr && !ctx.signal?.aborted) {
       ctx.onLog("warn", `SSH audit ${ip} (${sshCreds.length} profile tried): ${lastSshErr}`);
     }
   }
@@ -531,10 +556,11 @@ export async function probeAndAuditHost(
     (auditResults.length === 0 || hasWinPort || looksWindows) &&
     (hasWinPort || ip === "127.0.0.1" || looksWindows || !winPortScanned);
 
-  if (shouldTryWinrm) {
+  if (shouldTryWinrm && !(await checkInterrupted())) {
     let lastWinErr = "";
     for (const cred of winrmCreds) {
-      const res = await collectWindowsAudit(ip, cred.secret);
+      if (await checkInterrupted()) break;
+      const res = await collectWindowsAudit(ip, cred.secret, ctx.signal);
       if (res.success) {
         sources.push("winrm-audit");
         auditResults.push(res);
@@ -542,10 +568,15 @@ export async function probeAndAuditHost(
         break;
       }
       lastWinErr = res.error || "WinRM audit failed";
+      if (/cancelled/i.test(lastWinErr)) break;
     }
-    if (!auditResults.some((r) => r.osFamily === "Windows") && lastWinErr) {
+    if (!auditResults.some((r) => r.osFamily === "Windows") && lastWinErr && !ctx.signal?.aborted) {
       ctx.onLog("warn", `WinRM audit ${ip} (${winrmCreds.length} profile tried): ${lastWinErr}`);
     }
+  }
+
+  if (ctx.signal?.aborted) {
+    return { alive: false };
   }
 
   for (const auditRes of auditResults) {

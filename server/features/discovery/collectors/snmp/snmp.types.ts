@@ -70,6 +70,7 @@ export interface SnmpWalkResult {
     memoryUsedBytes?: number;
     disks: Array<{ name: string; totalBytes: number; usedBytes: number }>;
   };
+  warnings?: string[];
 }
 
 export const SYSTEM_OIDS = [

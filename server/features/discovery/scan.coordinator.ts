@@ -1,12 +1,10 @@
 import crypto from "crypto";
 import { EventEmitter } from "events";
-import { ServerContext } from "../../core/types/context.js";
 import { RuntimeConfig } from "../../core/config/runtime.js";
 import { isPrivateRfc1918, parsePortList, resolveTargetsToIps } from "../../core/net/ipRange.js";
-import { lookupMacVendor } from "../../core/net/oui.js";
+import { ServerContext } from "../../core/types/context.js";
 import {
   Asset,
-  CredentialProfileSecret,
   OpenPort,
   ScanLogEntry,
   ScanMethod,
@@ -16,24 +14,21 @@ import {
 import { AssetsRepo } from "../assets/assets.repo.js";
 import { AuditRepo } from "../assets/audit.repo.js";
 import { DiffEngine } from "../assets/diff.engine.js";
-import { maskSnmpCommunity, normalizeMacAddress } from "../auth/input.sanitizer.js";
+import { maskSnmpCommunity } from "../auth/input.sanitizer.js";
 import { CredentialsRepo } from "../credentials/credentials.repo.js";
 import { SettingsRepo } from "../ops/settings.repo.js";
 import { NetworkRepo } from "../topology/network.repo.js";
 import { TopologyStitcher } from "../topology/topology.stitcher.js";
 import { getScannerCapabilities } from "./capabilities.js";
 import { readKernelArpTable } from "./collectors/arp/arp.collector.js";
-import { checkPingCapability, reverseLookupIp } from "./collectors/icmp/icmp.collector.js";
+import { checkPingCapability } from "./collectors/icmp/icmp.collector.js";
 import { checkNmapAvailable, runNmapScan } from "./collectors/nmap/nmap.collector.js";
 import { SnmpWalkResult } from "./collectors/snmp/snmp.collector.js";
-import {
-  fetchUpnpDeviceDescription,
-  runLanMdnsBrowse,
-  runLanSsdpBrowse,
-} from "./collectors/udp/udp.collector.js";
+import { runLanMdnsBrowse, runLanSsdpBrowse } from "./collectors/udp/udp.collector.js";
 import { UdpDiscoveryInfo } from "./collectors/udp/udp.types.js";
 import { DiscoveryRepo } from "./discovery.repo.js";
-import { inferRoleFromPorts, probeAndAuditHost, ResolvedVaultCredential } from "./host.scanner.js";
+import { probeAndAuditHost } from "./host.scanner.js";
+import { loadCandidateCredentialsForScan, reconcilePostProbeLanAssets } from "./scan.helpers.js";
 
 export interface StartScanInput {
   targets: string[];
@@ -44,12 +39,15 @@ export interface StartScanInput {
   confirm_large_scan?: boolean;
 }
 
+const MAX_IN_MEMORY_LOGS = 500;
+
 export class ScanCoordinator {
   public events = new EventEmitter();
   private activeScanIds = new Set<string>();
   private cancelledIds = new Set<string>();
   private pausedIds = new Set<string>();
   private pauseWaiters = new Map<string, Array<() => void>>();
+  private scanAborters = new Map<string, AbortController>();
   private topologyStitcher: TopologyStitcher;
   private diffEngine: DiffEngine;
 
@@ -82,7 +80,13 @@ export class ScanCoordinator {
     settingsRepo?: SettingsRepo,
     config?: RuntimeConfig
   ) {
-    if (ctxOrAssets && typeof ctxOrAssets === "object" && "db" in ctxOrAssets && "config" in ctxOrAssets && "assetsRepo" in ctxOrAssets) {
+    if (
+      ctxOrAssets &&
+      typeof ctxOrAssets === "object" &&
+      "db" in ctxOrAssets &&
+      "config" in ctxOrAssets &&
+      "assetsRepo" in ctxOrAssets
+    ) {
       this._ctx = ctxOrAssets as ServerContext;
     } else {
       this._ctx = {
@@ -117,6 +121,9 @@ export class ScanCoordinator {
       message,
     };
     scan.logs.push(entry);
+    if (scan.logs.length > MAX_IN_MEMORY_LOGS) {
+      scan.logs.shift();
+    }
     this.discoveryRepo.appendScanLog(scan.id, entry);
     this.emitScanUpdate(scan);
   }
@@ -186,6 +193,7 @@ export class ScanCoordinator {
   }
 
   pauseScan(scanId: string): boolean {
+    if (!this.activeScanIds.has(scanId)) return false;
     const scan = this.discoveryRepo.getScan(scanId);
     if (!scan || scan.status !== "running") return false;
     this.pausedIds.add(scanId);
@@ -197,6 +205,7 @@ export class ScanCoordinator {
   }
 
   resumeScan(scanId: string): boolean {
+    if (!this.activeScanIds.has(scanId)) return false;
     const scan = this.discoveryRepo.getScan(scanId);
     if (!scan || scan.status !== "paused") return false;
     this.pausedIds.delete(scanId);
@@ -225,6 +234,7 @@ export class ScanCoordinator {
     if (!scan || (scan.status !== "running" && scan.status !== "paused")) return false;
     this.cancelledIds.add(scanId);
     this.pausedIds.delete(scanId);
+    this.scanAborters.get(scanId)?.abort();
     const waiters = this.pauseWaiters.get(scanId) || [];
     this.pauseWaiters.delete(scanId);
     for (const resolve of waiters) resolve();
@@ -244,6 +254,7 @@ export class ScanCoordinator {
     for (const scan of active) {
       if (this.activeScanIds.has(scan.id)) {
         this.cancelledIds.add(scan.id);
+        this.scanAborters.get(scan.id)?.abort();
       }
       this.pausedIds.delete(scan.id);
       const waiters = this.pauseWaiters.get(scan.id) || [];
@@ -268,6 +279,9 @@ export class ScanCoordinator {
     snapshotRetention: number
   ) {
     this.activeScanIds.add(scan.id);
+    const controller = new AbortController();
+    this.scanAborters.set(scan.id, controller);
+
     try {
       const icmpCap = await checkPingCapability();
       const useTcpFallbackForIcmp = scan.methods.includes("icmp") && !icmpCap.available;
@@ -279,74 +293,17 @@ export class ScanCoordinator {
         );
       }
 
-      let credKind: string | null = null;
-      let credSecret: CredentialProfileSecret | null = null;
-      const candidateCredentials: ResolvedVaultCredential[] = [];
-      const rawCredSelection = scan.credential_profile_id?.trim() || "";
-
-      if (rawCredSelection !== "__none__") {
-        const summaries = this.credentialsRepo.listCredentialSummaries();
-        const tryDecryptSummary = (id: string, nameHint?: string) => {
-          try {
-            const decrypted = this.credentialsRepo.getDecryptedCredential(id);
-            if (decrypted && (decrypted.kind === "ssh" || decrypted.kind === "winrm" || decrypted.kind === "snmp_v1v2" || decrypted.kind === "snmp_v3")) {
-              candidateCredentials.push({
-                id,
-                name: nameHint || id,
-                kind: decrypted.kind,
-                secret: decrypted.secret,
-              });
-              return decrypted;
-            }
-          } catch (err: any) {
-            throw err;
-          }
-          return null;
-        };
-
-        try {
-          if (rawCredSelection && rawCredSelection !== "__auto__") {
-            const summaryMeta = summaries.find((s) => s.id === rawCredSelection);
-            const primary = tryDecryptSummary(rawCredSelection, summaryMeta?.name);
-            if (primary) {
-              credKind = primary.kind;
-              credSecret = primary.secret;
-            }
-            if (scan.methods.includes("snmp")) {
-              for (const s of summaries) {
-                if (s.id === rawCredSelection) continue;
-                if (s.kind === "snmp_v1v2" || s.kind === "snmp_v3") {
-                  tryDecryptSummary(s.id, s.name);
-                }
-              }
-            }
-          } else {
-            for (const s of summaries) {
-              tryDecryptSummary(s.id, s.name);
-            }
-            if (candidateCredentials.length > 0) {
-              credKind = candidateCredentials[0].kind;
-              credSecret = candidateCredentials[0].secret;
-            }
-          }
-        } catch (err: any) {
-          this.logScan(scan, "warn", `Credential decrypt warning: ${err?.message || "Vault locked"}`);
-        }
-
-        if (candidateCredentials.length > 0) {
-          this.logScan(
-            scan,
-            "info",
-            `Loaded ${candidateCredentials.length} encrypted Vault profile(s) for multi-protocol endpoint collection.`
-          );
-        }
-      }
+      const { credKind, credSecret, candidateCredentials } = loadCandidateCredentialsForScan(
+        this.credentialsRepo,
+        scan,
+        (level, msg) => this.logScan(scan, level, msg)
+      );
 
       const isLoopbackOnly = ips.every((ip) => ip === "127.0.0.1");
       const lanUdpHints = new Map<string, UdpDiscoveryInfo>();
 
       const lanBrowsePromise =
-        scan.methods.includes("udp_discovery") && !isLoopbackOnly
+        scan.methods.includes("udp_discovery") && !isLoopbackOnly && !controller.signal.aborted
           ? Promise.all([runLanMdnsBrowse(1200), runLanSsdpBrowse(1000)]).then(([mdnsMap, ssdpMap]) => {
               for (const [ip, info] of mdnsMap.entries()) {
                 lanUdpHints.set(ip, info);
@@ -367,9 +324,9 @@ export class ScanCoordinator {
         string,
         { hostname?: string; mac?: string; vendor?: string; ports: OpenPort[] }
       >();
-      if (scan.methods.includes("nmap")) {
+      if (scan.methods.includes("nmap") && !controller.signal.aborted) {
         const nmapCheck = await checkNmapAvailable();
-        if (nmapCheck.available) {
+        if (nmapCheck.available && !controller.signal.aborted) {
           scan.stage = "Running optional Nmap discovery...";
           this.discoveryRepo.upsertScan(scan);
           const nmapRes = await runNmapScan(ips, ports.length ? ports.join(",") : undefined);
@@ -401,121 +358,92 @@ export class ScanCoordinator {
       const discoveredIps = new Set<string>();
       const snmpWalkResults: Array<{ asset: Asset; walk: SnmpWalkResult }> = [];
       let completedCount = 0;
+      let failedHostCount = 0;
       let idx = 0;
+      const portScanConcurrency = ips.length > 256 ? 4 : 10;
 
       const worker = async () => {
         while (idx < ips.length) {
           await this.waitIfPaused(scan.id);
-          if (this.cancelledIds.has(scan.id)) return;
+          if (this.cancelledIds.has(scan.id) || controller.signal.aborted) return;
           const ip = ips[idx++];
 
-          const outcome = await probeAndAuditHost(ip, {
-            scan,
-            useTcpFallbackForIcmp,
-            ports,
-            rawSnmpCommunity,
-            credKind,
-            credSecret,
-            candidateCredentials,
-            nmapMap,
-            kernelArp,
-            lanUdpHints,
-            staleAfterScans,
-            snapshotRetention,
-            assetsRepo: this.assetsRepo,
-            networkRepo: this.networkRepo,
-            auditRepo: this.auditRepo,
-            diffEngine: this.diffEngine,
-            onLog: (level, message) => this.logScan(scan, level, message),
-          });
+          try {
+            const outcome = await probeAndAuditHost(ip, {
+              scan,
+              useTcpFallbackForIcmp,
+              ports,
+              rawSnmpCommunity,
+              credKind,
+              credSecret,
+              candidateCredentials,
+              nmapMap,
+              kernelArp,
+              lanUdpHints,
+              staleAfterScans,
+              snapshotRetention,
+              assetsRepo: this.assetsRepo,
+              networkRepo: this.networkRepo,
+              auditRepo: this.auditRepo,
+              diffEngine: this.diffEngine,
+              onLog: (level, message) => this.logScan(scan, level, message),
+              signal: controller.signal,
+              waitIfPaused: () => this.waitIfPaused(scan.id),
+              portScanConcurrency,
+            });
 
-          if (outcome.alive) {
-            discoveredIps.add(ip);
-          }
-          if (outcome.snmpResult) {
-            snmpWalkResults.push(outcome.snmpResult);
-          }
-
-          completedCount++;
-          scan.hosts_scanned = completedCount;
-          scan.devices_found = discoveredIps.size;
-          scan.progress = Math.min(92, Math.max(5, Math.round((completedCount / ips.length) * 90)));
-          scan.stage = `Probed ${completedCount}/${ips.length} hosts (${discoveredIps.size} active)`;
-          if (completedCount % 5 === 0 || completedCount === ips.length) {
-            this.discoveryRepo.upsertScan(scan);
-            this.emitScanUpdate(scan);
+            if (this.cancelledIds.has(scan.id) || controller.signal.aborted) return;
+            if (outcome.alive) {
+              discoveredIps.add(ip);
+            }
+            if (outcome.snmpResult) {
+              snmpWalkResults.push(outcome.snmpResult);
+            }
+          } catch (hostErr: any) {
+            failedHostCount++;
+            if (failedHostCount <= 10) {
+              this.logScan(scan, "warn", `Host ${ip} error: ${hostErr?.message || "Probe failed"}`);
+            }
+          } finally {
+            if (!this.cancelledIds.has(scan.id) && !controller.signal.aborted) {
+              completedCount++;
+              scan.hosts_scanned = completedCount;
+              scan.devices_found = discoveredIps.size;
+              scan.progress = Math.min(92, Math.max(5, Math.round((completedCount / ips.length) * 90)));
+              scan.stage = `Probed ${completedCount}/${ips.length} hosts (${discoveredIps.size} active)`;
+              if (completedCount % 5 === 0 || completedCount === ips.length) {
+                this.discoveryRepo.upsertScan(scan);
+                this.emitScanUpdate(scan);
+              }
+            }
           }
         }
       };
 
-      const poolSize = Math.min(Math.max(1, concurrency), 512, ips.length);
+      const poolSize = Math.min(Math.max(1, concurrency), ips.length > 256 ? 64 : 128, ips.length);
       await Promise.all(Array.from({ length: poolSize }, () => worker()));
 
-      if (this.cancelledIds.has(scan.id)) {
-        this.cancelledIds.delete(scan.id);
+      if (this.cancelledIds.has(scan.id) || controller.signal.aborted) {
         return;
       }
 
-      const postProbeArp = await readKernelArpTable();
-      const targetSet = new Set(ips);
-      for (const ip of targetSet) {
-        const arpEntry = postProbeArp.get(ip);
-        const lanHint = lanUdpHints.get(ip);
+      if (failedHostCount > 10) {
+        this.logScan(scan, "warn", `${failedHostCount} host(s) encountered isolated probe errors and were skipped.`);
+      }
 
-        if (discoveredIps.has(ip)) {
-          const existing = this.assetsRepo.getByIp(ip);
-          if (existing && (!existing.mac || existing.mac === "Unknown" || existing.mac === "N/A") && arpEntry) {
-            const normMac = normalizeMacAddress(arpEntry.mac);
-            const vendor = lookupMacVendor(normMac);
-            const nextRole =
-              existing.role === "unknown"
-                ? inferRoleFromPorts(existing.open_ports, existing.hostname, vendor, existing.os_family)
-                : existing.role;
-            this.assetsRepo.mergeDiscoveredAsset(ip, {
-              mac: normMac,
-              vendor,
-              role: nextRole,
-              sourceMethod: "arp-post",
-            });
-          }
-        } else if (
-          (scan.methods.includes("arp") || scan.methods.includes("udp_discovery")) &&
-          (arpEntry || lanHint)
-        ) {
-          const normMac = arpEntry ? normalizeMacAddress(arpEntry.mac) : undefined;
-          const vendor = normMac ? lookupMacVendor(normMac) : undefined;
-          let upnpMeta: Partial<UdpDiscoveryInfo> | null = null;
-          if (lanHint?.ssdpLocation && (!lanHint.manufacturer || !lanHint.model)) {
-            upnpMeta = await fetchUpnpDeviceDescription(lanHint.ssdpLocation, ip);
-          }
-          const resolvedHost =
-            lanHint?.mdnsHostname ||
-            upnpMeta?.mdnsHostname ||
-            lanHint?.netbiosName ||
-            (await reverseLookupIp(ip)) ||
-            "";
-          const osFamily = lanHint?.osFamily;
-          const inferredRole =
-            lanHint?.roleHint ||
-            upnpMeta?.roleHint ||
-            inferRoleFromPorts([], resolvedHost, vendor || lanHint?.manufacturer || upnpMeta?.manufacturer, osFamily);
+      await reconcilePostProbeLanAssets({
+        ips,
+        scan,
+        discoveredIps,
+        lanUdpHints,
+        snapshotRetention,
+        assetsRepo: this.assetsRepo,
+        diffEngine: this.diffEngine,
+        signal: controller.signal,
+      });
 
-          const merged = this.assetsRepo.mergeDiscoveredAsset(ip, {
-            hostname: resolvedHost,
-            mac: normMac,
-            vendor,
-            role: inferredRole,
-            os_family: osFamily,
-            os_version: lanHint?.osVersion,
-            manufacturer: lanHint?.manufacturer || upnpMeta?.manufacturer,
-            model: lanHint?.model || upnpMeta?.model,
-            serial_number: lanHint?.serialNumber || upnpMeta?.serialNumber,
-            state: "up",
-            sourceMethod: arpEntry && lanHint ? "arp+mdns-ssdp" : arpEntry ? "arp-post" : "mdns-ssdp",
-          });
-          this.diffEngine.captureAndDiff(merged, [], [], merged.open_ports, scan.id, snapshotRetention);
-          discoveredIps.add(ip);
-        }
+      if (this.cancelledIds.has(scan.id) || controller.signal.aborted) {
+        return;
       }
 
       scan.devices_found = discoveredIps.size;
@@ -536,10 +464,16 @@ export class ScanCoordinator {
       scan.status = "completed";
       scan.progress = 100;
       scan.completed_at = new Date().toISOString();
-      scan.stage = `Completed: ${discoveredIps.size} active device(s), ${stitchedLinks} topology link(s) correlated.`;
+      scan.stage =
+        failedHostCount > 0
+          ? `Completed: ${discoveredIps.size} active device(s), ${stitchedLinks} link(s), ${failedHostCount} host warning(s).`
+          : `Completed: ${discoveredIps.size} active device(s), ${stitchedLinks} topology link(s) correlated.`;
       this.discoveryRepo.upsertScan(scan);
       this.logScan(scan, "info", scan.stage);
     } catch (err: any) {
+      if (this.cancelledIds.has(scan.id) || controller.signal.aborted) {
+        return;
+      }
       scan.status = "failed";
       scan.completed_at = new Date().toISOString();
       scan.stage = err?.message || "Scan failed unexpectedly";
@@ -549,6 +483,7 @@ export class ScanCoordinator {
       this.activeScanIds.delete(scan.id);
       this.cancelledIds.delete(scan.id);
       this.pausedIds.delete(scan.id);
+      this.scanAborters.delete(scan.id);
       const leftoverWaiters = this.pauseWaiters.get(scan.id) || [];
       this.pauseWaiters.delete(scan.id);
       for (const resolve of leftoverWaiters) resolve();

@@ -10,10 +10,12 @@ import {
 } from "../../../../core/types/domain.js";
 import {
   buildEtherNetIpListIdentityPacket,
+  buildOpcUaHelloPacket,
   parseBacnetIam,
   parseEtherNetIpListIdentity,
   parseIpmiRmcpPong,
   parseModbusDeviceIdResponse,
+  parseOpcUaAckResponse,
 } from "./decoders.js";
 
 export interface IndustrialProbeSummary {
@@ -29,29 +31,37 @@ export interface IndustrialProbeSummary {
 export async function probeModbusTcp(
   ip: string,
   port = 502,
-  timeoutMs = 1100
+  timeoutMs = 1100,
+  signal?: AbortSignal
 ): Promise<IndustrialProtocolRecord | null> {
+  if (signal?.aborted) return null;
   const req = Buffer.from([0x00, 0x01, 0x00, 0x00, 0x00, 0x05, 0x01, 0x2b, 0x0e, 0x01, 0x00]);
   return new Promise((resolve) => {
     const sock = new net.Socket();
     let settled = false;
     const chunks: Buffer[] = [];
+    const onAbort = () => finish(null);
 
     const finish = (res: IndustrialProtocolRecord | null) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
       sock.destroy();
       resolve(res);
     };
 
+    signal?.addEventListener("abort", onAbort, { once: true });
     sock.setTimeout(timeoutMs);
     sock.on("connect", () => sock.write(req));
     sock.on("data", (chunk) => {
       chunks.push(chunk);
       const joined = Buffer.concat(chunks);
-      if (joined.length >= 9) {
-        const parsed = parseModbusDeviceIdResponse(joined);
-        if (parsed) finish(parsed);
+      if (joined.length >= 6) {
+        const mbapLen = joined.readUInt16BE(4);
+        if (joined.length >= 6 + mbapLen) {
+          const parsed = parseModbusDeviceIdResponse(joined);
+          if (parsed) finish(parsed);
+        }
       }
     });
     sock.on("end", () => {
@@ -69,8 +79,10 @@ export async function probeModbusTcp(
 
 export async function probeEtherNetIpUdp(
   ip: string,
-  timeoutMs = 750
+  timeoutMs = 750,
+  signal?: AbortSignal
 ): Promise<IndustrialProtocolRecord | null> {
+  if (signal?.aborted) return null;
   return new Promise((resolve) => {
     const sock = dgram.createSocket("udp4");
     let settled = false;
@@ -79,6 +91,8 @@ export async function probeEtherNetIpUdp(
     const finish = (res: IndustrialProtocolRecord | null) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      clearTimeout(timer);
       try {
         sock.close();
       } catch {
@@ -86,16 +100,12 @@ export async function probeEtherNetIpUdp(
       }
       resolve(res);
     };
+    const onAbort = () => finish(null);
 
     const timer = setTimeout(() => finish(null), timeoutMs);
-    sock.on("error", () => {
-      clearTimeout(timer);
-      finish(null);
-    });
-    sock.on("message", (msg) => {
-      clearTimeout(timer);
-      finish(parseEtherNetIpListIdentity(msg, "udp"));
-    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    sock.on("error", () => finish(null));
+    sock.on("message", (msg) => finish(parseEtherNetIpListIdentity(msg, "udp")));
     sock.send(pkt, 44818, ip);
   });
 }
@@ -103,27 +113,42 @@ export async function probeEtherNetIpUdp(
 export async function probeEtherNetIpTcp(
   ip: string,
   port = 44818,
-  timeoutMs = 1000
+  timeoutMs = 1000,
+  signal?: AbortSignal
 ): Promise<IndustrialProtocolRecord | null> {
+  if (signal?.aborted) return null;
   const pkt = buildEtherNetIpListIdentityPacket();
   return new Promise((resolve) => {
     const sock = new net.Socket();
     let settled = false;
     const chunks: Buffer[] = [];
+    const onAbort = () => finish(null);
 
     const finish = (res: IndustrialProtocolRecord | null) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
       sock.destroy();
       resolve(res);
     };
 
+    signal?.addEventListener("abort", onAbort, { once: true });
     sock.setTimeout(timeoutMs);
     sock.on("connect", () => sock.write(pkt));
     sock.on("data", (chunk) => {
       chunks.push(chunk);
-      const parsed = parseEtherNetIpListIdentity(Buffer.concat(chunks), "tcp");
-      if (parsed) finish(parsed);
+      const joined = Buffer.concat(chunks);
+      if (joined.length >= 24) {
+        const encapLen = joined.readUInt16LE(2);
+        if (joined.length >= 24 + encapLen) {
+          const parsed = parseEtherNetIpListIdentity(joined, "tcp");
+          if (parsed) finish(parsed);
+        }
+      }
+    });
+    sock.on("end", () => {
+      const joined = Buffer.concat(chunks);
+      finish(joined.length >= 26 ? parseEtherNetIpListIdentity(joined, "tcp") : null);
     });
     sock.on("timeout", () => finish(null));
     sock.on("error", () => finish(null));
@@ -133,10 +158,13 @@ export async function probeEtherNetIpTcp(
 
 export async function probeIpmiRmcp(
   ip: string,
-  timeoutMs = 650
+  timeoutMs = 650,
+  signal?: AbortSignal
 ): Promise<IndustrialProtocolRecord | null> {
+  if (signal?.aborted) return null;
+  // RMCP v1.0 header with ASF Message Class 0x06 (per DSP0136 / IPMI v2.0 spec)
   const ping = Buffer.from([
-    0x06, 0x00, 0xff, 0x07,
+    0x06, 0x00, 0xff, 0x06,
     0x00, 0x00, 0x11, 0xbe,
     0x80, 0x01, 0x00, 0x00,
   ]);
@@ -146,6 +174,8 @@ export async function probeIpmiRmcp(
     const finish = (res: IndustrialProtocolRecord | null) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      clearTimeout(timer);
       try {
         sock.close();
       } catch {
@@ -153,23 +183,21 @@ export async function probeIpmiRmcp(
       }
       resolve(res);
     };
+    const onAbort = () => finish(null);
     const timer = setTimeout(() => finish(null), timeoutMs);
-    sock.on("error", () => {
-      clearTimeout(timer);
-      finish(null);
-    });
-    sock.on("message", (msg) => {
-      clearTimeout(timer);
-      finish(parseIpmiRmcpPong(msg));
-    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    sock.on("error", () => finish(null));
+    sock.on("message", (msg) => finish(parseIpmiRmcpPong(msg)));
     sock.send(ping, 623, ip);
   });
 }
 
 export async function probeBacnetWhoIs(
   ip: string,
-  timeoutMs = 700
+  timeoutMs = 700,
+  signal?: AbortSignal
 ): Promise<IndustrialProtocolRecord | null> {
+  if (signal?.aborted) return null;
   const pkt = Buffer.from([0x81, 0x0a, 0x00, 0x08, 0x01, 0x00, 0x10, 0x08]);
   return new Promise((resolve) => {
     const sock = dgram.createSocket("udp4");
@@ -177,6 +205,8 @@ export async function probeBacnetWhoIs(
     const finish = (res: IndustrialProtocolRecord | null) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      clearTimeout(timer);
       try {
         sock.close();
       } catch {
@@ -184,21 +214,73 @@ export async function probeBacnetWhoIs(
       }
       resolve(res);
     };
+    const onAbort = () => finish(null);
     const timer = setTimeout(() => finish(null), timeoutMs);
-    sock.on("error", () => {
-      clearTimeout(timer);
-      finish(null);
-    });
-    sock.on("message", (msg) => {
-      clearTimeout(timer);
-      finish(parseBacnetIam(msg));
-    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    sock.on("error", () => finish(null));
+    sock.on("message", (msg) => finish(parseBacnetIam(msg)));
     sock.send(pkt, 47808, ip);
   });
 }
 
-function fetchHttpsJson(ip: string, port: number, urlPath: string, timeoutMs = 1200): Promise<any | null> {
+export async function probeOpcUaHello(
+  ip: string,
+  port = 4840,
+  timeoutMs = 1000,
+  signal?: AbortSignal
+): Promise<IndustrialProtocolRecord | null> {
+  if (signal?.aborted) return null;
+  const pkt = buildOpcUaHelloPacket(`opc.tcp://${ip}:${port}`);
   return new Promise((resolve) => {
+    const sock = new net.Socket();
+    let settled = false;
+    const chunks: Buffer[] = [];
+    const onAbort = () => finish(null);
+
+    const finish = (res: IndustrialProtocolRecord | null) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      sock.destroy();
+      resolve(res);
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+    sock.setTimeout(timeoutMs);
+    sock.on("connect", () => sock.write(pkt));
+    sock.on("data", (chunk) => {
+      chunks.push(chunk);
+      const joined = Buffer.concat(chunks);
+      const parsed = parseOpcUaAckResponse(joined, port);
+      if (parsed) finish(parsed);
+    });
+    sock.on("end", () => {
+      const joined = Buffer.concat(chunks);
+      finish(joined.length >= 16 ? parseOpcUaAckResponse(joined, port) : null);
+    });
+    sock.on("timeout", () => finish(null));
+    sock.on("error", () => finish(null));
+    sock.connect(port, ip);
+  });
+}
+
+function fetchHttpsJson(
+  ip: string,
+  port: number,
+  urlPath: string,
+  timeoutMs = 1200,
+  signal?: AbortSignal
+): Promise<any | null> {
+  if (signal?.aborted) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: any | null) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      resolve(val);
+    };
+
     const req = https.request(
       {
         hostname: ip,
@@ -212,7 +294,7 @@ function fetchHttpsJson(ip: string, port: number, urlPath: string, timeoutMs = 1
       (res) => {
         if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
           res.resume();
-          return resolve(null);
+          return finish(null);
         }
         let body = "";
         res.on("data", (c) => {
@@ -221,27 +303,33 @@ function fetchHttpsJson(ip: string, port: number, urlPath: string, timeoutMs = 1
         });
         res.on("end", () => {
           try {
-            resolve(JSON.parse(body));
+            finish(JSON.parse(body));
           } catch {
-            resolve(null);
+            finish(null);
           }
         });
       }
     );
+    const onAbort = () => {
+      req.destroy();
+      finish(null);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     req.on("timeout", () => {
       req.destroy();
-      resolve(null);
+      finish(null);
     });
-    req.on("error", () => resolve(null));
+    req.on("error", () => finish(null));
     req.end();
   });
 }
 
 export async function probeRedfishRoot(
   ip: string,
-  port = 443
+  port = 443,
+  signal?: AbortSignal
 ): Promise<IndustrialProtocolRecord | null> {
-  const root = await fetchHttpsJson(ip, port, "/redfish/v1");
+  const root = await fetchHttpsJson(ip, port, "/redfish/v1", 1200, signal);
   if (!root || typeof root !== "object" || (!root.RedfishVersion && !root["@odata.type"])) {
     return null;
   }
@@ -263,43 +351,63 @@ export async function probeRedfishRoot(
     details: {
       redfish_version: redfishVer || null,
       uuid: root.UUID ? sanitizeNetworkText(String(root.UUID), 64) : null,
+      verification: "protocol_verified",
     },
   };
 }
 
 export async function runIndustrialTcpProbes(
   ip: string,
-  openPorts: OpenPort[]
+  openPorts: OpenPort[],
+  signal?: AbortSignal
 ): Promise<IndustrialProbeSummary> {
   const portSet = new Set(openPorts.map((p) => p.port));
   const records: IndustrialProtocolRecord[] = [];
   const hardware: IndustrialProbeSummary["hardware"] = [];
 
+  if (signal?.aborted) {
+    return { records, hardware };
+  }
+
   const tasks: Array<Promise<void>> = [];
+  let opcuaVerified = false;
 
   if (portSet.has(502)) {
     tasks.push(
-      probeModbusTcp(ip, 502).then((rec) => {
+      probeModbusTcp(ip, 502, 1100, signal).then((rec) => {
         if (rec) records.push(rec);
       })
     );
   }
   if (portSet.has(44818)) {
     tasks.push(
-      probeEtherNetIpTcp(ip, 44818).then((rec) => {
+      probeEtherNetIpTcp(ip, 44818, 1000, signal).then((rec) => {
         if (rec) records.push(rec);
+      })
+    );
+  }
+  if (portSet.has(4840)) {
+    tasks.push(
+      probeOpcUaHello(ip, 4840, 1000, signal).then((rec) => {
+        if (rec) {
+          opcuaVerified = true;
+          records.push(rec);
+        }
       })
     );
   }
   if (portSet.has(443)) {
     tasks.push(
-      probeRedfishRoot(ip, 443).then((rec) => {
+      probeRedfishRoot(ip, 443, signal).then((rec) => {
         if (rec) records.push(rec);
       })
     );
   }
 
   await Promise.all(tasks);
+  if (signal?.aborted) {
+    return { records, hardware };
+  }
 
   const passiveProtocols: Array<{
     port: number;
@@ -315,14 +423,20 @@ export async function runIndustrialTcpProbes(
   ];
 
   for (const pp of passiveProtocols) {
+    if (pp.port === 4840 && opcuaVerified) continue;
     if (portSet.has(pp.port)) {
       const openPort = openPorts.find((p) => p.port === pp.port);
+      const isRtspVerified =
+        pp.protocol === "rtsp" && typeof openPort?.banner === "string" && /^RTSP\/\d/i.test(openPort.banner);
       records.push({
         protocol: pp.protocol,
         port: pp.port,
         transport: "tcp",
         productName: openPort?.product,
         deviceType: pp.deviceType,
+        details: isRtspVerified
+          ? { verification: "protocol_verified", banner: openPort?.banner || null }
+          : { verification: "port_only", note: "TCP port open; handshake not verified" },
       });
     }
   }
@@ -364,6 +478,7 @@ export async function runIndustrialTcpProbes(
         details: {
           protocol: rec.protocol,
           firmware: rec.firmwareVersion || rec.revision || null,
+          verification: rec.details?.verification || "port_only",
         },
       });
     }
@@ -380,11 +495,15 @@ export async function runIndustrialTcpProbes(
   };
 }
 
-export async function probeIndustrialUdp(ip: string): Promise<IndustrialProtocolRecord[]> {
+export async function probeIndustrialUdp(
+  ip: string,
+  signal?: AbortSignal
+): Promise<IndustrialProtocolRecord[]> {
+  if (signal?.aborted) return [];
   const [eip, bacnet, ipmi] = await Promise.all([
-    probeEtherNetIpUdp(ip),
-    probeBacnetWhoIs(ip),
-    probeIpmiRmcp(ip),
+    probeEtherNetIpUdp(ip, 750, signal),
+    probeBacnetWhoIs(ip, 700, signal),
+    probeIpmiRmcp(ip, 650, signal),
   ]);
   return [eip, bacnet, ipmi].filter((x): x is IndustrialProtocolRecord => Boolean(x));
 }

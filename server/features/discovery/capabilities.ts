@@ -25,7 +25,7 @@ export async function getScannerCapabilities(): Promise<ScannerCapability[]> {
       name: "TCP Ports + OT / BMC / TLS",
       available: true,
       details:
-        "TCP sockets, HTTP/SSH/RTSP banners, TLS X.509, Modbus/TCP (502), EtherNet/IP (44818), S7 (102), OPC-UA (4840), Redfish BMC",
+        "TCP connect + banners (HTTP/SSH/RTSP), TLS X.509, handshake-verified Modbus/TCP (502), EtherNet/IP (44818), OPC-UA HEL (4840), Redfish BMC (443), plus port-classified S7/DNP3/MQTT",
     },
     {
       id: "arp",
@@ -39,14 +39,14 @@ export async function getScannerCapabilities(): Promise<ScannerCapability[]> {
       name: "UDP Host & Industrial Probes",
       available: true,
       details:
-        "NetBIOS (137), mDNS (5353), SSDP (1900), EtherNet/IP CIP (44818), BACnet/IP (47808), IPMI RMCP (623)",
+        "NetBIOS (137), mDNS (5353), SSDP (1900), EtherNet/IP CIP (44818), BACnet/IP I-Am (47808), IPMI ASF RMCP (623)",
     },
     {
       id: "snmp",
       name: "SNMP v1/v2c/v3 Walk",
       available: true,
       details:
-        "MIB-II, IF-MIB, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY hardware/firmware, UPS-MIB & HOST-RESOURCES",
+        "Auto v2c->v1 fallback, sequential walk queries, MIB-II, IF-MIB, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY & UPS-MIB",
     },
     {
       id: "ssh",

@@ -9,9 +9,11 @@ export function createSnmpSession(
     community?: string;
     v3?: CredentialProfileSecret;
     timeoutMs?: number;
+    retries?: number;
   }
 ): snmp.SnmpSession {
-  const timeout = opts.timeoutMs || 1500;
+  const timeout = opts.timeoutMs || 1100;
+  const retries = opts.retries ?? 1;
   if (opts.version === "3" && opts.v3?.username) {
     const authProto =
       opts.v3.authProtocol === "md5"
@@ -46,51 +48,127 @@ export function createSnmpSession(
         privProtocol: privProto,
         privKey: opts.v3.privKey,
       },
-      { port: 161, retries: 1, timeout, version: snmp.Version3 }
+      { port: 161, retries, timeout, version: snmp.Version3 }
     );
   }
 
   return snmp.createSession(ip, opts.community || "public", {
     port: 161,
-    retries: 1,
+    retries,
     timeout,
     version: opts.version === "1" ? snmp.Version1 : snmp.Version2c,
   });
 }
 
-export function getOidList(session: snmp.SnmpSession, oids: string[]): Promise<SnmpWalkVarbind[]> {
+export function getOidList(
+  session: snmp.SnmpSession,
+  oids: string[],
+  opts?: { isV3?: boolean; timeoutMs?: number; retries?: number; signal?: AbortSignal }
+): Promise<{ varbinds: SnmpWalkVarbind[]; error?: string }> {
+  if (opts?.signal?.aborted) return Promise.resolve({ varbinds: [], error: "aborted" });
+  const baseMs = opts?.timeoutMs || 1100;
+  const retries = opts?.retries ?? 1;
+  // Allow net-snmp retries plus SNMPv3 USM engine discovery round-trip
+  const deadlineMs = baseMs * (retries + 1) + (opts?.isV3 ? 1500 : 400);
+
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve([]), 1800);
-    session.get(oids, (err, vbs) => {
+    let settled = false;
+    const finish = (res: { varbinds: SnmpWalkVarbind[]; error?: string }) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      if (err || !vbs) return resolve([]);
-      resolve(
-        vbs
-          .filter((v) => !snmp.isVarbindError(v))
-          .map((v) => ({ oid: v.oid, value: v.value }))
-      );
-    });
+      opts?.signal?.removeEventListener("abort", onAbort);
+      resolve(res);
+    };
+    const onAbort = () => finish({ varbinds: [], error: "aborted" });
+    opts?.signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(
+      () => finish({ varbinds: [], error: `SNMP get timed out after ${deadlineMs}ms` }),
+      deadlineMs
+    );
+
+    try {
+      session.get(oids, (err, vbs) => {
+        if (err || !vbs) {
+          return finish({
+            varbinds: [],
+            error: err ? String(err.message || err) : undefined,
+          });
+        }
+        finish({
+          varbinds: vbs
+            .filter((v) => !snmp.isVarbindError(v))
+            .map((v) => ({ oid: v.oid, value: v.value })),
+        });
+      });
+    } catch (err: any) {
+      finish({ varbinds: [], error: err?.message || "SNMP get error" });
+    }
   });
 }
 
-export function subtreeWalk(session: snmp.SnmpSession, baseOid: string): Promise<SnmpWalkVarbind[]> {
+const MAX_SUBTREE_VARBINDS = 4000;
+
+export function subtreeWalk(
+  session: snmp.SnmpSession,
+  baseOid: string,
+  opts?: { timeoutMs?: number; signal?: AbortSignal }
+): Promise<{ varbinds: SnmpWalkVarbind[]; warning?: string }> {
+  if (opts?.signal?.aborted) return Promise.resolve({ varbinds: [] });
+  const deadlineMs = opts?.timeoutMs || 10000;
+
   return new Promise((resolve) => {
     const rows: SnmpWalkVarbind[] = [];
-    const timer = setTimeout(() => resolve(rows), 4500);
-    session.subtree(
-      baseOid,
-      20,
-      (varbinds) => {
-        for (const vb of varbinds) {
-          if (!snmp.isVarbindError(vb)) {
+    let lastOid = "";
+    let loopDetected = false;
+    let settled = false;
+
+    const finish = (warning?: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts?.signal?.removeEventListener("abort", onAbort);
+      resolve({ varbinds: rows, warning });
+    };
+    const onAbort = () => finish();
+    opts?.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const timer = setTimeout(
+      () => finish(`OID ${baseOid} partial walk (${rows.length} varbinds before ${deadlineMs}ms cap)`),
+      deadlineMs
+    );
+
+    try {
+      session.subtree(
+        baseOid,
+        20,
+        (varbinds) => {
+          if (settled || opts?.signal?.aborted) return;
+          for (const vb of varbinds) {
+            if (snmp.isVarbindError(vb)) continue;
+            if (rows.length >= MAX_SUBTREE_VARBINDS) {
+              finish(`OID ${baseOid} truncated at ${MAX_SUBTREE_VARBINDS} varbinds`);
+              return;
+            }
+            if (lastOid && vb.oid === lastOid) {
+              loopDetected = true;
+              finish(`OID ${baseOid} aborted due to repeated OID (${vb.oid})`);
+              return;
+            }
+            lastOid = vb.oid;
             rows.push({ oid: vb.oid, value: vb.value });
           }
+        },
+        (err) => {
+          if (loopDetected) return;
+          const warn = err
+            ? `OID ${baseOid}: ${String((err as any).message || err)}`
+            : undefined;
+          finish(warn);
         }
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(rows);
-      }
-    );
+      );
+    } catch (err: any) {
+      finish(`OID ${baseOid}: ${err?.message || "subtree failure"}`);
+    }
   });
 }

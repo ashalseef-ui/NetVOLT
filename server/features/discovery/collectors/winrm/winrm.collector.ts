@@ -229,15 +229,29 @@ interface HttpSoapResponse {
   body: string;
 }
 
+const MAX_WINRM_BODY_BYTES = 12 * 1024 * 1024;
+
 function postWsmanSoap(
   ip: string,
   port: number,
   basicAuth: string,
   envelope: string,
   rejectUnauthorized: boolean,
-  timeoutMs = 8000
+  timeoutMs = 8000,
+  signal?: AbortSignal
 ): Promise<HttpSoapResponse> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error("WinRM request cancelled"));
+  }
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      req.destroy(new Error("WinRM request cancelled"));
+    };
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+    };
+
     const req = https.request(
       {
         hostname: ip,
@@ -253,22 +267,46 @@ function postWsmanSoap(
         },
       },
       (res) => {
-        let body = "";
-        res.on("data", (c) => (body += c.toString("utf8")));
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        res.on("data", (c: Buffer) => {
+          if (settled) return;
+          totalBytes += c.length;
+          if (totalBytes > MAX_WINRM_BODY_BYTES) {
+            settled = true;
+            cleanup();
+            req.destroy();
+            reject(new Error(`WinRM SOAP response exceeded ${MAX_WINRM_BODY_BYTES} bytes`));
+            return;
+          }
+          chunks.push(c);
+        });
         res.on("end", () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
           resolve({
             statusCode: res.statusCode || 0,
             headers: res.headers,
-            body,
+            body: Buffer.concat(chunks).toString("utf8"),
           });
         });
       }
     );
+    signal?.addEventListener("abort", onAbort, { once: true });
     req.on("timeout", () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       req.destroy();
       reject(new Error(`WinRM connection timeout on ${ip}:${port}`));
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    });
     req.write(envelope);
     req.end();
   });
@@ -280,7 +318,8 @@ async function wsmanEnumerateClass(
   basicAuth: string,
   resourceUri: string,
   classTag: string,
-  rejectUnauthorized: boolean
+  rejectUnauthorized: boolean,
+  signal?: AbortSignal
 ): Promise<{ statusCode: number; authHeader?: string; items: Array<Record<string, string>> }> {
   const enumEnv = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
@@ -297,7 +336,7 @@ async function wsmanEnumerateClass(
   <s:Body><wsen:Enumerate><wsman:OptimizeEnumeration/><wsman:MaxElements>100</wsman:MaxElements></wsen:Enumerate></s:Body>
 </s:Envelope>`;
 
-  const first = await postWsmanSoap(ip, port, basicAuth, enumEnv, rejectUnauthorized, 7000);
+  const first = await postWsmanSoap(ip, port, basicAuth, enumEnv, rejectUnauthorized, 7000, signal);
   if (first.statusCode === 401) {
     return { statusCode: 401, authHeader: String(first.headers["www-authenticate"] || ""), items: [] };
   }
@@ -307,8 +346,9 @@ async function wsmanEnumerateClass(
 
   const allItems = parseWsmanXmlItems(first.body, classTag);
   let ctxMatch = first.body.match(/<wsen:EnumerationContext>([^<]+)<\/wsen:EnumerationContext>/);
+  let hasEndOfSequence = first.body.includes("EndOfSequence");
   let pages = 0;
-  while (ctxMatch && !first.body.includes("EndOfSequence") && pages < 5) {
+  while (ctxMatch && !hasEndOfSequence && !signal?.aborted && pages < 12) {
     pages++;
     const pullEnv = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
@@ -324,11 +364,13 @@ async function wsmanEnumerateClass(
   </s:Header>
   <s:Body><wsen:Pull><wsen:EnumerationContext>${escapeXml(ctxMatch[1])}</wsen:EnumerationContext><wsen:MaxElements>120</wsen:MaxElements></wsen:Pull></s:Body>
 </s:Envelope>`;
-    const pullRes = await postWsmanSoap(ip, port, basicAuth, pullEnv, rejectUnauthorized, 7000);
+    const pullRes = await postWsmanSoap(ip, port, basicAuth, pullEnv, rejectUnauthorized, 7000, signal);
     if (pullRes.statusCode < 200 || pullRes.statusCode >= 300) break;
     allItems.push(...parseWsmanXmlItems(pullRes.body, classTag));
-    if (pullRes.body.includes("EndOfSequence")) break;
-    ctxMatch = pullRes.body.match(/<wsen:EnumerationContext>([^<]+)<\/wsen:EnumerationContext>/);
+    hasEndOfSequence = pullRes.body.includes("EndOfSequence");
+    ctxMatch = hasEndOfSequence
+      ? null
+      : pullRes.body.match(/<wsen:EnumerationContext>([^<]+)<\/wsen:EnumerationContext>/);
   }
   return { statusCode: 200, items: allItems };
 }
@@ -337,8 +379,10 @@ async function runWsmanRemotePowerShell(
   ip: string,
   port: number,
   basicAuth: string,
-  rejectUnauthorized: boolean
+  rejectUnauthorized: boolean,
+  signal?: AbortSignal
 ): Promise<EndpointAuditResult | null> {
+  if (signal?.aborted) return null;
   const shellUri = "http://schemas.microsoft.com/wbem/wsman/1/windows/shell/cmd";
   const createEnv = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
@@ -355,7 +399,7 @@ async function runWsmanRemotePowerShell(
   <s:Body><rsp:Shell><rsp:InputStreams>stdin</rsp:InputStreams><rsp:OutputStreams>stdout stderr</rsp:OutputStreams></rsp:Shell></s:Body>
 </s:Envelope>`;
 
-  const createRes = await postWsmanSoap(ip, port, basicAuth, createEnv, rejectUnauthorized, 8000);
+  const createRes = await postWsmanSoap(ip, port, basicAuth, createEnv, rejectUnauthorized, 8000, signal);
   if (createRes.statusCode < 200 || createRes.statusCode >= 300) return null;
   const shellId = createRes.body.match(/<rsp:ShellId>([^<]+)<\/rsp:ShellId>/)?.[1];
   if (!shellId) return null;
@@ -396,13 +440,14 @@ async function runWsmanRemotePowerShell(
   <s:Body><rsp:CommandLine><rsp:Command>powershell.exe</rsp:Command><rsp:Arguments>-NoProfile -NonInteractive -EncodedCommand ${encoded}</rsp:Arguments></rsp:CommandLine></s:Body>
 </s:Envelope>`;
 
-    const cmdRes = await postWsmanSoap(ip, port, basicAuth, cmdEnv, rejectUnauthorized, 10000);
+    const cmdRes = await postWsmanSoap(ip, port, basicAuth, cmdEnv, rejectUnauthorized, 10000, signal);
     if (cmdRes.statusCode < 200 || cmdRes.statusCode >= 300) return null;
     const commandId = cmdRes.body.match(/<rsp:CommandId>([^<]+)<\/rsp:CommandId>/)?.[1];
     if (!commandId) return null;
 
-    let stdoutFull = "";
-    for (let i = 0; i < 10; i++) {
+    const stdoutChunks: string[] = [];
+    let stdoutBytes = 0;
+    for (let i = 0; i < 40 && !signal?.aborted; i++) {
       const recEnv = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
   xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing"
@@ -418,17 +463,21 @@ async function runWsmanRemotePowerShell(
   </s:Header>
   <s:Body><rsp:Receive><rsp:DesiredStream CommandId="${escapeXml(commandId)}">stdout stderr</rsp:DesiredStream></rsp:Receive></s:Body>
 </s:Envelope>`;
-      const recRes = await postWsmanSoap(ip, port, basicAuth, recEnv, rejectUnauthorized, 15000);
+      const recRes = await postWsmanSoap(ip, port, basicAuth, recEnv, rejectUnauthorized, 15000, signal);
       if (recRes.statusCode < 200 || recRes.statusCode >= 300) break;
       const chunkRe = /<rsp:Stream[^>]*Name="stdout"[^>]*>([^<]+)<\/rsp:Stream>/g;
       let cm: RegExpExecArray | null;
       while ((cm = chunkRe.exec(recRes.body)) !== null) {
-        stdoutFull += Buffer.from(cm[1].trim(), "base64").toString("utf8");
+        const decoded = Buffer.from(cm[1].trim(), "base64").toString("utf8");
+        stdoutBytes += Buffer.byteLength(decoded);
+        if (stdoutBytes > MAX_WINRM_BODY_BYTES) break;
+        stdoutChunks.push(decoded);
       }
-      if (recRes.body.includes("CommandState/Done")) break;
+      if (stdoutBytes > MAX_WINRM_BODY_BYTES || recRes.body.includes("CommandState/Done")) break;
     }
 
-    const trimmed = stdoutFull.trim();
+    if (signal?.aborted) return null;
+    const trimmed = stdoutChunks.join("").trim();
     if (!trimmed.startsWith("{")) return null;
     const parsed = parseWindowsAuditJson(trimmed);
     return parsed.success ? parsed : null;
@@ -441,8 +490,12 @@ async function runWsmanRemotePowerShell(
 
 async function probeWinRmSoap(
   ip: string,
-  secret: CredentialProfileSecret
+  secret: CredentialProfileSecret,
+  signal?: AbortSignal
 ): Promise<EndpointAuditResult> {
+  if (signal?.aborted) {
+    return { success: false, error: "WinRM audit cancelled", hardware: [], software: [] };
+  }
   if (!/^[a-zA-Z0-9.:-]+$/.test(ip)) {
     return { success: false, error: "Invalid WinRM target host/IP", hardware: [], software: [] };
   }
@@ -466,7 +519,8 @@ async function probeWinRmSoap(
       basicAuth,
       "http://schemas.microsoft.com/wbem/wsman/1/wmi/root/cimv2/Win32_OperatingSystem",
       "Win32_OperatingSystem",
-      rejectUnauthorized
+      rejectUnauthorized,
+      signal
     );
     if (osCheck.statusCode === 401) {
       return {
@@ -486,9 +540,12 @@ async function probeWinRmSoap(
     }
 
     // Try full Remote Shell PowerShell first for complete HKLM/HKCU + AppX + Defender + Sockets
-    const shellAudit = await runWsmanRemotePowerShell(ip, port, basicAuth, rejectUnauthorized);
+    const shellAudit = await runWsmanRemotePowerShell(ip, port, basicAuth, rejectUnauthorized, signal);
     if (shellAudit && shellAudit.success) {
       return shellAudit;
+    }
+    if (signal?.aborted) {
+      return { success: false, error: "WinRM audit cancelled", hardware: [], software: [] };
     }
 
     // Fall back to rich multi-class WS-Man WMI enumeration
@@ -516,7 +573,7 @@ async function probeWinRmSoap(
       Win32_OperatingSystem: osCheck.items,
     };
 
-    for (let i = 0; i < classDefs.length; i += 4) {
+    for (let i = 0; i < classDefs.length && !signal?.aborted; i += 4) {
       const batch = classDefs.slice(i, i + 4);
       const settled = await Promise.allSettled(
         batch.map(([cls, ns]) =>
@@ -526,7 +583,8 @@ async function probeWinRmSoap(
             basicAuth,
             `http://schemas.microsoft.com/wbem/wsman/1/wmi/${ns}/${cls}`,
             cls,
-            rejectUnauthorized
+            rejectUnauthorized,
+            signal
           ).then((r) => ({ cls, items: r.items }))
         )
       );
@@ -535,6 +593,10 @@ async function probeWinRmSoap(
           classes[s.value.cls] = s.value.items;
         }
       }
+    }
+
+    if (signal?.aborted) {
+      return { success: false, error: "WinRM audit cancelled", hardware: [], software: [] };
     }
 
     return buildAuditFromWsmanMap(classes);
@@ -550,8 +612,13 @@ async function probeWinRmSoap(
 
 export async function collectWindowsAudit(
   ip: string,
-  secret: CredentialProfileSecret
+  secret: CredentialProfileSecret,
+  signal?: AbortSignal
 ): Promise<EndpointAuditResult> {
+  if (signal?.aborted) {
+    return { success: false, error: "WinRM audit cancelled", hardware: [], software: [] };
+  }
+
   if (os.platform() === "win32") {
     try {
       const psScript = buildWindowsInventoryScript(ip);
@@ -563,6 +630,7 @@ export async function collectWindowsAudit(
         {
           timeout: 45000,
           maxBuffer: 15 * 1024 * 1024,
+          signal,
           env: {
             ...process.env,
             NETVOLT_WINRM_USER: fullUsername,
@@ -580,13 +648,16 @@ export async function collectWindowsAudit(
         throw new Error(stderr.trim());
       }
     } catch (err: any) {
+      if (signal?.aborted || err?.name === "AbortError") {
+        return { success: false, error: "WinRM audit cancelled", hardware: [], software: [] };
+      }
       const rawErr = err?.stderr || err?.stdout || err?.message || "Windows CIM execution failed";
       const cleanErr = String(rawErr)
         .replace(/^Command failed:.*?\r?\n?/i, "")
         .split(/\r?\n/)[0]
         .trim();
 
-      const winrmFallback = await probeWinRmSoap(ip, secret);
+      const winrmFallback = await probeWinRmSoap(ip, secret, signal);
       if (winrmFallback.success) return winrmFallback;
       return {
         success: false,
@@ -597,5 +668,5 @@ export async function collectWindowsAudit(
     }
   }
 
-  return probeWinRmSoap(ip, secret);
+  return probeWinRmSoap(ip, secret, signal);
 }

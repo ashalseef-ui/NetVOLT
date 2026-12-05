@@ -14,7 +14,7 @@ All records come exclusively from live network/endpoint scans or explicit user e
    - **Windows**: Double-click `start-windows.bat` (or run `npm install` then `set NETVOLT_LOCAL=1 && npm run dev`)
    - **Linux / macOS**: `chmod +x start.sh && ./start.sh`
 4. Open **http://127.0.0.1:3000** in your browser and sign in (default credentials: **`admin` / `admin`** — change the password inside **Vault & Ops** after first login).
-5. NetVOLT automatically detects active local network interfaces and pre-fills your LAN target subnet on **Discovery**; click **Start Host Discovery** to launch an unthrottled concurrent scan.
+5. NetVOLT automatically detects active local network interfaces and pre-fills your LAN target subnet on **Discovery**; click **Start Host Discovery** to launch a throttled, cancellable concurrent scan.
 
 > **External Data Persistence:** Standalone launchers set `NETVOLT_LOCAL=1` and store the SQLite database (`netvolt.db`), vault sealing key (`.vault.key`), and logs outside the extracted app directory:
 > - Windows: `%LOCALAPPDATA%\NetVOLT\data`
@@ -51,13 +51,13 @@ Open **Endpoint Intel** in the sidebar to inspect cross-fleet endpoint telemetry
 
 | Protocol / Capability | Windows Host | Linux / macOS Host | Notes |
 |---|---|---|---|
-| **ICMP Ping / OS ARP** | Argument-array `ping` + `arp -a` | Argument-array `ping` + `ip neigh` / `arp -a` | Falls back gracefully to TCP connect probes if ICMP is blocked |
-| **TCP Banners & TLS X.509** | Built-in Node sockets | Built-in Node sockets | Extracts SSH/HTTP/RTSP/SMTP banners & TLS certificate CN/issuer/expiry |
-| **Industrial / OT & BMC** | Pure-Node `net` / `dgram` / `https` | Pure-Node `net` / `dgram` / `https` | Modbus/TCP (502), EtherNet/IP CIP (44818), S7comm (102), OPC-UA (4840), BACnet/IP (47808), DNP3 (20000), MQTT (1883/8883), IPMI (623), Redfish BMC (`/redfish/v1`), RTSP (554) |
+| **ICMP Ping / OS ARP** | Argument-array `ping` (queued at <=24 processes) + `arp -a` | Argument-array `ping` (queued at <=24 processes) + `ip neigh` / `arp -a` | Prevents OS process/rate-limit storms on large subnets; falls back to TCP connect probes if ICMP is unavailable |
+| **TCP Banners & TLS X.509** | Built-in Node sockets (capped at 4-10 ports/host) | Built-in Node sockets (capped at 4-10 ports/host) | Extracts SSH/HTTP/RTSP/SMTP banners & TLS certificate CN/issuer/expiry with scan AbortSignal cancellation |
+| **Industrial / OT & BMC** | Pure-Node `net` / `dgram` / `https` | Pure-Node `net` / `dgram` / `https` | Handshake-verified: Modbus/TCP MEI 14 (502), EtherNet/IP ListIdentity (44818), OPC-UA `HEL`/`ACKF` (4840), BACnet/IP `I-Am` (47808), IPMI ASF RMCP (623), Redfish BMC (`/redfish/v1`), RTSP banner (554). Passive port-only detection: S7comm (102), DNP3 (20000), MQTT (1883/8883) |
 | **UDP Host Discovery** | NetBIOS (137), SSDP (1900), mDNS (5353) | NetBIOS (137), SSDP (1900), mDNS (5353) | Hostname, workgroup/domain, MAC, and device role fingerprinting |
-| **SNMP v1 / v2c / v3** | Pure-JS `net-snmp` | Pure-JS `net-snmp` | MIB-II, IF-MIB, IP-MIB ARP, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY (hardware/firmware/serials), UPS-MIB, HOST-RESOURCES |
-| **Linux / Network SSHv2** | Pure-JS `ssh2` | Pure-JS `ssh2` | TOFU SHA-256 host-key pinning; gathers OS, kernel, architecture, uptime, DMI, BIOS, CPU, RAM, disks, NICs, `dpkg`/`rpm`/`apk`, `systemd`, live sockets & ghost runtimes |
-| **Windows CIM / WinRM** | PowerShell `New-CimSession` (`-EncodedCommand`) + HTTP(S) WinRM SOAP | Pure-Node WinRM HTTP/HTTPS SOAP (`5985`/`5986`) | OS caption/build/arch, domain, uptime, baseboard, CPU, RAM, disks, NICs, software/hotfixes/services, `Get-NetTCPConnection`, `Get-ScheduledTask`, ghost runtimes |
+| **SNMP v1 / v2c / v3** | Pure-JS `net-snmp` | Pure-JS `net-snmp` | Sequential per-device subtree walks with auto v2c->v1 fallback, OID loop guards, MIB-II, IF-MIB, BRIDGE/Q-BRIDGE FDB, LLDP, CDP, ENTITY, UPS-MIB, HOST-RESOURCES (requires live vendor MIB testing for non-standard switches) |
+| **Linux / Network SSHv2** | Pure-JS `ssh2` | Pure-JS `ssh2` | TOFU SHA-256 host-key pinning, 12 MB output cap, immediate abort support; gathers OS, kernel, uptime, DMI, BIOS, CPU, RAM, disks, NICs, packages, `systemd`, live sockets & ghost runtimes |
+| **Windows CIM / WinRM** | PowerShell `New-CimSession` (`-EncodedCommand`) + HTTPS WinRM SOAP | Pure-Node WinRM HTTPS SOAP (`5986`; HTTP Basic disabled) | OS caption/build/arch, domain, uptime, baseboard, CPU, RAM, disks, NICs, software/hotfixes/services, `Get-NetTCPConnection`, `Get-ScheduledTask`, ghost runtimes |
 | **Optional Nmap Import** | Auto-detected if `nmap` is in `PATH` | Auto-detected if `nmap` is in `PATH` | Optional; NetVOLT works fully without Nmap |
 
 ---

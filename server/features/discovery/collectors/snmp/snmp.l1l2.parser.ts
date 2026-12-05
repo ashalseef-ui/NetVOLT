@@ -275,17 +275,23 @@ export function processL1L2Varbind(
     if (Number.isInteger(bp) && Number.isInteger(pvid)) acc.bridgePortPvid.set(bp, pvid);
     return true;
   }
-  if (oid.startsWith("1.3.6.1.2.1.17.7.1.4.3.1.")) {
-    const rest = oid.slice("1.3.6.1.2.1.17.7.1.4.3.1.".length).split(".");
-    if (rest.length === 2) {
+  if (oid.startsWith("1.3.6.1.2.1.17.7.1.4.3.1.") || oid.startsWith("1.3.6.1.2.1.17.7.1.4.2.1.")) {
+    const prefix = oid.startsWith("1.3.6.1.2.1.17.7.1.4.3.1.")
+      ? "1.3.6.1.2.1.17.7.1.4.3.1."
+      : "1.3.6.1.2.1.17.7.1.4.2.1.";
+    const rest = oid.slice(prefix.length).split(".");
+    if (rest.length >= 2) {
       const col = rest[0];
-      const vid = Number(rest[1]);
-      if (Number.isInteger(vid) && vid > 0) {
+      const vid = Number(rest[rest.length - 1]);
+      if (Number.isInteger(vid) && vid > 0 && vid <= 4094) {
         if (!acc.vlanStaticMap.has(vid)) acc.vlanStaticMap.set(vid, { egressBps: [], untaggedBps: [] });
         const v = acc.vlanStaticMap.get(vid)!;
-        if (col === "1") v.name = strVal(value);
-        else if (col === "2") v.egressBps = decodePortListBitmap(value);
-        else if (col === "4") v.untaggedBps = decodePortListBitmap(value);
+        if (col === "1" && prefix.endsWith(".3.1.")) v.name = strVal(value);
+        else if (col === "2" || (col === "4" && prefix.endsWith(".2.1."))) {
+          if (v.egressBps.length === 0) v.egressBps = decodePortListBitmap(value);
+        } else if (col === "4" && prefix.endsWith(".3.1.") || col === "5") {
+          if (v.untaggedBps.length === 0) v.untaggedBps = decodePortListBitmap(value);
+        }
       }
     }
     return true;

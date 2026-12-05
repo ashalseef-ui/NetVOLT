@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import express from "express";
 import { openSqliteDatabase } from "../../server/core/db/sqliteDriver.js";
 import { runMigrations } from "../../server/core/db/migrations/index.js";
@@ -16,10 +17,14 @@ import { initVaultCipher, setMasterPassphrase } from "../../server/features/auth
 import { CredentialsRepo } from "../../server/features/credentials/credentials.repo.js";
 import { computeScanSafeLocalCidrs } from "../../server/features/discovery/collectors/arp/arp.collector.js";
 import {
+  buildOpcUaHelloPacket,
   parseBacnetIam,
   parseEtherNetIpListIdentity,
   parseIpmiRmcpPong,
   parseModbusDeviceIdResponse,
+  parseOpcUaAckResponse,
+  probeModbusTcp,
+  probeOpcUaHello,
 } from "../../server/features/discovery/collectors/industrial/industrial.collector.js";
 import { parseSnmpWalkFixture } from "../../server/features/discovery/collectors/snmp/snmp.collector.js";
 import { parseSshAuditOutput } from "../../server/features/discovery/collectors/ssh/ssh.collector.js";
@@ -544,12 +549,14 @@ test("Vault credential auto-matching orders by OS/ports and /api/devices/:id/aud
     assert.equal(nonePayload.credential_profile_name, "Unauthenticated only");
 
     for (const sid of [autoPayload.scan.id, nonePayload.scan.id]) {
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 80; i++) {
         const st = discoveryRepo.getScan(sid);
         if (st && st.status !== "running") break;
         await new Promise((r) => setTimeout(r, 100));
       }
+      coordinator.cancelScan(sid);
     }
+    await new Promise((r) => setTimeout(r, 50));
     db.close();
   } finally {
     setMasterPassphrase("");
@@ -757,4 +764,173 @@ LOCALUSER|ops|/home/ops|/bin/bash`,
   assert.ok(linuxEnriched.artifacts?.some((a) => a.artifact_kind === "share" && a.name === "/srv/nfs"));
   assert.ok(linuxEnriched.artifacts?.some((a) => a.artifact_kind === "local_admin" && a.name === "ops"));
 });
+
+test("Hardened OT framing, BACnet routed I-Am, IPMI ASF 0x06, OPC-UA HEL/ACK, and Q-BRIDGE TimeFilter.VID SNMP parsing", async () => {
+  // 1. Truncated Modbus response is rejected until full MBAP length arrives
+  const modbusFull = Buffer.concat([
+    Buffer.from([0x00, 0x01, 0x00, 0x00, 0x00, 26, 0x01, 0x2b, 0x0e, 0x01, 0x81, 0x00, 0x00, 0x02]),
+    Buffer.from([0x00, 4]),
+    Buffer.from("WAGO", "utf8"),
+    Buffer.from([0x01, 10]),
+    Buffer.from("750-8212  ", "utf8"),
+  ]);
+  assert.equal(parseModbusDeviceIdResponse(modbusFull.subarray(0, 18)), null);
+  const modbusComplete = parseModbusDeviceIdResponse(modbusFull);
+  assert.equal(modbusComplete?.vendor, "WAGO");
+  assert.equal(modbusComplete?.details?.verification, "protocol_verified");
+
+  // Local TCP fragmented Modbus server test: verifies probeModbusTcp waits for full MBAP frame
+  const mbServer = net.createServer((sock) => {
+    sock.once("data", () => {
+      sock.write(modbusFull.subarray(0, 16));
+      setTimeout(() => sock.write(modbusFull.subarray(16)), 20);
+    });
+  });
+  await new Promise<void>((r) => mbServer.listen(0, "127.0.0.1", r));
+  const mbPort = (mbServer.address() as net.AddressInfo).port;
+  try {
+    const mbLive = await probeModbusTcp("127.0.0.1", mbPort, 800);
+    assert.equal(mbLive?.vendor, "WAGO");
+    assert.equal(mbLive?.productCode, "750-8212");
+  } finally {
+    await new Promise<void>((r) => mbServer.close(() => r()));
+  }
+
+  // 2. IPMI ASF RMCP class 0x06 pong
+  const asfPong = Buffer.alloc(28, 0);
+  asfPong[0] = 0x06;
+  asfPong[3] = 0x06; // standard ASF class
+  asfPong[8] = 0x40;
+  asfPong.writeUInt32BE(4542, 12);
+  asfPong[16] = 0x80;
+  const asfRes = parseIpmiRmcpPong(asfPong);
+  assert.equal(asfRes?.protocol, "ipmi");
+  assert.equal(asfRes?.details?.rmcp_class, 0x06);
+
+  // 3. BACnet Forwarded-NPDU (0x04) with DNET/SNET containing decoy 0x10,0x00 + opening/closing context tags
+  const bacnetRouted = Buffer.from([
+    0x81, 0x04, 0x00, 0x24, // Forwarded-NPDU
+    10, 0, 0, 5, 0xba, 0xc0, // orig IP + port (6 bytes -> NPDU starts at offset 10)
+    0x01, 0x28, // NPDU v1 + DNET + SNET
+    0x10, 0x00, 0x01, 0xaa, // DNET=0x1000 (decoy!), DLEN=1, DADR=0xaa
+    0x00, 0x02, 0x01, 0xbb, // SNET=2, SLEN=1, SADR=0xbb
+    0xfe, // Hop count = 254
+    0x10, 0x00, // Real Unconfirmed-Request I-Am
+    0xc4, 0x02, 0x00, 0x12, 0x34, // Device 0x1234 = 4660
+    0x22, 0x04, 0x00, // Max APDU = 1024
+    0x91, 0x00, // Segmentation = both
+    0x21, 0x0a, // Vendor 10 = Schneider Electric
+  ]);
+  const bacRoutedParsed = parseBacnetIam(bacnetRouted);
+  assert.equal(bacRoutedParsed?.deviceId, "4660");
+  assert.equal(bacRoutedParsed?.vendor, "Schneider Electric");
+
+  // Reject NPDU network layer message (bit 7 = 0x80) even if body has 0x10 0x00
+  const bacNetLayer = Buffer.from([
+    0x81, 0x0b, 0x00, 0x0c,
+    0x01, 0x80, 0x01, 0x10, 0x00, 0xc4, 0x02, 0x00, 0x00, 0x01,
+  ]);
+  assert.equal(parseBacnetIam(bacNetLayer), null);
+
+  // 4. OPC-UA HEL -> ACKF verification over local TCP socket
+  const hel = buildOpcUaHelloPacket("opc.tcp://127.0.0.1:4840");
+  assert.equal(hel.subarray(0, 4).toString("ascii"), "HELF");
+  const ackPkt = Buffer.alloc(28, 0);
+  ackPkt.write("ACKF", 0, "ascii");
+  ackPkt.writeUInt32LE(28, 4);
+  ackPkt.writeUInt32LE(0, 8);
+  ackPkt.writeUInt32LE(65536, 12);
+  ackPkt.writeUInt32LE(65536, 16);
+  const parsedAck = parseOpcUaAckResponse(ackPkt, 4840);
+  assert.equal(parsedAck?.protocol, "opcua");
+  assert.equal(parsedAck?.details?.verification, "protocol_verified");
+
+  const uaServer = net.createServer((sock) => {
+    sock.once("data", () => sock.write(ackPkt));
+  });
+  await new Promise<void>((r) => uaServer.listen(0, "127.0.0.1", r));
+  const uaPort = (uaServer.address() as net.AddressInfo).port;
+  try {
+    const uaLive = await probeOpcUaHello("127.0.0.1", uaPort, 800);
+    assert.equal(uaLive?.details?.verification, "protocol_verified");
+  } finally {
+    await new Promise<void>((r) => uaServer.close(() => r()));
+  }
+
+  // 5. SNMP Q-BRIDGE TimeFilter.VID indexing
+  const qbridge = parseSnmpWalkFixture([
+    { oid: "1.3.6.1.2.1.1.1.0", value: "Cisco IOS Switch" },
+    { oid: "1.3.6.1.2.1.17.7.1.4.3.1.1.20", value: "OT_CONTROL" },
+    { oid: "1.3.6.1.2.1.17.7.1.4.2.1.3.0.30", value: Buffer.from([0xc0]) },
+  ]);
+  assert.ok(qbridge.vlans.some((v) => v.vlan_id === 20 && v.name === "OT_CONTROL"));
+  assert.ok(qbridge.vlans.some((v) => v.vlan_id === 30));
+});
+
+test("ScanCoordinator: supports mid-scan cancellation and per-host fault isolation", async () => {
+  const { dir, dbPath } = makeTempDbPath("coord-resilience");
+  try {
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const assetsRepo = new AssetsRepo(db);
+    const networkRepo = new NetworkRepo(db);
+    const auditRepo = new AuditRepo(db);
+    const discoveryRepo = new DiscoveryRepo(db);
+    const credentialsRepo = new CredentialsRepo(db);
+    const settingsRepo = new SettingsRepo(db);
+    const testConfig = makeTestConfig(dir, dbPath);
+
+    // Stub assetsRepo.getByIp to fail only for 127.0.0.2 while allowing 127.0.0.1 to complete
+    const origGetByIp = assetsRepo.getByIp.bind(assetsRepo);
+    assetsRepo.getByIp = (ip: string) => {
+      if (ip === "127.0.0.2") {
+        throw new Error("Simulated single-host repo exception");
+      }
+      return origGetByIp(ip);
+    };
+
+    const coordinator = new ScanCoordinator(
+      assetsRepo,
+      networkRepo,
+      auditRepo,
+      discoveryRepo,
+      credentialsRepo,
+      settingsRepo,
+      testConfig
+    );
+
+    const faultScan = await coordinator.startScan({
+      targets: ["127.0.0.2", "127.0.0.1"],
+      methods: ["icmp"],
+      ports: "",
+      credential_profile_id: "__none__",
+    });
+
+    let settledFault: any;
+    for (let i = 0; i < 60; i++) {
+      settledFault = discoveryRepo.getScan(faultScan.id);
+      if (settledFault && settledFault.status !== "running") break;
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    assert.equal(settledFault?.status, "completed");
+    assert.ok(settledFault?.logs?.some((l: any) => l.message.includes("Simulated single-host repo exception")));
+
+    // Verify immediate cancelScan transitions to cancelled cleanly without worker crashes
+    const cancelTarget = await coordinator.startScan({
+      targets: ["192.0.2.1-192.0.2.30"],
+      methods: ["ports"],
+      ports: "65531,65532",
+      credential_profile_id: "__none__",
+    });
+    const cancelledOk = coordinator.cancelScan(cancelTarget.id);
+    assert.equal(cancelledOk, true);
+    await new Promise((r) => setTimeout(r, 150));
+    const cancelledState = discoveryRepo.getScan(cancelTarget.id);
+    assert.equal(cancelledState?.status, "cancelled");
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 
