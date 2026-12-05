@@ -61,18 +61,40 @@ class NodeSqliteAdapter implements SqliteDriver {
     };
   }
 
+  private txDepth = 0;
+
   transaction<T>(fn: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE;");
+    this.txDepth++;
+    const savepointName = `sp_${this.txDepth}`;
+    if (this.txDepth === 1) {
+      this.db.exec("BEGIN IMMEDIATE;");
+    } else {
+      this.db.exec(`SAVEPOINT ${savepointName};`);
+    }
     try {
       const result = fn();
-      this.db.exec("COMMIT;");
+      if (this.txDepth === 1) {
+        this.db.exec("COMMIT;");
+      } else {
+        this.db.exec(`RELEASE ${savepointName};`);
+      }
+      this.txDepth--;
       return result;
     } catch (err) {
-      try {
-        this.db.exec("ROLLBACK;");
-      } catch {
-        // ignore rollback failure
+      if (this.txDepth === 1) {
+        try {
+          this.db.exec("ROLLBACK;");
+        } catch {
+          // ignore rollback failure
+        }
+      } else {
+        try {
+          this.db.exec(`ROLLBACK TO ${savepointName};`);
+        } catch {
+          // ignore rollback failure
+        }
       }
+      this.txDepth--;
       throw err;
     }
   }
@@ -205,22 +227,44 @@ class SqlJsWasmAdapter implements SqliteDriver {
     };
   }
 
+  private txDepth = 0;
+
   transaction<T>(fn: () => T): T {
-    this.inTx = true;
-    this.db.run("BEGIN;");
+    this.txDepth++;
+    const savepointName = `sp_${this.txDepth}`;
+    if (this.txDepth === 1) {
+      this.inTx = true;
+      this.db.run("BEGIN;");
+    } else {
+      this.db.run(`SAVEPOINT ${savepointName};`);
+    }
     try {
       const result = fn();
-      this.db.run("COMMIT;");
-      this.inTx = false;
-      this.flushToDisk();
+      if (this.txDepth === 1) {
+        this.db.run("COMMIT;");
+        this.inTx = false;
+        this.flushToDisk();
+      } else {
+        this.db.run(`RELEASE ${savepointName};`);
+      }
+      this.txDepth--;
       return result;
     } catch (err) {
-      this.inTx = false;
-      try {
-        this.db.run("ROLLBACK;");
-      } catch {
-        // ignore
+      if (this.txDepth === 1) {
+        this.inTx = false;
+        try {
+          this.db.run("ROLLBACK;");
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          this.db.run(`ROLLBACK TO ${savepointName};`);
+        } catch {
+          // ignore
+        }
       }
+      this.txDepth--;
       throw err;
     }
   }
