@@ -18,20 +18,18 @@ export const DASHBOARD_MODE_KEY = "netvolt_dashboard_screen_mode_v1";
 
 export type DashboardScreenMode = "command" | "explorer";
 export type ExplorerLayerFilter = "all" | "l3" | "l2" | "l1";
-export type CommandSectionKey = "kpiRow" | "mainWorkspace" | "portsAndSubnets" | "moduleStrip";
+export type CommandSectionKey = "kpiRow" | "mainWorkspace" | "portsAndSubnets";
 
 export const DEFAULT_SECTION_ORDER: CommandSectionKey[] = [
   "kpiRow",
   "mainWorkspace",
   "portsAndSubnets",
-  "moduleStrip",
 ];
 
 export const SECTION_LABELS: Record<CommandSectionKey, string> = {
   kpiRow: "KPI & Health Row",
   mainWorkspace: "Topology, Traffic & Insights",
   portsAndSubnets: "Open Ports & Subnets Charts",
-  moduleStrip: "Quick Module Strip",
 };
 
 export interface WidgetPrefs {
@@ -43,7 +41,6 @@ export interface WidgetPrefs {
   aiInsights: boolean;
   openPorts: boolean;
   subnetsChart: boolean;
-  moduleStrip: boolean;
 }
 
 export const DEFAULT_PREFS: WidgetPrefs = {
@@ -55,7 +52,6 @@ export const DEFAULT_PREFS: WidgetPrefs = {
   aiInsights: true,
   openPorts: true,
   subnetsChart: true,
-  moduleStrip: true,
 };
 
 export interface OverviewViewProps {

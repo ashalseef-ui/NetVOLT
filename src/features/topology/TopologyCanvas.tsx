@@ -54,8 +54,8 @@ interface NodePos {
   y: number;
 }
 
-const CANVAS_W = 1000;
-const CANVAS_H = 620;
+const DEFAULT_CANVAS_W = 1000;
+const DEFAULT_CANVAS_H = 620;
 
 const ROLE_TIER: Record<string, number> = {
   firewall: 0,
@@ -103,7 +103,11 @@ function classifyZoneCategory(role: Asset["role"]): ZoneCategoryKey | null {
   return "iot";
 }
 
-function computeZoneLayout(assets: Asset[]): {
+function computeZoneLayout(
+  assets: Asset[],
+  canvasW: number,
+  canvasH: number
+): {
   positions: Record<string, NodePos>;
   zones: CategoryZoneBox[];
 } {
@@ -129,15 +133,16 @@ function computeZoneLayout(assets: Asset[]): {
   }
 
   const placeRow = (row: Asset[], y: number) => {
-    const spacing = Math.min(220, Math.max(145, 760 / Math.max(1, row.length)));
-    const startX = 480 - ((row.length - 1) * spacing) / 2;
+    const usableRowW = Math.max(240, canvasW - 140);
+    const spacing = Math.min(220, Math.max(135, usableRowW / Math.max(1, row.length)));
+    const startX = canvasW / 2 - ((row.length - 1) * spacing) / 2;
     row.forEach((a, idx) => {
       positions[a.id] = { x: Math.round(startX + idx * spacing), y };
     });
   };
 
-  if (tier0.length > 0) placeRow(tier0, 82);
-  if (tier1.length > 0) placeRow(tier1, tier0.length > 0 ? 195 : 100);
+  if (tier0.length > 0) placeRow(tier0, 74);
+  if (tier1.length > 0) placeRow(tier1, tier0.length > 0 ? 178 : 84);
 
   const activeZoneKeys = (["servers", "users", "printers", "iot"] as ZoneCategoryKey[]).filter(
     (k) => zoneBuckets[k].length > 0
@@ -146,10 +151,14 @@ function computeZoneLayout(assets: Asset[]): {
   const zones: CategoryZoneBox[] = [];
   if (activeZoneKeys.length === 0) return { positions, zones };
 
-  const topY = tier0.length > 0 || tier1.length > 0 ? 315 : 130;
-  const totalMarginX = 44;
-  const gapX = 18;
-  const usableW = CANVAS_W - totalMarginX * 2 - gapX * (activeZoneKeys.length - 1);
+  const hasUpperTiers = tier0.length > 0 || tier1.length > 0;
+  const topY = tier0.length > 0 && tier1.length > 0 ? 276 : hasUpperTiers ? 190 : 72;
+  const totalMarginX = 36;
+  const gapX = 16;
+  const usableW = Math.max(
+    activeZoneKeys.length * 150,
+    canvasW - totalMarginX * 2 - gapX * (activeZoneKeys.length - 1)
+  );
   const totalWeight = activeZoneKeys.reduce(
     (acc, k) => acc + Math.max(1, Math.min(3, Math.ceil(zoneBuckets[k].length / 2))),
     0
@@ -159,11 +168,12 @@ function computeZoneLayout(assets: Asset[]): {
   for (const key of activeZoneKeys) {
     const bucket = zoneBuckets[key];
     const weight = Math.max(1, Math.min(3, Math.ceil(bucket.length / 2)));
-    const boxW = Math.max(170, Math.round((usableW * weight) / totalWeight));
-    const cols = boxW >= 290 && bucket.length > 2 ? 2 : 1;
+    const boxW = Math.max(150, Math.round((usableW * weight) / totalWeight));
+    const cols = boxW >= 280 && bucket.length > 2 ? 2 : 1;
     const rows = Math.ceil(bucket.length / cols);
-    const cellH = 68;
-    const boxH = Math.max(140, Math.min(270, 48 + rows * cellH));
+    const cellH = 66;
+    const maxBoxH = Math.max(150, canvasH - topY - 48);
+    const boxH = Math.max(130, Math.min(maxBoxH, 48 + rows * cellH));
 
     zones.push({
       key,
@@ -181,7 +191,7 @@ function computeZoneLayout(assets: Asset[]): {
       const colW = boxW / cols;
       positions[a.id] = {
         x: Math.round(cursorX + colW * col + colW / 2),
-        y: Math.round(topY + 56 + row * Math.min(68, (boxH - 64) / Math.max(1, rows))),
+        y: Math.round(topY + 56 + row * Math.min(66, (boxH - 64) / Math.max(1, rows))),
       };
     });
 
@@ -194,7 +204,9 @@ function computeZoneLayout(assets: Asset[]): {
 function computeInitialPositions(
   assets: Asset[],
   links: TopologyLink[],
-  mode: "force" | "hierarchical"
+  mode: "force" | "hierarchical",
+  canvasW: number,
+  canvasH: number
 ): Record<string, NodePos> {
   const result: Record<string, NodePos> = {};
   if (assets.length === 0) return result;
@@ -205,24 +217,31 @@ function computeInitialPositions(
       const t = ROLE_TIER[a.role] ?? 3;
       tiers[t].push(a);
     }
-    for (let t = 0; t <= 3; t++) {
-      const row = tiers[t];
-      const spacing = Math.max(150, 940 / Math.max(1, row.length));
-      const startX = 500 - ((row.length - 1) * spacing) / 2;
+    const populatedTiers = [0, 1, 2, 3].filter((t) => tiers[t].length > 0);
+    const tierCount = populatedTiers.length;
+    const usableH = Math.max(140, canvasH - 130);
+    const rowGap = tierCount <= 1 ? 0 : Math.min(140, usableH / (tierCount - 1));
+    const startY = tierCount <= 1 ? Math.round(canvasH / 2) : Math.round((canvasH - rowGap * (tierCount - 1)) / 2);
+
+    populatedTiers.forEach((tierId, rowIndex) => {
+      const row = tiers[tierId];
+      const spacing = Math.min(210, Math.max(145, (canvasW - 100) / Math.max(1, row.length)));
+      const startX = canvasW / 2 - ((row.length - 1) * spacing) / 2;
+      const y = Math.round(startY + rowIndex * rowGap);
       row.forEach((a, idx) => {
         result[a.id] = {
           x: Math.round(startX + idx * spacing),
-          y: 90 + t * 140,
+          y,
         };
       });
-    }
+    });
     return result;
   }
 
   const n = assets.length;
-  const cx = 500;
-  const cy = 310;
-  const r = Math.min(240, 80 + n * 14);
+  const cx = canvasW / 2;
+  const cy = canvasH / 2;
+  const r = Math.min(Math.min(canvasW, canvasH) * 0.36, 72 + n * 14);
   assets.forEach((a, idx) => {
     if (a.pos_x !== null && a.pos_x !== undefined && a.pos_y !== null && a.pos_y !== undefined) {
       result[a.id] = { x: a.pos_x, y: a.pos_y };
@@ -239,6 +258,9 @@ function computeInitialPositions(
     (a) => a.pos_x !== null && a.pos_x !== undefined && a.pos_y !== null && a.pos_y !== undefined
   );
   if (allSaved) return result;
+
+  const padX = Math.min(90, Math.round(canvasW * 0.1));
+  const padY = Math.min(70, Math.round(canvasH * 0.12));
 
   for (let iter = 0; iter < 40; iter++) {
     const disp: Record<string, NodePos> = {};
@@ -269,7 +291,7 @@ function computeInitialPositions(
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       const dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
-      const ideal = 160;
+      const ideal = 155;
       const f = (dist - ideal) * 0.08;
       disp[l.source_asset_id].x += (dx / dist) * f;
       disp[l.source_asset_id].y += (dy / dist) * f;
@@ -278,12 +300,51 @@ function computeInitialPositions(
     }
 
     for (const a of assets) {
-      result[a.id].x = Math.max(80, Math.min(920, result[a.id].x + disp[a.id].x));
-      result[a.id].y = Math.max(70, Math.min(550, result[a.id].y + disp[a.id].y));
+      result[a.id].x = Math.max(padX, Math.min(canvasW - padX, result[a.id].x + disp[a.id].x));
+      result[a.id].y = Math.max(padY, Math.min(canvasH - padY, result[a.id].y + disp[a.id].y));
     }
   }
 
   return result;
+}
+
+function computeFitTransform(
+  assets: Asset[],
+  posMap: Record<string, NodePos>,
+  canvasW: number,
+  canvasH: number,
+  zones?: CategoryZoneBox[]
+): { zoom: number; pan: { x: number; y: number } } {
+  const pts = assets.map((a) => posMap[a.id]).filter((p): p is NodePos => Boolean(p));
+  if (pts.length === 0) return { zoom: 1, pan: { x: 0, y: 0 } };
+
+  let minX = Math.min(...pts.map((p) => p.x)) - 75;
+  let maxX = Math.max(...pts.map((p) => p.x)) + 75;
+  let minY = Math.min(...pts.map((p) => p.y)) - 46;
+  let maxY = Math.max(...pts.map((p) => p.y)) + 48;
+
+  if (zones && zones.length > 0) {
+    minX = Math.min(minX, ...zones.map((z) => z.x - 16));
+    maxX = Math.max(maxX, ...zones.map((z) => z.x + z.w + 16));
+    minY = Math.min(minY, ...zones.map((z) => z.y - 16));
+    maxY = Math.max(maxY, ...zones.map((z) => z.y + z.h + 16));
+  }
+
+  const spanW = Math.max(140, maxX - minX);
+  const spanH = Math.max(100, maxY - minY);
+  const nextZoom = Math.max(
+    0.45,
+    Math.min(1.35, Number(Math.min((canvasW - 48) / spanW, (canvasH - 56) / spanH).toFixed(2)))
+  );
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  return {
+    zoom: nextZoom,
+    pan: {
+      x: Math.round(canvasW / 2 - centerX * nextZoom),
+      y: Math.round(canvasH / 2 - centerY * nextZoom),
+    },
+  };
 }
 
 export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
@@ -322,17 +383,42 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   svgRef,
 }) => {
   const internalRef = useRef<SVGSVGElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const activeSvgRef = svgRef || internalRef;
 
+  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({
+    w: DEFAULT_CANVAS_W,
+    h: DEFAULT_CANVAS_H,
+  });
+  const canvasW = Math.max(320, canvasSize.w);
+  const canvasH = Math.max(240, canvasSize.h);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w >= 200 && h >= 160) {
+        setCanvasSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const zoneCompute = useMemo(
-    () => (showCategoryZones && layoutMode === "hierarchical" ? computeZoneLayout(assets) : null),
-    [assets, layoutMode, showCategoryZones]
+    () => (showCategoryZones && layoutMode === "hierarchical" ? computeZoneLayout(assets, canvasW, canvasH) : null),
+    [assets, layoutMode, showCategoryZones, canvasW, canvasH]
   );
 
   const [positions, setPositions] = useState<Record<string, NodePos>>(() =>
     showCategoryZones && layoutMode === "hierarchical"
-      ? computeZoneLayout(assets).positions
-      : computeInitialPositions(assets, links, layoutMode)
+      ? computeZoneLayout(assets, canvasW, canvasH).positions
+      : computeInitialPositions(assets, links, layoutMode, canvasW, canvasH)
   );
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -362,62 +448,50 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   }, [interfaces]);
 
   useEffect(() => {
-    if (showCategoryZones && layoutMode === "hierarchical" && zoneCompute) {
-      setPositions(zoneCompute.positions);
-    } else {
-      setPositions(computeInitialPositions(assets, links, layoutMode));
-    }
-  }, [assets.length, links.length, layoutMode, showCategoryZones, zoneCompute]);
+    const nextPositions =
+      showCategoryZones && layoutMode === "hierarchical" && zoneCompute
+        ? zoneCompute.positions
+        : computeInitialPositions(assets, links, layoutMode, canvasW, canvasH);
+    setPositions(nextPositions);
+    const fit = computeFitTransform(assets, nextPositions, canvasW, canvasH, zoneCompute?.zones);
+    setZoom(fit.zoom);
+    setPan(fit.pan);
+  }, [assets.length, links.length, layoutMode, showCategoryZones, zoneCompute, canvasW, canvasH]);
 
   useEffect(() => {
     if (!focusAssetId) return;
     const pos = positions[focusAssetId];
     if (!pos) return;
-    const targetZoom = Math.max(zoom, 1.2);
+    const targetZoom = Math.max(zoom, 1.15);
     setZoom(targetZoom);
     setPan({
-      x: Math.round(CANVAS_W / 2 - pos.x * targetZoom),
-      y: Math.round(CANVAS_H / 2 - pos.y * targetZoom),
+      x: Math.round(canvasW / 2 - pos.x * targetZoom),
+      y: Math.round(canvasH / 2 - pos.y * targetZoom),
     });
   }, [focusAssetId]);
 
   const fitToView = useCallback(() => {
-    const pts = assets
-      .map((a) => positions[a.id])
-      .filter((p): p is NodePos => Boolean(p));
-    if (pts.length === 0) {
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
-      return;
-    }
-    const minX = Math.min(...pts.map((p) => p.x)) - 75;
-    const maxX = Math.max(...pts.map((p) => p.x)) + 75;
-    const minY = Math.min(...pts.map((p) => p.y)) - 45;
-    const maxY = Math.max(...pts.map((p) => p.y)) + 45;
-    const spanW = Math.max(120, maxX - minX);
-    const spanH = Math.max(100, maxY - minY);
-    const nextZoom = Math.max(
-      0.45,
-      Math.min(1.6, Number(Math.min((CANVAS_W - 60) / spanW, (CANVAS_H - 60) / spanH).toFixed(2)))
-    );
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
-    setZoom(nextZoom);
-    setPan({
-      x: Math.round(CANVAS_W / 2 - centerX * nextZoom),
-      y: Math.round(CANVAS_H / 2 - centerY * nextZoom),
-    });
-  }, [assets, positions]);
+    const fit = computeFitTransform(assets, positions, canvasW, canvasH, zoneCompute?.zones);
+    setZoom(fit.zoom);
+    setPan(fit.pan);
+  }, [assets, positions, canvasW, canvasH, zoneCompute]);
 
   const resetView = useCallback(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-    if (showCategoryZones && layoutMode === "hierarchical") {
-      setPositions(computeZoneLayout(assets).positions);
-    } else {
-      setPositions(computeInitialPositions(assets, links, layoutMode));
-    }
-  }, [assets, links, layoutMode, showCategoryZones]);
+    const nextPositions =
+      showCategoryZones && layoutMode === "hierarchical"
+        ? computeZoneLayout(assets, canvasW, canvasH).positions
+        : computeInitialPositions(assets, links, layoutMode, canvasW, canvasH);
+    setPositions(nextPositions);
+    const fit = computeFitTransform(
+      assets,
+      nextPositions,
+      canvasW,
+      canvasH,
+      showCategoryZones && layoutMode === "hierarchical" ? zoneCompute?.zones : undefined
+    );
+    setZoom(fit.zoom);
+    setPan(fit.pan);
+  }, [assets, links, layoutMode, showCategoryZones, canvasW, canvasH, zoneCompute]);
 
   useEffect(() => {
     if (!zoomCommand) return;
@@ -456,8 +530,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   const handleSvgMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     if (dragNodeId && activeSvgRef.current) {
       const rect = activeSvgRef.current.getBoundingClientRect();
-      const scaleX = CANVAS_W / Math.max(1, rect.width);
-      const scaleY = CANVAS_H / Math.max(1, rect.height);
+      const scaleX = canvasW / Math.max(1, rect.width);
+      const scaleY = canvasH / Math.max(1, rect.height);
       const svgX = (e.clientX - rect.left) * scaleX;
       const svgY = (e.clientY - rect.top) * scaleY;
       const x = (svgX - pan.x) / zoom;
@@ -508,8 +582,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
   const viewBoxMinX = -pan.x / zoom;
   const viewBoxMinY = -pan.y / zoom;
-  const viewBoxW = CANVAS_W / zoom;
-  const viewBoxH = CANVAS_H / zoom;
+  const viewBoxW = canvasW / zoom;
+  const viewBoxH = canvasH / zoom;
+  const effectiveMinimap = showMinimap && canvasW >= 680 && canvasH >= 380;
 
   const floatingMeta = useMemo(() => {
     if (!floatingAsset) return null;
@@ -537,6 +612,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
   return (
     <div
+      ref={containerRef}
       tabIndex={0}
       onKeyDown={handleKeyDown}
       aria-label="Interactive L2/L3 network topology map. Scroll to zoom, drag to pan, +, -, or 0 to fit."
@@ -637,7 +713,11 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
       {/* Floating On-Canvas Device Detail Card (Screen 2 Popover) */}
       {floatingAsset && (
-        <div className="absolute top-14 right-3 z-20 w-64 rounded-2xl bg-[#0B1A36]/95 backdrop-blur-md border border-[#38BDF8]/35 shadow-2xl p-3.5 space-y-3 text-xs">
+        <div
+          className={`absolute ${
+            verticalRightToolbar ? "top-3 left-3" : "top-14 right-3"
+          } z-20 w-60 max-h-[calc(100%-3.5rem)] overflow-y-auto rounded-2xl bg-[#0B1A36]/95 backdrop-blur-md border border-[#38BDF8]/35 shadow-2xl p-3 space-y-2.5 text-xs`}
+        >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#11264D] border border-[#38BDF8]/30 flex items-center justify-center shrink-0">
@@ -732,7 +812,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       )}
 
       {/* Node or Link Hover Tooltip */}
-      {(hoveredAsset || hoveredLink) && (
+      {(hoveredAsset || hoveredLink) && (!floatingAsset || (hoveredAsset && hoveredAsset.id !== floatingAsset.id)) && (
         <div className="absolute top-3 left-3 z-10 pointer-events-none px-3 py-2.5 rounded-xl bg-[#0A1838]/95 border border-white/[0.12] text-xs shadow-lg max-w-sm space-y-0.5">
           {hoveredAsset ? (
             <>
@@ -781,7 +861,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       )}
 
       {/* Legend Bar Bottom-Left */}
-      <div className="absolute bottom-3 left-3 z-10 pointer-events-none flex items-center gap-3 flex-wrap px-3 py-1.5 rounded-xl bg-[#0B1A36]/90 border border-[#38BDF8]/18 text-[11px] text-[#93A8C8]">
+      <div className="absolute bottom-3 left-3 z-10 pointer-events-none max-w-[calc(100%-1.5rem)] overflow-x-auto flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[#0B1A36]/90 border border-[#38BDF8]/18 text-[11px] text-[#93A8C8] whitespace-nowrap">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-0.5 bg-[#22C55E] inline-block" /> Observed / Uplink
         </span>
@@ -802,9 +882,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       </div>
 
       {/* Mini-map Bottom-Right */}
-      {showMinimap && (
+      {effectiveMinimap && (
         <div className="absolute bottom-3 right-3 z-10 w-36 h-24 rounded-xl bg-[#0B1A36]/95 border border-[#38BDF8]/20 p-1 pointer-events-none hidden sm:block">
-          <svg viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`} className="w-full h-full">
+          <svg viewBox={`0 0 ${canvasW} ${canvasH}`} className="w-full h-full">
             {links.map((l) => {
               const p1 = positions[l.source_asset_id];
               const p2 = positions[l.target_asset_id];
@@ -838,8 +918,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             <rect
               x={Math.max(0, viewBoxMinX)}
               y={Math.max(0, viewBoxMinY)}
-              width={Math.min(CANVAS_W, viewBoxW)}
-              height={Math.min(CANVAS_H, viewBoxH)}
+              width={Math.min(canvasW, viewBoxW)}
+              height={Math.min(canvasH, viewBoxH)}
               fill="none"
               stroke="#38BDF8"
               strokeWidth={14}
@@ -851,7 +931,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
       <svg
         ref={activeSvgRef}
-        viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+        viewBox={`0 0 ${canvasW} ${canvasH}`}
         className={`w-full ${heightClass} select-none cursor-grab active:cursor-grabbing`}
         onWheel={handleWheel}
         onMouseDown={handleSvgMouseDown}
@@ -872,7 +952,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#38BDF8" floodOpacity="0.45" />
           </filter>
         </defs>
-        <rect width={CANVAS_W} height={CANVAS_H} fill="url(#netvolt-grid)" pointerEvents="none" />
+        <rect width={canvasW} height={canvasH} fill="url(#netvolt-grid)" pointerEvents="none" />
 
         {/* Subtle Geo-Cyber Mesh Backdrop (Screen 2 Map Aesthetics) */}
         {showWorldBackdrop && (

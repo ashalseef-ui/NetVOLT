@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  Download,
   GripVertical,
   LayoutDashboard,
   Network,
@@ -182,11 +181,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    void apiFetch<{ mode: "snmp_octets" | "scan_activity"; series: TrafficActivityPoint[] }>(
-      `/api/analytics/traffic?hours=${hoursWindow}`
-    )
+    void apiFetch<{
+      mode: "snmp_octets" | "scan_activity";
+      points?: TrafficActivityPoint[];
+      series?: TrafficActivityPoint[];
+    }>(`/api/analytics/traffic?hours=${hoursWindow}`)
       .then((res) => {
-        if (!cancelled && res) setTrafficData({ mode: res.mode, series: res.series || [] });
+        if (!cancelled && res) {
+          setTrafficData({ mode: res.mode, series: res.series || res.points || [] });
+        }
       })
       .catch(() => {});
     return () => {
@@ -489,19 +492,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <button
               type="button"
               onClick={onClearHighlight}
-              className="px-2.5 py-1 text-[11px] font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-blue-700 dark:text-[#38BDF8] cursor-pointer"
+              className="px-2.5 py-1 text-[11px] font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-blue-700 dark:text-[#38BDF8] cursor-pointer whitespace-nowrap"
             >
               Highlighting {highlightAssetIds.size} device(s) · Clear
-            </button>
-          )}
-          {isCloudContainer && (
-            <button
-              type="button"
-              onClick={onDownloadBundle}
-              className="px-2.5 py-1 text-[11px] font-medium rounded-lg border border-amber-400/40 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-[#F59E0B] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Download className="w-3 h-3" />
-              <span>Cloud Sandbox · Download Local Collector</span>
             </button>
           )}
         </div>
@@ -512,28 +505,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               type="button"
               onClick={() => onNavigateDevicesFiltered({ state: "all", role: "unknown" })}
               title="Inspect unclassified or unknown vendor devices"
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-400/45 bg-amber-50 dark:bg-amber-500/12 text-amber-700 dark:text-[#F59E0B] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-400/45 bg-amber-50 dark:bg-amber-500/12 text-amber-700 dark:text-[#F59E0B] hover:brightness-110 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               <span className="font-mono tabular-nums">{unknownCount}</span>
               <span>Unknown</span>
             </button>
           )}
-          {externalNics[0]?.cidr && !isViewer && (
-            <button
-              type="button"
-              onClick={() => onQuickTargetScan(externalNics[0].cidr!)}
-              className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.2] bg-white dark:bg-[#0A1838] text-blue-700 dark:text-[#38BDF8] hover:border-blue-500/50 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Wifi className="w-3.5 h-3.5" />
-              <span>{externalNics[0].cidr}</span>
-            </button>
-          )}
           {screenMode === "command" && (
             <button
               type="button"
               onClick={() => setShowCustomize((v) => !v)}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.2] bg-white dark:bg-[#0A1838] text-slate-600 dark:text-[#93A8C8] hover:text-slate-900 dark:hover:text-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#38BDF8]/[0.2] bg-white dark:bg-[#0A1838] text-slate-600 dark:text-[#93A8C8] hover:text-slate-900 dark:hover:text-[#F8FAFC] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Widgets</span>
@@ -570,7 +553,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     ["aiInsights", "AI Network Insights"],
                     ["openPorts", "Top Open Ports Bar Chart"],
                     ["subnetsChart", "Discovered Subnets Chart"],
-                    ["moduleStrip", "Quick Module Launcher"],
                   ] as const
                 ).map(([key, label]) => (
                   <label key={key} className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-[#E2E8F0]">

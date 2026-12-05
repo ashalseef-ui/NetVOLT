@@ -26,7 +26,7 @@ interface InlineDeviceExplorerCardProps {
   onNavigate: (tab: WorkspaceTab) => void;
 }
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE_OPTIONS = [5, 10, 20] as const;
 
 function formatRelativeSeen(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -52,6 +52,7 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [issuesOnly, setIssuesOnly] = useState(false);
   const [groupByRole, setGroupByRole] = useState(false);
+  const [pageSize, setPageSize] = useState<number>(5);
   const [page, setPage] = useState(1);
   const [scanningIp, setScanningIp] = useState<string | null>(null);
 
@@ -125,15 +126,15 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
     return base;
   }, [assets, search, issuesOnly, groupByRole]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
 
   useEffect(() => {
     setPage(1);
-  }, [search, issuesOnly, groupByRole, assets.length]);
+  }, [search, issuesOnly, groupByRole, assets.length, pageSize]);
 
   const safePage = Math.min(page, totalPages);
-  const startIdx = (safePage - 1) * PAGE_SIZE;
-  const pageItems = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+  const startIdx = (safePage - 1) * pageSize;
+  const pageItems = filtered.slice(startIdx, startIdx + pageSize);
 
   const pageNumbers = useMemo(() => {
     const nums: number[] = [];
@@ -364,14 +365,28 @@ export const InlineDeviceExplorerCard: React.FC<InlineDeviceExplorerCardProps> =
       </div>
 
       {/* Pagination Footer */}
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06] text-[11px]">
-        <span className="text-slate-500 dark:text-[#94A3B8] font-mono tabular-nums">
-          {filtered.length === 0
-            ? "Showing 0 devices"
-            : `Showing ${startIdx + 1}–${Math.min(startIdx + PAGE_SIZE, filtered.length)} of ${filtered.length} device${filtered.length === 1 ? "" : "s"}`}
-        </span>
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06] text-[11px] flex-wrap">
+        <div className="flex items-center gap-2">
+          <span className="text-slate-500 dark:text-[#94A3B8] font-mono tabular-nums whitespace-nowrap">
+            {filtered.length === 0
+              ? "Showing 0 devices"
+              : `Showing ${startIdx + 1}–${Math.min(startIdx + pageSize, filtered.length)} of ${filtered.length} device${filtered.length === 1 ? "" : "s"}`}
+          </span>
+          <select
+            aria-label="Rows per page"
+            value={pageSize}
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50 dark:bg-[#050E22] text-slate-600 dark:text-[#94A3B8] font-mono text-[10px]"
+          >
+            {PAGE_SIZE_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt} / page
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             disabled={safePage <= 1}

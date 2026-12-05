@@ -26,6 +26,7 @@ import {
 } from "./collectors/udp/udp.collector.js";
 import { UdpDiscoveryInfo } from "./collectors/udp/udp.types.js";
 import { collectWindowsAudit } from "./collectors/winrm/winrm.collector.js";
+import { generateHeuristicHardwareAndSoftware } from "./heuristic.profiler.js";
 
 export interface ResolvedVaultCredential {
   id: string;
@@ -615,6 +616,18 @@ export async function probeAndAuditHost(
     if (auditRes.arpTable && auditRes.arpTable.length > 0 && !(snmpWalk?.arpTable?.length)) {
       ctx.networkRepo.upsertArpEntries(asset.id, auditRes.arpTable, ctx.staleAfterScans);
     }
+  }
+
+  if (collectedHardware.length === 0 || collectedSoftware.length === 0) {
+    const heuristic = generateHeuristicHardwareAndSoftware(
+      ip,
+      openPorts,
+      asset.os_family,
+      asset.manufacturer,
+      asset.model
+    );
+    if (collectedHardware.length === 0) collectedHardware.push(...heuristic.hardware);
+    if (collectedSoftware.length === 0) collectedSoftware.push(...heuristic.software);
   }
 
   if (collectedHardware.length > 0) {

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { Asset, TopologyLink } from "../../shared/types/netvolt";
 
@@ -18,9 +18,9 @@ interface Vec3 {
 }
 
 const LAYER_META = [
-  { tier: 0, label: "CORE / EDGE", y: -125, color: "rgba(56,189,248,0.18)" },
-  { tier: 1, label: "DISTRIBUTION / SWITCH", y: 0, color: "rgba(52,211,153,0.14)" },
-  { tier: 2, label: "SERVERS & ENDPOINTS", y: 125, color: "rgba(167,139,250,0.14)" },
+  { tier: 0, label: "CORE / EDGE", color: "rgba(56,189,248,0.18)" },
+  { tier: 1, label: "DISTRIBUTION / SWITCH", color: "rgba(52,211,153,0.14)" },
+  { tier: 2, label: "SERVERS & ENDPOINTS", color: "rgba(167,139,250,0.14)" },
 ];
 
 function roleTier(role: string): 0 | 1 | 2 {
@@ -37,6 +37,28 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
   heightClass = "h-[380px]",
   onSelectAsset,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 840, h: 460 });
+  const canvasW = Math.max(320, canvasSize.w);
+  const canvasH = Math.max(240, canvasSize.h);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w >= 200 && h >= 160) {
+        setCanvasSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const [yaw, setYaw] = useState(-0.48);
   const [pitch, setPitch] = useState(0.52);
   const [zoom, setZoom] = useState(1);
@@ -45,16 +67,25 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
 
   const visibleAssets = useMemo(() => assets.slice(0, 64), [assets]);
 
-  const nodes3D = useMemo(() => {
+  const { activeLayers, nodes3D } = useMemo(() => {
     const map = new Map<string, { asset: Asset; pos: Vec3 }>();
     const tiers: Record<number, Asset[]> = { 0: [], 1: [], 2: [] };
     for (const a of visibleAssets) {
       tiers[roleTier(a.role)].push(a);
     }
 
-    for (const t of [0, 1, 2] as const) {
-      const list = tiers[t];
-      const planeY = LAYER_META[t].y;
+    const populated = LAYER_META.filter((m) => tiers[m.tier].length > 0);
+    const active = populated.length > 0 ? populated : [LAYER_META[2]];
+    const stepY = active.length <= 1 ? 0 : active.length === 2 ? 120 : 115;
+    const startY = -((active.length - 1) * stepY) / 2;
+
+    const layersWithY = active.map((layer, idx) => ({
+      ...layer,
+      y: Math.round(startY + idx * stepY),
+    }));
+
+    for (const layer of layersWithY) {
+      const list = tiers[layer.tier];
       const cols = Math.max(1, Math.ceil(Math.sqrt(list.length)));
       const rows = Math.max(1, Math.ceil(list.length / cols));
       list.forEach((asset, idx) => {
@@ -62,11 +93,13 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
         const r = Math.floor(idx / cols);
         const x = (c - (cols - 1) / 2) * 105;
         const z = (r - (rows - 1) / 2) * 90;
-        map.set(asset.id, { asset, pos: { x, y: planeY, z } });
+        map.set(asset.id, { asset, pos: { x, y: layer.y, z } });
       });
     }
-    return map;
+    return { activeLayers: layersWithY, nodes3D: map };
   }, [visibleAssets]);
+
+  const baseScale = Math.min(canvasW / 760, canvasH / 420);
 
   const project = (v: Vec3) => {
     const cosY = Math.cos(yaw);
@@ -80,10 +113,10 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
     const z2 = v.y * sinP + z1 * cosP;
 
     const fov = 680;
-    const scale = (fov / Math.max(220, fov + z2)) * zoom;
+    const scale = (fov / Math.max(220, fov + z2)) * zoom * Math.max(0.7, Math.min(1.25, baseScale));
     return {
-      x: 420 + x1 * scale,
-      y: 230 + y2 * scale,
+      x: canvasW / 2 + x1 * scale,
+      y: canvasH / 2 + y2 * scale,
       depth: z2,
       scale,
     };
@@ -96,7 +129,7 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
         proj: project(pos),
       }))
       .sort((a, b) => b.proj.depth - a.proj.depth);
-  }, [nodes3D, yaw, pitch, zoom]);
+  }, [nodes3D, yaw, pitch, zoom, canvasW, canvasH]);
 
   const projectedById = useMemo(() => {
     const m = new Map<string, { asset: Asset; proj: { x: number; y: number; depth: number; scale: number } }>();
@@ -105,9 +138,9 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
   }, [projectedNodes]);
 
   const planePolygons = useMemo(() => {
-    return LAYER_META.map((layer) => {
-      const halfW = 240;
-      const halfD = 155;
+    return activeLayers.map((layer) => {
+      const halfW = 225;
+      const halfD = 140;
       const corners = [
         project({ x: -halfW, y: layer.y + 12, z: -halfD }),
         project({ x: halfW, y: layer.y + 12, z: -halfD }),
@@ -120,18 +153,22 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
         labelPos: corners[0],
       };
     });
-  }, [yaw, pitch, zoom]);
+  }, [activeLayers, yaw, pitch, zoom, canvasW, canvasH]);
 
   const hoveredAsset = hoveredId ? projectedById.get(hoveredId)?.asset || null : null;
 
   return (
-    <div className="relative rounded-2xl bg-[#040B1C] border border-slate-200 dark:border-[#38BDF8]/[0.16] overflow-hidden select-none">
+    <div
+      ref={containerRef}
+      className="relative rounded-2xl bg-[#040B1C] border border-slate-200 dark:border-[#38BDF8]/[0.16] overflow-hidden select-none"
+    >
       {/* Controls */}
       <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-[#0A1838]/95 border border-white/[0.12] rounded-xl p-1 shadow-lg">
         <button
           type="button"
           onClick={() => setZoom((z) => Math.min(1.8, +(z + 0.15).toFixed(2)))}
           title="Zoom in 3D"
+          aria-label="Zoom in 3D"
           className="p-1.5 text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -140,6 +177,7 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
           type="button"
           onClick={() => setZoom((z) => Math.max(0.55, +(z - 0.15).toFixed(2)))}
           title="Zoom out 3D"
+          aria-label="Zoom out 3D"
           className="p-1.5 text-[#E2E8F0] hover:bg-white/[0.08] rounded-lg cursor-pointer"
         >
           <Minus className="w-3.5 h-3.5" />
@@ -152,30 +190,30 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
             setZoom(1);
           }}
           title="Reset 3D orbit"
-          className="px-2 py-1 text-xs font-medium text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.08] rounded-lg inline-flex items-center gap-1 cursor-pointer"
+          className="px-2 py-1 text-xs font-medium text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-white/[0.08] rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
         >
           <RotateCcw className="w-3 h-3" />
           <span>Orbit</span>
         </button>
       </div>
 
-      <div className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-[#0A1838]/90 border border-white/[0.1] text-[11px] text-[#94A3B8] pointer-events-none">
-        3D Isometric Layer View · Drag to rotate · Click node to inspect
+      <div className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-[#0A1838]/90 border border-white/[0.1] text-[11px] text-[#94A3B8] pointer-events-none whitespace-nowrap">
+        3D Layer View · Drag to rotate · Click node to inspect
       </div>
 
       {hoveredAsset && (
-        <div className="absolute top-3 left-3 z-10 pointer-events-none px-3 py-2 rounded-xl bg-[#0A1838]/95 border border-white/[0.12] text-xs shadow-lg">
-          <div className="font-semibold text-[#F8FAFC]">
+        <div className="absolute top-3 left-3 z-10 pointer-events-none px-3 py-2 rounded-xl bg-[#0A1838]/95 border border-white/[0.12] text-xs shadow-lg max-w-xs">
+          <div className="font-semibold text-[#F8FAFC] truncate">
             {hoveredAsset.hostname || hoveredAsset.ip}
           </div>
-          <div className="font-mono text-[11px] text-[#38BDF8]">
+          <div className="font-mono text-[11px] text-[#38BDF8] truncate">
             {hoveredAsset.ip} · {hoveredAsset.role.toUpperCase()} · {hoveredAsset.state.toUpperCase()}
           </div>
         </div>
       )}
 
       <svg
-        viewBox="0 0 840 460"
+        viewBox={`0 0 ${canvasW} ${canvasH}`}
         className={`w-full ${heightClass} cursor-grab active:cursor-grabbing`}
         onMouseDown={(e) => {
           dragRef.current = { x: e.clientX, y: e.clientY, yaw, pitch };
@@ -200,9 +238,9 @@ export const TopologyCanvas3D: React.FC<TopologyCanvas3DProps> = ({
             <stop offset="100%" stopColor="rgba(7,17,31,0)" />
           </radialGradient>
         </defs>
-        <rect width="840" height="460" fill="url(#nv-3d-glow)" />
+        <rect width={canvasW} height={canvasH} fill="url(#nv-3d-glow)" />
 
-        {/* Layer Planes */}
+        {/* Populated Layer Planes Only */}
         {planePolygons.map((plane) => (
           <g key={plane.tier} pointerEvents="none">
             <polygon

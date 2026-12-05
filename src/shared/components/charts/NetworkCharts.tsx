@@ -84,11 +84,11 @@ export const HealthArcGauge: React.FC<HealthArcGaugeProps> = ({
       onClick={onClick}
       className="w-full h-full text-left px-4 py-3 rounded-2xl nv-noc-card hover:border-cyan-500/45 dark:hover:border-[#38BDF8]/50 cursor-pointer transition-colors flex flex-col justify-between gap-1.5"
     >
-      <div className="flex items-center justify-between gap-2 w-full">
-        <span className="text-xs font-semibold text-slate-800 dark:text-[#F8FAFC] whitespace-nowrap">
+      <div className="flex items-center justify-between gap-2 w-full min-w-0">
+        <span className="text-xs font-semibold text-slate-800 dark:text-[#F8FAFC] truncate">
           Network Health
         </span>
-        <div className="inline-flex items-center gap-1">
+        <div className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
           <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${textTone}`} />
           <span className={`text-[11px] font-semibold ${textTone}`}>{label}</span>
         </div>
@@ -279,15 +279,20 @@ export const NetworkActivityChart: React.FC<NetworkActivityChartProps> = ({
         <path d={buildSmoothSpline(ptsOut)} fill="none" stroke="#22C55E" strokeWidth="2.2" strokeLinecap="round" />
 
         {ptsIn.map((p, i) => {
+          const maxTicks = Math.max(2, Math.floor(innerW / 72));
+          const step = Math.max(1, Math.ceil((series.length - 1) / Math.max(1, maxTicks - 1)));
           const showTick =
-            series.length <= 6 || i === 0 || i === series.length - 1 || i === Math.floor(series.length / 2);
+            i === 0 ||
+            i === series.length - 1 ||
+            (i % step === 0 && series.length - 1 - i >= Math.ceil(step / 2));
+          const textAnchor = i === 0 ? "start" : i === series.length - 1 ? "end" : "middle";
           return (
             <g key={`${p.pt.timestamp}-${i}`}>
               {showTick && (
                 <text
                   x={p.x}
                   y={h - 6}
-                  textAnchor="middle"
+                  textAnchor={textAnchor}
                   className="fill-slate-400 dark:fill-[#7B93B8] font-mono text-[9px]"
                 >
                   {p.pt.label}
@@ -350,8 +355,8 @@ export const DistributionDonutChart: React.FC<DistributionDonutChartProps> = ({
   let cumulative = 0;
 
   return (
-    <div className="flex items-center gap-4">
-      <svg viewBox="0 0 100 100" className="w-24 h-24 shrink-0" role="img" aria-label="Distribution donut chart">
+    <div className="flex flex-col sm:flex-row items-center gap-3 min-w-0">
+      <svg viewBox="0 0 100 100" className="w-20 h-20 shrink-0" role="img" aria-label="Distribution donut chart">
         <circle
           cx="50"
           cy="50"
@@ -401,13 +406,13 @@ export const DistributionDonutChart: React.FC<DistributionDonutChartProps> = ({
         </text>
       </svg>
 
-      <div className="flex-1 min-w-0 space-y-1.5">
+      <div className="w-full flex-1 min-w-0 space-y-1">
         {slices.map((slice) => (
           <button
             key={slice.key}
             type="button"
             onClick={() => onSliceClick?.(slice)}
-            className="w-full flex items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-white/[0.04] px-1.5 py-0.5 rounded-md cursor-pointer transition-colors"
+            className="w-full flex items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-white/[0.04] px-1.5 py-0.5 rounded-md cursor-pointer transition-colors min-w-0"
           >
             <span className="inline-flex items-center gap-1.5 min-w-0">
               <span
@@ -416,7 +421,7 @@ export const DistributionDonutChart: React.FC<DistributionDonutChartProps> = ({
               />
               <span className="truncate text-slate-700 dark:text-[#E2E8F0]">{slice.label}</span>
             </span>
-            <span className="font-mono tabular-nums text-slate-500 dark:text-[#93A8C8] shrink-0">
+            <span className="font-mono tabular-nums text-slate-500 dark:text-[#93A8C8] shrink-0 whitespace-nowrap">
               {slice.pct}%
             </span>
           </button>
@@ -552,9 +557,9 @@ export const SecurityRiskTierRingChart: React.FC<SecurityRiskTierRingChartProps>
     <button
       type="button"
       onClick={onClick}
-      className="w-full flex items-center gap-4 text-left cursor-pointer group"
+      className="w-full flex flex-col sm:flex-row items-center gap-3 text-left cursor-pointer group min-w-0"
     >
-      <svg viewBox="0 0 100 100" className="w-24 h-24 shrink-0" aria-label={`Security risk level: ${riskLabel}`}>
+      <svg viewBox="0 0 100 100" className="w-20 h-20 shrink-0" aria-label={`Security risk level: ${riskLabel}`}>
         <circle
           cx="50"
           cy="50"
@@ -605,14 +610,14 @@ export const SecurityRiskTierRingChart: React.FC<SecurityRiskTierRingChartProps>
         </text>
       </svg>
 
-      <div className="flex-1 min-w-0 space-y-1.5 text-xs">
+      <div className="w-full flex-1 min-w-0 space-y-1 text-xs">
         {tiers.map((t) => (
-          <div key={t.key} className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-[#E2E8F0]">
+          <div key={t.key} className="flex items-center justify-between gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-[#E2E8F0] min-w-0">
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: t.color }} />
-              <span>{t.label}</span>
+              <span className="truncate">{t.label}</span>
             </span>
-            <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC]">
+            <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-[#F8FAFC] shrink-0 whitespace-nowrap">
               {t.count}
             </span>
           </div>

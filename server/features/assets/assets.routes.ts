@@ -267,7 +267,7 @@ export function createAssetsRouter(
     const hours = Number.isFinite(hoursRaw) && hoursRaw > 0 ? Math.min(720, hoursRaw) : 24;
     const snmpPoints = networkRepo.listSnmpTrafficSeries(hours);
     if (snmpPoints.length >= 2) {
-      return res.json({ mode: "snmp_octets", points: snmpPoints });
+      return res.json({ mode: "snmp_octets", points: snmpPoints, series: snmpPoints });
     }
 
     const scans = discoveryRepo.listScans(40).slice().reverse();
@@ -292,7 +292,7 @@ export function createAssetsRouter(
       };
     });
 
-    res.json({ mode: "scan_activity", points });
+    res.json({ mode: "scan_activity", points, series: points });
   });
 
   router.get("/history/snapshots", (_req, res) => {

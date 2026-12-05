@@ -337,21 +337,21 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   if (sectionTab === "endpoint_intel") {
     return (
       <div className="space-y-5">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto max-w-full">
           <button
             type="button"
             onClick={() => setSectionTab("inventory")}
-            className="px-3.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+            className="px-3.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Server className="w-3.5 h-3.5" />
+            <Server className="w-3.5 h-3.5 shrink-0" />
             <span>Device Inventory ({assets.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setSectionTab("endpoint_intel")}
-            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Cpu className="w-3.5 h-3.5" />
+            <Cpu className="w-3.5 h-3.5 shrink-0" />
             <span>Endpoint Intelligence &amp; Drift</span>
           </button>
         </div>
@@ -368,22 +368,22 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
+        <div className="space-y-2 min-w-0">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={() => setSectionTab("inventory")}
-              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
+              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Server className="w-3.5 h-3.5" />
+              <Server className="w-3.5 h-3.5 shrink-0" />
               <span>Device Inventory ({assets.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setSectionTab("endpoint_intel")}
-              className="px-3 py-1 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+              className="px-3 py-1 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Cpu className="w-3.5 h-3.5" />
+              <Cpu className="w-3.5 h-3.5 shrink-0" />
               <span>Endpoint Intelligence</span>
             </button>
           </div>
@@ -403,47 +403,47 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             <button
               type="button"
               onClick={onClearHighlight}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>AI Match ({highlightAssetIds.size})</span>
-              <X className="w-3 h-3" />
+              <X className="w-3 h-3 shrink-0" />
             </button>
           )}
-          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-[11px]">
+          <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-[11px] shrink-0">
             <button
               type="button"
               onClick={() => setLayoutView("table")}
-              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                 layoutView === "table"
                   ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] font-semibold"
                   : "text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
-              <Table2 className="w-3 h-3" />
+              <Table2 className="w-3 h-3 shrink-0" />
               <span>Table</span>
             </button>
             <button
               type="button"
               onClick={() => setLayoutView("cards")}
-              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                 layoutView === "cards"
                   ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] font-semibold"
                   : "text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
-              <LayoutGrid className="w-3 h-3" />
+              <LayoutGrid className="w-3 h-3 shrink-0" />
               <span>Cards</span>
             </button>
             <button
               type="button"
               onClick={() => setLayoutView("subnets")}
-              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                 layoutView === "subnets"
                   ? "bg-white dark:bg-[#112654] text-cyan-700 dark:text-[#38BDF8] font-semibold"
                   : "text-slate-600 dark:text-[#94A3B8]"
               }`}
             >
-              <Network className="w-3 h-3" />
+              <Network className="w-3 h-3 shrink-0" />
               <span>By Subnet</span>
             </button>
           </div>
@@ -452,7 +452,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter IP, host, MAC, OS, firmware, OT..."
-            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg w-56 text-slate-900 dark:text-[#F8FAFC]"
+            className="px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg w-full sm:w-56 text-slate-900 dark:text-[#F8FAFC]"
           />
           <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-[11px]">
             {(
@@ -604,7 +604,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-        <div className="xl:col-span-2">
+        <div className="xl:col-span-2 min-w-0">
           {layoutView === "table" ? (
             <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl overflow-x-auto">
               <table className="w-full text-left text-xs">

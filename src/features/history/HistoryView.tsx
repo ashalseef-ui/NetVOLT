@@ -114,41 +114,41 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto max-w-full">
           <button
             type="button"
             onClick={() => setSubTab("timeline")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === "timeline"
                 ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold"
                 : "text-slate-600 dark:text-[#94A3B8]"
             }`}
           >
-            <Activity className="w-3.5 h-3.5" />
+            <Activity className="w-3.5 h-3.5 shrink-0" />
             <span>Change Timeline ({changes.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab("scans")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === "scans"
                 ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold"
                 : "text-slate-600 dark:text-[#94A3B8]"
             }`}
           >
-            <Radar className="w-3.5 h-3.5" />
+            <Radar className="w-3.5 h-3.5 shrink-0" />
             <span>Scan Runs ({scans.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab("diff")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === "diff"
                 ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm font-semibold"
                 : "text-slate-600 dark:text-[#94A3B8]"
             }`}
           >
-            <GitCompare className="w-3.5 h-3.5" />
+            <GitCompare className="w-3.5 h-3.5 shrink-0" />
             <span>Snapshot Diff</span>
           </button>
         </div>
@@ -156,13 +156,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
       {subTab === "timeline" && (
         <div className="space-y-4">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {(["all", "critical", "warning", "info"] as const).map((sev) => (
               <button
                 key={sev}
                 type="button"
                 onClick={() => setSeverityFilter(sev)}
-                className={`px-3 py-1 text-xs rounded-lg border capitalize cursor-pointer ${
+                className={`px-3 py-1 text-xs rounded-lg border capitalize cursor-pointer whitespace-nowrap ${
                   severityFilter === sev
                     ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] font-semibold"
                     : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"

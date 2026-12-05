@@ -7,6 +7,7 @@ import { openSqliteDatabase } from "../../server/core/db/sqliteDriver.js";
 import { runMigrations } from "../../server/core/db/migrations/index.js";
 import { AiAdvisorService } from "../../server/features/ai-advisor/ai.service.js";
 import { AssetsRepo } from "../../server/features/assets/assets.repo.js";
+import { createAssetsRouter } from "../../server/features/assets/assets.routes.js";
 import { AuditRepo } from "../../server/features/assets/audit.repo.js";
 import { AuthRepo } from "../../server/features/auth/auth.repo.js";
 import { extractBearerToken } from "../../server/features/auth/auth.routes.js";
@@ -15,6 +16,7 @@ import { initVaultCipher, setMasterPassphrase } from "../../server/features/auth
 import { CredentialsRepo } from "../../server/features/credentials/credentials.repo.js";
 import { parseSshAuditOutput } from "../../server/features/discovery/collectors/ssh/ssh.collector.js";
 import { DiscoveryRepo } from "../../server/features/discovery/discovery.repo.js";
+import { generateHeuristicHardwareAndSoftware } from "../../server/features/discovery/heuristic.profiler.js";
 import { ScanCoordinator } from "../../server/features/discovery/scan.coordinator.js";
 import { ExportService } from "../../server/features/ops/export.service.js";
 import { createOpsRouter } from "../../server/features/ops/ops.routes.js";
@@ -215,11 +217,30 @@ test("Stage 9: Master Cleanup (telemetry & factory), inventory deduplication, N/
       next();
     });
     app.use("/api", createOpsRouter(settingsRepo, db, exportService, testConfig, coordinator, assetsRepo));
+    app.use(
+      "/api",
+      createAssetsRouter(assetsRepo, networkRepo, auditRepo, discoveryRepo, credentialsRepo, coordinator)
+    );
 
     httpServer = http.createServer(app);
     await new Promise<void>((resolve) => httpServer!.listen(0, "127.0.0.1", () => resolve()));
     const addr = httpServer.address() as { port: number };
     const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    // Remote heuristic telemetry must never invent CPU/RAM/disk/software
+    const remoteTelemetry = generateHeuristicHardwareAndSoftware(
+      "10.77.1.25",
+      [{ port: 22, protocol: "tcp", name: "ssh" }],
+      "Linux",
+      "Dell",
+      "PowerEdge"
+    );
+    assert.equal(remoteTelemetry.hardware.length, 0);
+    assert.equal(remoteTelemetry.software.length, 0);
+
+    const localTelemetry = generateHeuristicHardwareAndSoftware("127.0.0.1", []);
+    assert.ok(localTelemetry.hardware.some((h) => h.component_type === "cpu"));
+    assert.equal(localTelemetry.hardware.some((h) => h.serial_number === "HOST-DISK-01"), false);
 
     // Deduplicate route
     const dedupRes = await fetch(`${baseUrl}/api/ops/deduplicate`, {
@@ -256,6 +277,16 @@ test("Stage 9: Master Cleanup (telemetry & factory), inventory deduplication, N/
       logs: [],
       created_at: new Date().toISOString(),
     });
+
+    // Analytics traffic endpoint returns both points and series arrays
+    const trafficRes = await fetch(`${baseUrl}/api/analytics/traffic?hours=24`, {
+      headers: { Authorization: `Bearer ${adminLogin.token}` },
+    });
+    assert.equal(trafficRes.status, 200);
+    const trafficJson = (await trafficRes.json()) as any;
+    assert.equal(trafficJson.mode, "scan_activity");
+    assert.ok(Array.isArray(trafficJson.points) && trafficJson.points.length >= 1);
+    assert.ok(Array.isArray(trafficJson.series) && trafficJson.series.length === trafficJson.points.length);
 
     // Viewer blocked + wrong confirm token rejected
     const viewerCleanup = await fetch(`${baseUrl}/api/ops/master-cleanup`, {

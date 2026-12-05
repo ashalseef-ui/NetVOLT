@@ -213,9 +213,9 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
         <button
           type="button"
           onClick={() => onNavigate("discovery")}
-          className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
-          <Play className="w-3.5 h-3.5" />
+          <Play className="w-3.5 h-3.5 shrink-0" />
           <span>Open Scan Wizard</span>
         </button>
       </div>
@@ -237,7 +237,7 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
         />
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-          <div className="xl:col-span-2 space-y-5">
+          <div className="xl:col-span-2 min-w-0 space-y-5">
             <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
@@ -311,20 +311,20 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-5">
+          <div className="min-w-0 space-y-5">
             {activeSubnetDetail && (
               <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-xs text-slate-500 dark:text-[#94A3B8]">Selected Subnet</div>
-                    <div className="text-sm font-mono font-bold text-cyan-700 dark:text-[#38BDF8]">
+                    <div className="text-sm font-mono font-bold text-cyan-700 dark:text-[#38BDF8] truncate">
                       {activeSubnetDetail.cidr}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => onQuickTargetScan(activeSubnetDetail.cidr)}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Re-Scan CIDR
                   </button>
@@ -417,13 +417,13 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
         </div>
 
         {!isViewer && (
-          <form onSubmit={(e) => void handleSaveSubnet(e)} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+          <form onSubmit={(e) => void handleSaveSubnet(e)} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs items-end">
             <input
               type="text"
               placeholder="Label (e.g. Corp LAN)"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
+              className="w-full px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl min-w-0"
             />
             <input
               type="text"
@@ -431,20 +431,20 @@ export const SubnetsView: React.FC<SubnetsViewProps> = ({
               placeholder="CIDR (<network>/<prefix>)"
               value={newCidr}
               onChange={(e) => setNewCidr(e.target.value)}
-              className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
+              className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl min-w-0"
             />
             <input
               type="text"
               placeholder="Description (optional)"
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl"
+              className="w-full px-3 py-2 bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl min-w-0"
             />
             <button
               type="submit"
-              className="px-3 py-2 font-semibold rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 font-semibold rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Save Subnet</span>
             </button>
           </form>

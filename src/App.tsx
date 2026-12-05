@@ -41,7 +41,7 @@ export default function App() {
   const workspace = useWorkspaceData();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [aiRailCollapsed, setAiRailCollapsed] = useState(false);
+  const [aiRailCollapsed, setAiRailCollapsed] = useState(true);
 
   const [quickTarget, setQuickTarget] = useState<string | undefined>(undefined);
   const [selectedAssetIp, setSelectedAssetIp] = useState<string | null>(null);
@@ -128,7 +128,7 @@ export default function App() {
         />
 
         <div className="flex-1 flex min-w-0">
-          <main className="flex-1 p-4 md:p-5 pb-20 md:pb-6 overflow-y-auto max-w-[1440px] w-full mx-auto">
+          <main className="flex-1 min-w-0 p-4 md:p-6 pb-20 md:pb-8 overflow-y-auto max-w-[1680px] w-full mx-auto">
             {activeTab === "dashboard" && (
               <OverviewView
                 assets={workspace.assets}

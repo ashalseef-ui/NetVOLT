@@ -62,32 +62,47 @@ export const SavedSubnetsPanel: React.FC<SavedSubnetsPanelProps> = ({
         </div>
       )}
       <form onSubmit={handleCreateSubnet} className="space-y-2.5">
-        <input
-          type="text"
-          placeholder="Subnet Name (e.g. Corp LAN)"
-          value={subnetName}
-          onChange={(e) => setSubnetName(e.target.value)}
-          className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
-        />
-        <div className="flex gap-2">
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+            Subnet Name
+          </label>
           <input
             type="text"
-            placeholder="Target CIDR (<network>/<prefix>)"
-            value={subnetCidr}
-            onChange={(e) => setSubnetCidr(e.target.value)}
-            className="flex-1 px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            placeholder="e.g. Corp LAN"
+            value={subnetName}
+            onChange={(e) => setSubnetName(e.target.value)}
+            className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
           />
-          <input
-            type="number"
-            placeholder="VLAN"
-            value={subnetVlan}
-            onChange={(e) => setSubnetVlan(e.target.value)}
-            className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
-          />
+        </div>
+        <div className="flex gap-2 items-end">
+          <div className="flex-1 space-y-1 min-w-0">
+            <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+              Target CIDR
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. 192.168.10.0/24"
+              value={subnetCidr}
+              onChange={(e) => setSubnetCidr(e.target.value)}
+              className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            />
+          </div>
+          <div className="w-32 space-y-1 shrink-0">
+            <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+              VLAN ID (e.g. 10)
+            </label>
+            <input
+              type="number"
+              placeholder="10"
+              value={subnetVlan}
+              onChange={(e) => setSubnetVlan(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+            />
+          </div>
         </div>
         <button
           type="submit"
-          className="w-full py-2 text-xs font-semibold bg-slate-900 dark:bg-[#112654] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer"
+          className="w-full py-2 text-xs font-semibold bg-slate-900 dark:bg-[#112654] border border-slate-200 dark:border-white/[0.12] text-white dark:text-[#F8FAFC] hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40 rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5 text-[#38BDF8]" />
           <span>Add Subnet</span>

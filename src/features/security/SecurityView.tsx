@@ -78,21 +78,21 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   if (section === "drift_ghosts") {
     return (
       <div className="space-y-5">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto max-w-full">
           <button
             type="button"
             onClick={() => setSection("findings")}
-            className="px-3.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+            className="px-3.5 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer whitespace-nowrap shrink-0"
           >
-            <ShieldAlert className="w-3.5 h-3.5" />
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
             <span>Security Findings ({findings.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setSection("drift_ghosts")}
-            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Ghost className="w-3.5 h-3.5" />
+            <Ghost className="w-3.5 h-3.5 shrink-0" />
             <span>Ghost Software &amp; Drift</span>
           </button>
         </div>
@@ -110,22 +110,22 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838]">
+        <div className="space-y-2 min-w-0">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={() => setSection("findings")}
-              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer"
+              className="px-3 py-1 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ShieldAlert className="w-3.5 h-3.5" />
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
               <span>Posture Findings ({findings.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setSection("drift_ghosts")}
-              className="px-3 py-1 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer"
+              className="px-3 py-1 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F8FAFC] cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Ghost className="w-3.5 h-3.5" />
+              <Ghost className="w-3.5 h-3.5 shrink-0" />
               <span>Ghost Software &amp; Drift</span>
             </button>
           </div>
@@ -143,9 +143,9 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           <button
             type="button"
             onClick={() => onHighlightOnTopology(affectedAssetIds)}
-            className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-cyan-500/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Share2 className="w-3.5 h-3.5" />
+            <Share2 className="w-3.5 h-3.5 shrink-0" />
             <span>Highlight {affectedAssetIds.length} on Topology</span>
           </button>
         )}
@@ -231,7 +231,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filter by IP, hostname, port, or issue..."
-          className="px-3 py-2 text-xs font-mono bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl w-64 text-slate-900 dark:text-[#F8FAFC]"
+          className="px-3 py-2 text-xs font-mono bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl w-full sm:w-64 text-slate-900 dark:text-[#F8FAFC]"
         />
         <select
           aria-label="Filter findings by category"

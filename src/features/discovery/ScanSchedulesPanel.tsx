@@ -72,32 +72,47 @@ export const ScanSchedulesPanel: React.FC<ScanSchedulesPanelProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleCreateSchedule} className="grid grid-cols-1 md:grid-cols-4 gap-3">
-        <input
-          type="text"
-          placeholder="Schedule name (e.g. Hourly Core Poll)"
-          value={schName}
-          onChange={(e) => setSchName(e.target.value)}
-          className="px-3 py-2 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
-        />
-        <input
-          type="text"
-          placeholder="Target CIDR (<network>/<prefix>)"
-          value={schTarget}
-          onChange={(e) => setSchTarget(e.target.value)}
-          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
-        />
-        <input
-          type="number"
-          min={5}
-          value={schInterval}
-          onChange={(e) => setSchInterval(Number(e.target.value))}
-          placeholder="Interval (min)"
-          className="px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
-        />
+      <form onSubmit={handleCreateSchedule} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+            Schedule Name
+          </label>
+          <input
+            type="text"
+            placeholder="e.g. Hourly Core Poll"
+            value={schName}
+            onChange={(e) => setSchName(e.target.value)}
+            className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+            Target CIDR / Range
+          </label>
+          <input
+            type="text"
+            placeholder="e.g. 192.168.1.0/24"
+            value={schTarget}
+            onChange={(e) => setSchTarget(e.target.value)}
+            className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+            Interval (minutes)
+          </label>
+          <input
+            type="number"
+            min={5}
+            value={schInterval}
+            onChange={(e) => setSchInterval(Number(e.target.value))}
+            placeholder="60"
+            className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-xl text-slate-900 dark:text-[#F8FAFC]"
+          />
+        </div>
         <button
           type="submit"
-          className="px-4 py-2 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer"
+          className="px-4 py-2 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-xl cursor-pointer whitespace-nowrap"
         >
           Create Schedule
         </button>

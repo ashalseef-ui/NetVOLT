@@ -290,7 +290,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] overflow-x-auto max-w-full">
           {[
             { id: "general" as SettingsTab, label: "General & Limits", icon: Settings },
             { id: "vault" as SettingsTab, label: `Credential Vault (${credentials.length})`, icon: KeyRound },
@@ -351,8 +351,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   body="Lower scan concurrency on older OT/embedded networks or low-memory hosts. Stale thresholds flag missing endpoints before auto-purge."
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col justify-between">
                   <label className="block text-slate-500 dark:text-[#94A3B8] mb-1">
                     Stale After N Missed Scans
                   </label>
@@ -546,7 +546,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Audit Exports &amp; Printable HTML Reports
               </h2>
             </div>
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               <button
                 type="button"
                 onClick={() => void downloadBlobFromApi("/api/export/csv", "netvolt-inventory.csv")}

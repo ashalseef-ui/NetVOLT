@@ -168,31 +168,31 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <button
             type="button"
             onClick={() => void downloadBlobFromApi("/api/export/csv", "netvolt-inventory.csv")}
-            className="px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 shrink-0" />
             <span>CSV Export</span>
           </button>
           <button
             type="button"
             onClick={() => void downloadBlobFromApi("/api/export/json", "netvolt-inventory.json")}
-            className="px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.18] bg-white dark:bg-[#0A1838] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 shrink-0" />
             <span>JSON Snapshot</span>
           </button>
         </div>
       </div>
 
       {/* Main Traffic / Scan Activity Chart */}
-      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-3 min-w-0">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             {trafficMode === "snmp_octets"
               ? "Aggregated SNMP Throughput (Traffic In / Out)"
               : "Discovery & Scan Probe Throughput"}
           </h2>
-          <span className="text-xs font-mono text-slate-500 dark:text-[#94A3B8]">
+          <span className="text-xs font-mono text-slate-500 dark:text-[#94A3B8] tabular-nums whitespace-nowrap">
             {trafficSeries.length} sample(s)
           </span>
         </div>
@@ -200,7 +200,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4 min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             Top Open Ports &amp; Exposed Services
           </h2>
@@ -212,7 +212,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           />
         </div>
 
-        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4 min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             L1 Interface Errors &amp; Packet Drops
           </h2>
@@ -224,7 +224,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           />
         </div>
 
-        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4 min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             Vendor OUI Distribution
           </h2>
@@ -236,7 +236,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           />
         </div>
 
-        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4">
+        <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-5 space-y-4 min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-[#F8FAFC]">
             Operating System &amp; Firmware Families
           </h2>

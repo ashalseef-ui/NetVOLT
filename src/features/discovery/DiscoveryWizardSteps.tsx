@@ -198,6 +198,7 @@ interface ScopeStepProps {
   localLanInterfaces: LocalInterfaceInfo[];
   subnets: Subnet[];
   estimatedHosts: number;
+  onManageSubnets?: () => void;
 }
 
 const SCOPE_MODES: Array<{ id: ScopeModeId; label: string; desc: string }> = [
@@ -219,6 +220,7 @@ export const ScopeStep: React.FC<ScopeStepProps> = ({
   localLanInterfaces,
   subnets,
   estimatedHosts,
+  onManageSubnets,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importDraft, setImportDraft] = useState("");
@@ -307,12 +309,23 @@ export const ScopeStep: React.FC<ScopeStepProps> = ({
 
       {scopeMode === "saved_subnet" && (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-[#64748B]">
-            Saved Subnets
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-[#64748B]">
+              Saved Subnets
+            </span>
+            {onManageSubnets && (
+              <button
+                type="button"
+                onClick={onManageSubnets}
+                className="text-[11px] font-medium text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Manage Subnets &amp; VLANs
+              </button>
+            )}
           </div>
           {subnets.length === 0 ? (
             <div className="text-xs text-slate-500 dark:text-[#94A3B8] p-3 rounded-xl border border-dashed border-slate-200 dark:border-[#38BDF8]/[0.16]">
-              No saved subnets yet. Add one in the Saved Subnets panel on the right or enter a CIDR below.
+              No saved subnets yet. Use Manage Subnets &amp; VLANs or enter a CIDR directly below.
             </div>
           ) : (
             <div className="flex items-center gap-2 flex-wrap">
@@ -453,7 +466,7 @@ export const DepthStep: React.FC<DepthStepProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {DEPTH_PRESETS.map((preset) => {
           const active = selectedDepth === preset.id;
           const Icon =
@@ -466,29 +479,37 @@ export const DepthStep: React.FC<DepthStepProps> = ({
               : preset.id === "industrial_ot"
               ? Shield
               : Activity;
+          const impactTone =
+            preset.impact === "High"
+              ? "text-amber-700 dark:text-[#FBBF24]"
+              : preset.impact === "Medium"
+              ? "text-cyan-700 dark:text-[#38BDF8]"
+              : "text-emerald-700 dark:text-[#34D399]";
 
           return (
             <button
               key={preset.id}
               type="button"
               onClick={() => onSelectDepth(preset)}
-              className={`text-left p-4 rounded-xl border transition-colors cursor-pointer space-y-2 ${
+              className={`text-left p-3 rounded-xl border transition-colors cursor-pointer space-y-1.5 ${
                 active
-                  ? "border-cyan-500 dark:border-[#38BDF8] bg-cyan-50/70 dark:bg-[#38BDF8]/10"
-                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/60 dark:bg-[#112654]/55 hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40"
+                  ? "border-cyan-500 dark:border-[#38BDF8] bg-cyan-50/75 dark:bg-[#38BDF8]/12"
+                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50/70 dark:bg-[#112654]/55 hover:border-cyan-500/40 dark:hover:border-[#38BDF8]/40"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC]">
-                  <Icon className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8]" />
-                  <span>{preset.title}</span>
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-[#F8FAFC] min-w-0">
+                  <Icon className="w-4 h-4 text-cyan-600 dark:text-[#38BDF8] shrink-0" />
+                  <span className="truncate">{preset.title}</span>
                 </span>
-                <span className="text-[11px] font-mono text-slate-500 dark:text-[#94A3B8]">
-                  {preset.impact} impact
+                <span className={`text-[11px] font-mono font-semibold shrink-0 whitespace-nowrap ${impactTone}`}>
+                  {preset.impact} Impact
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-[#94A3B8]">{preset.subtitle}</p>
-              <div className="text-[11px] text-cyan-700 dark:text-[#38BDF8]">{preset.credHint}</div>
+              <p className="text-[11px] text-slate-600 dark:text-[#CBD5E1] line-clamp-2 leading-snug">
+                {preset.subtitle}
+              </p>
+              <div className="text-[11px] text-cyan-700 dark:text-[#38BDF8] truncate">{preset.credHint}</div>
             </button>
           );
         })}
@@ -767,6 +788,7 @@ interface ReviewStepProps {
   submitting: boolean;
   largeScanCount: number | null;
   onLaunch: (confirmLarge: boolean) => void;
+  onSaveSchedule?: (name: string, intervalMinutes: number) => Promise<void>;
 }
 
 export const ReviewStep: React.FC<ReviewStepProps> = ({
@@ -780,12 +802,34 @@ export const ReviewStep: React.FC<ReviewStepProps> = ({
   submitting,
   largeScanCount,
   onLaunch,
+  onSaveSchedule,
 }) => {
   const { durationLabel, impact } = estimateScanDurationLabel(
     estimatedHosts,
     selectedMethods,
     portsInput
   );
+  const [showScheduleBox, setShowScheduleBox] = useState(false);
+  const [scheduleName, setScheduleName] = useState("");
+  const [scheduleInterval, setScheduleInterval] = useState(60);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
+
+  const handleCreateSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveSchedule || !scheduleName.trim()) return;
+    setSavingSchedule(true);
+    setScheduleMsg(null);
+    try {
+      await onSaveSchedule(scheduleName, scheduleInterval);
+      setScheduleName("");
+      setScheduleMsg(`Saved recurring job (Every ${scheduleInterval} min).`);
+    } catch (err: any) {
+      setScheduleMsg(err?.message || "Failed to save recurring schedule.");
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -847,6 +891,59 @@ export const ReviewStep: React.FC<ReviewStepProps> = ({
         </div>
       </dl>
 
+      {onSaveSchedule && !isViewer && (
+        <div className="rounded-xl border border-slate-200 dark:border-[#38BDF8]/[0.16] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowScheduleBox((v) => !v)}
+            className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#112654]/60 flex items-center justify-between text-xs font-medium text-slate-800 dark:text-[#E2E8F0] cursor-pointer"
+          >
+            <span>Optional: Save as Recurring Task Schedule</span>
+            {showScheduleBox ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+          {showScheduleBox && (
+            <form onSubmit={handleCreateSchedule} className="p-3.5 bg-white dark:bg-[#0A1838] grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+                  Schedule Name
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Hourly Core Poll"
+                  value={scheduleName}
+                  onChange={(e) => setScheduleName(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
+                  Interval (minutes)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  value={scheduleInterval}
+                  onChange={(e) => setScheduleInterval(Number(e.target.value))}
+                  className="w-full px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-900 dark:text-[#F8FAFC]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingSchedule || !scheduleName.trim() || !targetInput.trim()}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-cyan-500/45 bg-cyan-50 dark:bg-[#38BDF8]/15 text-cyan-800 dark:text-[#38BDF8] hover:bg-cyan-100 dark:hover:bg-[#38BDF8]/25 cursor-pointer disabled:opacity-45 whitespace-nowrap"
+              >
+                {savingSchedule ? "Saving..." : `Every ${scheduleInterval}m`}
+              </button>
+              {scheduleMsg && (
+                <div className="sm:col-span-4 text-[11px] text-cyan-700 dark:text-[#38BDF8]">
+                  {scheduleMsg}
+                </div>
+              )}
+            </form>
+          )}
+        </div>
+      )}
+
       {estimatedHosts > 512 && largeScanCount === null && (
         <div className="p-3.5 rounded-xl border border-amber-400/40 bg-amber-50/70 dark:bg-amber-500/10 flex items-center gap-2.5 text-xs text-amber-800 dark:text-[#FBBF24]">
           <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -890,7 +987,7 @@ export const ReviewStep: React.FC<ReviewStepProps> = ({
           ) : (
             <Play className="w-4 h-4" />
           )}
-          <span>{submitting ? "Dispatching Scan..." : "Start Discovery Scan"}</span>
+          <span>{submitting ? "Dispatching One-Time Scan..." : "Launch Discovery Scan"}</span>
         </button>
       </div>
     </div>
