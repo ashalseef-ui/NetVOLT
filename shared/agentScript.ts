@@ -115,10 +115,45 @@ HTTP_PORTS = {80, 3000, 5000, 8000, 8080, 8081, 8888, 9000}
 
 SCANS = {}
 SCANS_LOCK = threading.Lock()
+SCAN_RETENTION_SECONDS = 3600
+MAX_RETAINED_SCANS = 20
+MAX_ACTIVE_AGENT_SCANS = 2
+MAX_AGENT_PORTS = 2000
 
 
 def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def mask_community(val):
+    s = (val or "").strip()
+    if not s or s == "public":
+        return s or "public"
+    return "••••"
+
+
+def cleanup_scans_locked(now_ts=None):
+    if now_ts is None:
+        now_ts = time.time()
+    expired = [
+        sid
+        for sid, s in SCANS.items()
+        if s.get("status") != "running"
+        and s.get("finished_ts") is not None
+        and (now_ts - s["finished_ts"]) > SCAN_RETENTION_SECONDS
+    ]
+    for sid in expired:
+        SCANS.pop(sid, None)
+
+    finished = [
+        (sid, s.get("finished_ts") or 0)
+        for sid, s in SCANS.items()
+        if s.get("status") != "running"
+    ]
+    if len(finished) > MAX_RETAINED_SCANS:
+        finished.sort(key=lambda item: item[1])
+        for sid, _ in finished[: len(finished) - MAX_RETAINED_SCANS]:
+            SCANS.pop(sid, None)
 
 
 def lookup_vendor(mac):
@@ -205,14 +240,20 @@ def parse_ports(ports_str):
         if not token:
             continue
         if "-" in token:
-            a, b = token.split("-", 1)
-            for p in range(int(a), int(b) + 1):
-                if 1 <= p <= 65535:
-                    ports.add(p)
+            a_str, b_str = token.split("-", 1)
+            a, b = int(a_str), int(b_str)
+            if a < 1 or b > 65535 or a > b or (b - a) > 1000:
+                raise ValueError(f"Invalid or oversized port range: {token}")
+            for p in range(a, b + 1):
+                ports.add(p)
+                if len(ports) > MAX_AGENT_PORTS:
+                    raise ValueError(f"Total ports exceed {MAX_AGENT_PORTS} port limit")
         else:
             p = int(token)
             if 1 <= p <= 65535:
                 ports.add(p)
+                if len(ports) > MAX_AGENT_PORTS:
+                    raise ValueError(f"Total ports exceed {MAX_AGENT_PORTS} port limit")
     return sorted(ports)
 
 
@@ -454,8 +495,10 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
     except Exception as exc:
         with SCANS_LOCK:
             scan["status"] = "failed"
+            scan["finished_ts"] = time.time()
             scan["stage"] = str(exc)
             scan["logs"].append({"timestamp": now_iso(), "level": "error", "message": str(exc)})
+            cleanup_scans_locked()
         return
 
     with SCANS_LOCK:
@@ -573,6 +616,8 @@ def run_scan_job(scan_id, targets, methods, ports_str, snmp_community):
             scan["completed_at"] = now_iso()
             scan["stage"] = f"Completed from {local_ip}: {len(device_list)} active device(s) discovered."
             scan["logs"].append({"timestamp": now_iso(), "level": "info", "message": scan["stage"]})
+        scan["finished_ts"] = time.time()
+        cleanup_scans_locked()
 
 
 class AgentHandler(BaseHTTPRequestHandler):
@@ -714,7 +759,7 @@ class AgentHandler(BaseHTTPRequestHandler):
       const res = await fetch('/scan', {{
         method: 'POST',
         headers: {{ 'Content-Type': 'application/json', 'X-NetVOLT-Token': AGENT_TOKEN }},
-        body: JSON.stringify({{ targets: [target], methods: ['icmp', 'ports', 'snmp', 'scapy'], ports: '22,80,443,161,3000,3389,5432,8080' }})
+        body: JSON.stringify({{ targets: [target], methods: ['icmp', 'ports', 'snmp', 'arp'], ports: '22,80,443,161,3000,3389,5432,8080' }})
       }});
       const job = await res.json();
       if (!res.ok) {{
@@ -792,11 +837,14 @@ class AgentHandler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/scan/"):
             scan_id = parsed.path.split("/scan/", 1)[1]
             with SCANS_LOCK:
+                cleanup_scans_locked()
                 scan = SCANS.get(scan_id)
-            if not scan:
+                snapshot = dict(scan) if scan else None
+            if not snapshot:
                 self._json(404, {"error": "Scan not found"}, origin)
             else:
-                self._json(200, scan, origin)
+                snapshot.pop("finished_ts", None)
+                self._json(200, snapshot, origin)
             return
 
         self._json(404, {"error": "Not found"}, origin)
@@ -821,20 +869,25 @@ class AgentHandler(BaseHTTPRequestHandler):
             targets = body.get("targets") or []
             methods = body.get("methods") or ["icmp", "ports"]
             ports = body.get("ports") or "22,80,443,161,3000,3389,5432,8080"
-            snmp_comm = body.get("snmp_community") or "public"
+            snmp_comm = str(body.get("snmp_community") or "public")
             if not targets:
                 self._json(400, {"error": "No targets specified"}, origin)
                 return
 
-            scan_id = f"local-{int(time.time() * 1000)}"
+            scan_id = f"local-{int(time.time() * 1000)}-{secrets.token_hex(2)}"
             with SCANS_LOCK:
+                cleanup_scans_locked()
+                active_count = sum(1 for s in SCANS.values() if s.get("status") == "running")
+                if active_count >= MAX_ACTIVE_AGENT_SCANS:
+                    self._json(429, {"error": f"Maximum {MAX_ACTIVE_AGENT_SCANS} concurrent local agent scans reached."}, origin)
+                    return
                 SCANS[scan_id] = {
                     "id": scan_id,
                     "targets": targets,
                     "resolved_host_count": 0,
                     "methods": methods,
                     "ports": ports,
-                    "snmp_community": snmp_comm,
+                    "snmp_community": mask_community(snmp_comm),
                     "status": "running",
                     "progress": 2,
                     "stage": "Starting local LAN scan...",
@@ -844,6 +897,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "logs": [],
                     "created_at": now_iso(),
                 }
+                initial_snapshot = dict(SCANS[scan_id])
 
             t = threading.Thread(
                 target=run_scan_job,
@@ -851,7 +905,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 daemon=True,
             )
             t.start()
-            self._json(202, SCANS[scan_id], origin)
+            self._json(202, initial_snapshot, origin)
             return
 
         if parsed.path.endswith("/cancel") and parsed.path.startswith("/scan/"):
@@ -859,7 +913,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             with SCANS_LOCK:
                 if scan_id in SCANS:
                     SCANS[scan_id]["status"] = "cancelled"
+                    SCANS[scan_id]["finished_ts"] = time.time()
                     SCANS[scan_id]["stage"] = "Cancelled by operator"
+                    cleanup_scans_locked()
                     self._json(200, {"success": True}, origin)
                     return
             self._json(404, {"error": "Scan not found"}, origin)
@@ -899,7 +955,7 @@ def main():
             "id": scan_id,
             "targets": [args.scan],
             "resolved_host_count": 0,
-            "methods": ["icmp", "ports", "snmp", "scapy"],
+            "methods": ["icmp", "ports", "snmp", "arp"],
             "ports": args.ports,
             "snmp_community": "public",
             "status": "running",
@@ -912,7 +968,7 @@ def main():
             "created_at": now_iso(),
         }
         print(f"Scanning {args.scan} from {local_ip}...")
-        run_scan_job(scan_id, [args.scan], ["icmp", "ports", "snmp", "scapy"], args.ports, "public")
+        run_scan_job(scan_id, [args.scan], ["icmp", "ports", "snmp", "arp"], args.ports, "public")
         devs = SCANS[scan_id].get("devices", [])
         print(f"Discovered {len(devs)} device(s).")
         if args.out:

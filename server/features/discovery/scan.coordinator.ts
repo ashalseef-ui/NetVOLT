@@ -1,7 +1,12 @@
 import crypto from "crypto";
 import { EventEmitter } from "events";
 import { RuntimeConfig } from "../../core/config/runtime.js";
-import { isPrivateRfc1918, parsePortList, resolveTargetsToIps } from "../../core/net/ipRange.js";
+import {
+  isPrivateRfc1918,
+  MAX_TOTAL_TARGETS,
+  parsePortList,
+  resolveTargetsToIps,
+} from "../../core/net/ipRange.js";
 import { ServerContext } from "../../core/types/context.js";
 import {
   Asset,
@@ -37,13 +42,30 @@ export interface StartScanInput {
   credential_profile_id?: string | null;
   snmp_community?: string;
   confirm_large_scan?: boolean;
+  owner_user_id?: string | null;
 }
 
+export const MAX_ACTIVE_SCANS = 2;
+export const MAX_QUEUED_SCANS = 4;
+export const MAX_SCAN_DURATION_MS = 30 * 60 * 1000;
 const MAX_IN_MEMORY_LOGS = 500;
+const DB_PROGRESS_PERSIST_INTERVAL_MS = 1000;
+
+interface QueuedScanJob {
+  scan: ScanTask;
+  ips: string[];
+  ports: number[];
+  rawSnmpCommunity: string;
+  concurrency: number;
+  staleAfterScans: number;
+  snapshotRetention: number;
+}
 
 export class ScanCoordinator {
   public events = new EventEmitter();
   private activeScanIds = new Set<string>();
+  private queuedJobs: QueuedScanJob[] = [];
+  private activeSignatures = new Map<string, string>(); // scanId -> signature
   private cancelledIds = new Set<string>();
   private pausedIds = new Set<string>();
   private pauseWaiters = new Map<string, Array<() => void>>();
@@ -111,7 +133,74 @@ export class ScanCoordinator {
   }
 
   private emitScanUpdate(scan: ScanTask) {
-    this.events.emit("scan", scan);
+    this.events.emit("scan", {
+      ...scan,
+      targets: [...scan.targets],
+      methods: [...scan.methods],
+      logs: scan.logs.map((l) => ({ ...l })),
+    });
+  }
+
+  private buildSignature(input: {
+    targets: string[];
+    methods: ScanMethod[];
+    ports?: string;
+    credential_profile_id?: string | null;
+  }): string {
+    const targets = [...input.targets].map((t) => t.trim().toLowerCase()).filter(Boolean).sort();
+    const methods = [...input.methods].sort();
+    const ports = (input.ports || "").trim();
+    const cred = input.credential_profile_id ?? "";
+    return JSON.stringify({ targets, methods, ports, cred });
+  }
+
+  hasEquivalentScan(input: {
+    targets: string[];
+    methods: ScanMethod[];
+    ports?: string;
+    credential_profile_id?: string | null;
+  }): boolean {
+    const sig = this.buildSignature(input);
+    for (const existingSig of this.activeSignatures.values()) {
+      if (existingSig === sig) return true;
+    }
+    return false;
+  }
+
+  getMetrics() {
+    return {
+      activeScans: this.activeScanIds.size,
+      queuedScans: this.queuedJobs.length,
+      maxActiveScans: MAX_ACTIVE_SCANS,
+      maxQueuedScans: MAX_QUEUED_SCANS,
+      maxTotalTargets: MAX_TOTAL_TARGETS,
+    };
+  }
+
+  getQueueSnapshot(viewer?: { id?: string; role?: string } | null) {
+    const canSeeScan = (scan: ScanTask) =>
+      !viewer ||
+      viewer.role === "admin" ||
+      !scan.owner_user_id ||
+      scan.owner_user_id === viewer.id;
+
+    const active = Array.from(this.activeScanIds)
+      .map((id) => this.discoveryRepo.getScan(id))
+      .filter((s): s is ScanTask => Boolean(s) && canSeeScan(s!));
+
+    const queued = this.queuedJobs
+      .map((job, idx) => ({
+        ...job.scan,
+        logs: [...job.scan.logs],
+        queue_position: idx + 1,
+      }))
+      .filter((s) => canSeeScan(s));
+
+    return {
+      active,
+      queued,
+      metrics: this.getMetrics(),
+    };
   }
 
   private logScan(scan: ScanTask, level: ScanLogEntry["level"], message: string) {
@@ -129,16 +218,33 @@ export class ScanCoordinator {
   }
 
   async startScan(input: StartScanInput): Promise<ScanTask> {
+    const signature = this.buildSignature(input);
+    for (const existingSig of this.activeSignatures.values()) {
+      if (existingSig === signature) {
+        throw new Error("SCAN_DUPLICATE:An identical scan is already active or queued.");
+      }
+    }
+
+    if (
+      this.activeScanIds.size >= MAX_ACTIVE_SCANS &&
+      this.queuedJobs.length >= MAX_QUEUED_SCANS
+    ) {
+      throw new Error(
+        `SCAN_QUEUE_FULL:Scan capacity reached (${MAX_ACTIVE_SCANS} active, ${MAX_QUEUED_SCANS} queued). Wait for running scans to finish.`
+      );
+    }
+
     const settings = this.settingsRepo.getAppSettings({
       aiModel: this.config.aiModel,
       bindHost: this.config.bindHost,
     });
-    const ips = await resolveTargetsToIps(input.targets, settings.max_cidr_hosts);
+    const hostCap = Math.min(Math.max(1, settings.max_cidr_hosts), MAX_TOTAL_TARGETS);
+    const ips = await resolveTargetsToIps(input.targets, hostCap);
     if (ips.length === 0) {
       throw new Error("No valid IPv4 host addresses resolved from targets.");
     }
-    if (ips.length > 4096 && !input.confirm_large_scan) {
-      throw new Error(`LARGE_SCAN_CONFIRM_REQUIRED:${ips.length}`);
+    if (ips.length > MAX_TOTAL_TARGETS) {
+      throw new Error(`Target resolves to ${ips.length} hosts, exceeding hard cap (${MAX_TOTAL_TARGETS}).`);
     }
 
     const ports =
@@ -147,6 +253,7 @@ export class ScanCoordinator {
         : [];
 
     const rawSnmpCommunity = input.snmp_community?.trim() || "public";
+    const willQueue = this.activeScanIds.size >= MAX_ACTIVE_SCANS;
 
     const scan: ScanTask = {
       id: `scn-${crypto.randomBytes(5).toString("hex")}`,
@@ -156,20 +263,24 @@ export class ScanCoordinator {
       ports: input.ports,
       credential_profile_id: input.credential_profile_id ?? null,
       snmp_community: maskSnmpCommunity(rawSnmpCommunity),
-      status: "running",
-      progress: 1,
-      stage: `Queued ${ips.length} host(s)...`,
+      owner_user_id: input.owner_user_id ?? null,
+      status: willQueue ? "queued" : "running",
+      progress: willQueue ? 0 : 1,
+      stage: willQueue
+        ? `Queued (#${this.queuedJobs.length + 1} in queue, ${ips.length} host(s))...`
+        : `Queued ${ips.length} host(s)...`,
       devices_found: 0,
       hosts_scanned: 0,
       logs: [],
       created_at: new Date().toISOString(),
     };
 
+    this.activeSignatures.set(scan.id, signature);
     this.discoveryRepo.upsertScan(scan);
     this.logScan(
       scan,
       "info",
-      `Started scan across ${ips.length} IP(s) using [${input.methods.join(", ")}]`
+      `${willQueue ? "Queued" : "Started"} scan across ${ips.length} IP(s) using [${input.methods.join(", ")}]`
     );
 
     if (this.config.isHostedPreview && ips.some(isPrivateRfc1918)) {
@@ -180,16 +291,58 @@ export class ScanCoordinator {
       );
     }
 
-    void this.executeScan(
+    const job: QueuedScanJob = {
       scan,
       ips,
       ports,
       rawSnmpCommunity,
-      settings.scan_concurrency,
-      settings.stale_after_scans,
-      settings.snapshot_retention
+      concurrency: settings.scan_concurrency,
+      staleAfterScans: settings.stale_after_scans,
+      snapshotRetention: settings.snapshot_retention,
+    };
+
+    if (willQueue) {
+      this.queuedJobs.push(job);
+      return { ...scan, logs: [...scan.logs] };
+    }
+
+    this.activeScanIds.add(scan.id);
+    void this.executeScan(
+      job.scan,
+      job.ips,
+      job.ports,
+      job.rawSnmpCommunity,
+      job.concurrency,
+      job.staleAfterScans,
+      job.snapshotRetention
     );
-    return scan;
+    return { ...scan, logs: [...scan.logs] };
+  }
+
+  private drainQueue() {
+    while (this.activeScanIds.size < MAX_ACTIVE_SCANS && this.queuedJobs.length > 0) {
+      const nextJob = this.queuedJobs.shift()!;
+      if (this.cancelledIds.has(nextJob.scan.id)) {
+        this.activeSignatures.delete(nextJob.scan.id);
+        this.cancelledIds.delete(nextJob.scan.id);
+        continue;
+      }
+      nextJob.scan.status = "running";
+      nextJob.scan.progress = 1;
+      nextJob.scan.stage = `Starting ${nextJob.ips.length} host(s)...`;
+      this.discoveryRepo.upsertScan(nextJob.scan);
+      this.logScan(nextJob.scan, "info", "Dequeued scan and started execution.");
+      this.activeScanIds.add(nextJob.scan.id);
+      void this.executeScan(
+        nextJob.scan,
+        nextJob.ips,
+        nextJob.ports,
+        nextJob.rawSnmpCommunity,
+        nextJob.concurrency,
+        nextJob.staleAfterScans,
+        nextJob.snapshotRetention
+      );
+    }
   }
 
   pauseScan(scanId: string): boolean {
@@ -231,9 +384,13 @@ export class ScanCoordinator {
 
   cancelScan(scanId: string): boolean {
     const scan = this.discoveryRepo.getScan(scanId);
-    if (!scan || (scan.status !== "running" && scan.status !== "paused")) return false;
+    if (!scan || (scan.status !== "running" && scan.status !== "paused" && scan.status !== "queued")) {
+      return false;
+    }
     this.cancelledIds.add(scanId);
     this.pausedIds.delete(scanId);
+    this.activeSignatures.delete(scanId);
+    this.queuedJobs = this.queuedJobs.filter((j) => j.scan.id !== scanId);
     this.scanAborters.get(scanId)?.abort();
     const waiters = this.pauseWaiters.get(scanId) || [];
     this.pauseWaiters.delete(scanId);
@@ -249,8 +406,10 @@ export class ScanCoordinator {
   cancelAllActiveScans(reason = "Cancelled for Master Cleanup"): number {
     const active = this.discoveryRepo
       .listScans(50)
-      .filter((s) => s.status === "running" || s.status === "paused");
+      .filter((s) => s.status === "running" || s.status === "paused" || s.status === "queued");
     let count = 0;
+    this.queuedJobs = [];
+    this.activeSignatures.clear();
     for (const scan of active) {
       if (this.activeScanIds.has(scan.id)) {
         this.cancelledIds.add(scan.id);
@@ -281,6 +440,12 @@ export class ScanCoordinator {
     this.activeScanIds.add(scan.id);
     const controller = new AbortController();
     this.scanAborters.set(scan.id, controller);
+    let timedOut = false;
+    const durationTimer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, MAX_SCAN_DURATION_MS);
+    durationTimer.unref?.();
 
     try {
       const icmpCap = await checkPingCapability();
@@ -362,6 +527,9 @@ export class ScanCoordinator {
       let idx = 0;
       const portScanConcurrency = ips.length > 256 ? 4 : 10;
 
+      let lastPersistAt = Date.now();
+      let lastPersistedProgress = scan.progress;
+
       const worker = async () => {
         while (idx < ips.length) {
           await this.waitIfPaused(scan.id);
@@ -411,7 +579,14 @@ export class ScanCoordinator {
               scan.devices_found = discoveredIps.size;
               scan.progress = Math.min(92, Math.max(5, Math.round((completedCount / ips.length) * 90)));
               scan.stage = `Probed ${completedCount}/${ips.length} hosts (${discoveredIps.size} active)`;
-              if (completedCount % 5 === 0 || completedCount === ips.length) {
+              const nowMs = Date.now();
+              if (
+                completedCount === ips.length ||
+                nowMs - lastPersistAt >= DB_PROGRESS_PERSIST_INTERVAL_MS ||
+                scan.progress - lastPersistedProgress >= 10
+              ) {
+                lastPersistAt = nowMs;
+                lastPersistedProgress = scan.progress;
                 this.discoveryRepo.upsertScan(scan);
                 this.emitScanUpdate(scan);
               }
@@ -420,8 +595,17 @@ export class ScanCoordinator {
         }
       };
 
-      const poolSize = Math.min(Math.max(1, concurrency), ips.length > 256 ? 64 : 128, ips.length);
+      const poolSize = Math.min(Math.max(1, concurrency), ips.length > 256 ? 32 : 64, ips.length);
       await Promise.all(Array.from({ length: poolSize }, () => worker()));
+
+      if (timedOut) {
+        scan.status = "failed";
+        scan.completed_at = new Date().toISOString();
+        scan.stage = `Scan exceeded max duration limit (${Math.round(MAX_SCAN_DURATION_MS / 60000)}m) and was stopped.`;
+        this.discoveryRepo.upsertScan(scan);
+        this.logScan(scan, "error", scan.stage);
+        return;
+      }
 
       if (this.cancelledIds.has(scan.id) || controller.signal.aborted) {
         return;
@@ -472,6 +656,13 @@ export class ScanCoordinator {
       this.logScan(scan, "info", scan.stage);
     } catch (err: any) {
       if (this.cancelledIds.has(scan.id) || controller.signal.aborted) {
+        if (timedOut) {
+          scan.status = "failed";
+          scan.completed_at = new Date().toISOString();
+          scan.stage = `Scan exceeded max duration limit (${Math.round(MAX_SCAN_DURATION_MS / 60000)}m).`;
+          this.discoveryRepo.upsertScan(scan);
+          this.logScan(scan, "error", scan.stage);
+        }
         return;
       }
       scan.status = "failed";
@@ -480,13 +671,16 @@ export class ScanCoordinator {
       this.discoveryRepo.upsertScan(scan);
       this.logScan(scan, "error", scan.stage);
     } finally {
+      clearTimeout(durationTimer);
       this.activeScanIds.delete(scan.id);
+      this.activeSignatures.delete(scan.id);
       this.cancelledIds.delete(scan.id);
       this.pausedIds.delete(scan.id);
       this.scanAborters.delete(scan.id);
       const leftoverWaiters = this.pauseWaiters.get(scan.id) || [];
       this.pauseWaiters.delete(scan.id);
       for (const resolve of leftoverWaiters) resolve();
+      this.drainQueue();
     }
   }
 }

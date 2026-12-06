@@ -11,6 +11,7 @@ export function buildLocalAppZip(): Buffer {
     "server.ts",
     "index.html",
     "tsconfig.json",
+    "tsconfig.server.json",
     "vite.config.ts",
     ".env.example",
     ".gitignore",

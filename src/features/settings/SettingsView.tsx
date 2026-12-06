@@ -10,7 +10,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { apiFetch, downloadBlobFromApi, downloadTextFile, getAuthToken } from "../../shared/api/client";
+import { apiFetch, downloadBlobFromApi } from "../../shared/api/client";
 import { ConfirmDialog } from "../../shared/components/ConfirmDialog";
 import { HelpTooltip } from "../../shared/components/HelpTooltip";
 import { ToastMessage } from "../../shared/components/ToastContainer";
@@ -196,17 +196,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const openReport = async (type: "inventory" | "changes") => {
-    const token = getAuthToken();
-    const res = await fetch(`/api/export/report?type=${type}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    const html = await res.text();
-    downloadTextFile(`netvolt-${type}-report.html`, html, "text/html;charset=utf-8");
-    onNotify?.({
-      tone: "info",
-      title: "Report exported",
-      detail: `Downloaded netvolt-${type}-report.html`,
-    });
+    try {
+      await downloadBlobFromApi(
+        `/api/export/report?type=${type}`,
+        `netvolt-${type}-report.html`
+      );
+      onNotify?.({
+        tone: "info",
+        title: "Report exported",
+        detail: `Downloaded netvolt-${type}-report.html`,
+      });
+    } catch (err: unknown) {
+      const msg = formatHumanError(err, "Report export failed");
+      setStatusMsg(msg);
+      onNotify?.({ tone: "error", title: "Report export failed", detail: msg });
+    }
   };
 
   const confirmMasterCleanup = async () => {

@@ -6,6 +6,7 @@ import net from "node:net";
 import express from "express";
 import { openSqliteDatabase } from "../../server/core/db/sqliteDriver.js";
 import { runMigrations } from "../../server/core/db/migrations/index.js";
+import { parsePortList } from "../../server/core/net/ipRange.js";
 import { isPrivateRandomizedMac, lookupMacVendor } from "../../server/core/net/oui.js";
 import { AssetsRepo } from "../../server/features/assets/assets.repo.js";
 import { createAssetsRouter } from "../../server/features/assets/assets.routes.js";
@@ -932,5 +933,93 @@ test("ScanCoordinator: supports mid-scan cancellation and per-host fault isolati
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("ScanCoordinator enforces total port cap, duplicate detection, max active scans, and bounded job queue", async () => {
+  assert.throws(
+    () => parsePortList("1-900,1001-1900,2001-2300"),
+    /Total unique ports cannot exceed 2000/i
+  );
+
+  const { dir, dbPath } = makeTempDbPath("scan-limits");
+  try {
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const assetsRepo = new AssetsRepo(db);
+    const networkRepo = new NetworkRepo(db);
+    const auditRepo = new AuditRepo(db);
+    const discoveryRepo = new DiscoveryRepo(db);
+    const credentialsRepo = new CredentialsRepo(db);
+    const settingsRepo = new SettingsRepo(db);
+    const testConfig = makeTestConfig(dir, dbPath);
+
+    const coordinator = new ScanCoordinator(
+      assetsRepo,
+      networkRepo,
+      auditRepo,
+      discoveryRepo,
+      credentialsRepo,
+      settingsRepo,
+      testConfig
+    );
+
+    const launched: string[] = [];
+    // Launch 2 active + 4 queued scans (total capacity 6)
+    for (let i = 1; i <= 6; i++) {
+      const s = await coordinator.startScan({
+        targets: [`192.0.2.${i}-192.0.2.${i + 20}`],
+        methods: ["ports"],
+        ports: "65531,65532",
+        credential_profile_id: "__none__",
+      });
+      launched.push(s.id);
+      if (i <= 2) assert.equal(s.status, "running");
+      else assert.equal(s.status, "queued");
+    }
+
+    // Duplicate of an active/queued scan must be rejected
+    await assert.rejects(
+      () =>
+        coordinator.startScan({
+          targets: ["192.0.2.1-192.0.2.21"],
+          methods: ["ports"],
+          ports: "65531,65532",
+          credential_profile_id: "__none__",
+        }),
+      /SCAN_DUPLICATE/
+    );
+
+    // 7th distinct scan must be rejected because queue is full (2 active + 4 queued)
+    await assert.rejects(
+      () =>
+        coordinator.startScan({
+          targets: ["192.0.2.99-192.0.2.119"],
+          methods: ["ports"],
+          ports: "65531,65532",
+          credential_profile_id: "__none__",
+        }),
+      /SCAN_QUEUE_FULL/
+    );
+
+    coordinator.cancelAllActiveScans("Test teardown");
+    await new Promise((r) => setTimeout(r, 120));
+
+    // Hard target limit (> 4096 hosts) must be rejected even if confirm_large_scan is true
+    await assert.rejects(
+      () =>
+        coordinator.startScan({
+          targets: ["10.0.0.0/16"],
+          methods: ["icmp"],
+          ports: "",
+          confirm_large_scan: true,
+        }),
+      /exceeding cap|exceeds|4096/i
+    );
+
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 
 

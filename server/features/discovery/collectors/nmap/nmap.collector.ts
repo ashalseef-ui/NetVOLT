@@ -1,5 +1,6 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { isIPv6Target } from "../../../../core/net/ipRange.js";
 import { OpenPort } from "../../../../core/types/domain.js";
 import { normalizeMacAddress, sanitizeNetworkText } from "../../../auth/input.sanitizer.js";
 
@@ -43,7 +44,7 @@ export async function runNmapScan(
 ): Promise<{ hosts: NmapHostResult[]; error?: string }> {
   const safeTargets = targets
     .map((t) => t.trim())
-    .filter((t) => /^[a-zA-Z0-9.:/-]+$/.test(t) && !t.startsWith("-"));
+    .filter((t) => /^[a-zA-Z0-9./-]+$/.test(t) && !t.startsWith("-") && !isIPv6Target(t));
   if (safeTargets.length === 0) {
     return { hosts: [], error: "No valid Nmap target addresses provided" };
   }

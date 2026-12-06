@@ -411,6 +411,7 @@ export interface Subnet {
   cidr: string;
   description: string;
   vlan_id: number | null;
+  owner_user_id?: string | null;
   created_at: string;
 }
 
@@ -438,7 +439,8 @@ export interface ScanTask {
   ports: string;
   credential_profile_id: string | null;
   snmp_community: string;
-  status: "running" | "paused" | "completed" | "failed" | "cancelled";
+  owner_user_id?: string | null;
+  status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
   progress: number;
   stage: string;
   devices_found: number;
@@ -446,6 +448,31 @@ export interface ScanTask {
   logs: ScanLogEntry[];
   created_at: string;
   completed_at?: string;
+}
+
+export interface ScanQueueSnapshot {
+  active: ScanTask[];
+  queued: Array<ScanTask & { queue_position: number }>;
+  metrics: {
+    activeScans: number;
+    queuedScans: number;
+    maxActiveScans: number;
+    maxQueuedScans: number;
+    maxTotalTargets: number;
+  };
+}
+
+export interface SecurityAuditEntry {
+  id: string;
+  timestamp: string;
+  event_type: string;
+  actor_user_id: string | null;
+  actor_username: string | null;
+  actor_role: string | null;
+  client_ip: string | null;
+  outcome: "success" | "failure" | "denied";
+  target: string;
+  details: Record<string, unknown>;
 }
 
 export interface TrafficActivityPoint {
@@ -528,6 +555,7 @@ export interface ScanSchedule {
   methods: ScanMethod[];
   ports: string;
   credential_profile_id: string | null;
+  owner_user_id?: string | null;
   interval_minutes: number;
   enabled: boolean;
   last_run_at: string | null;

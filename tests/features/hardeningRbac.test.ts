@@ -377,7 +377,21 @@ test("Security Hardening Round 2: Agent auth/CORS, WinRM env-secrets & HTTPS, be
     const addr = httpServer.address() as { port: number };
     const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    for (const protectedPath of ["/api/credentials", "/api/settings", "/api/backup/export", "/api/download-app"]) {
+    assert.ok(PYTHON_LOCAL_AGENT_SCRIPT.includes("SCAN_RETENTION_SECONDS"));
+    assert.ok(PYTHON_LOCAL_AGENT_SCRIPT.includes("MAX_RETAINED_SCANS"));
+    assert.ok(PYTHON_LOCAL_AGENT_SCRIPT.includes("mask_community"));
+
+    for (const protectedPath of [
+      "/api/credentials",
+      "/api/settings",
+      "/api/backup/export",
+      "/api/download-app",
+      "/api/export/json",
+      "/api/export/csv",
+      "/api/export/graphml",
+      "/api/export/report",
+      "/api/agent/script.py",
+    ]) {
       const res = await fetch(`${baseUrl}${protectedPath}`, {
         headers: { Authorization: `Bearer ${viewerSession.token}` },
       });

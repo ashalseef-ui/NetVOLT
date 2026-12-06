@@ -1,4 +1,5 @@
 import express from "express";
+import { validateAiQueryPayload } from "../../core/validation/schemas.js";
 import { requireAdmin } from "../auth/auth.middleware.js";
 import { AiAdvisorService } from "./ai.service.js";
 
@@ -15,13 +16,10 @@ export function createAiRouter(aiAdvisor: AiAdvisorService) {
 
   router.post("/ai/query", async (req, res) => {
     try {
-      const { question, selectedAssetId, activeTab } = req.body || {};
-      if (!question || typeof question !== "string") {
-        return res.status(400).json({ error: "Question string is required" });
-      }
+      const { question, selectedAssetId, activeTab } = validateAiQueryPayload(req.body);
       const result = await aiAdvisor.answerQuery(question, {
-        selectedAssetId: typeof selectedAssetId === "string" ? selectedAssetId : undefined,
-        activeTab: typeof activeTab === "string" ? activeTab : undefined,
+        selectedAssetId,
+        activeTab,
       });
       res.json(result);
     } catch (err: any) {

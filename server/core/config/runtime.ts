@@ -4,6 +4,7 @@ import path from "path";
 
 export interface RuntimeConfig {
   isHostedPreview: boolean;
+  isDevPreviewSandbox?: boolean;
   isStandaloneLocal: boolean;
   nodeVersion: string;
   nodeMajor: number;
@@ -15,6 +16,7 @@ export interface RuntimeConfig {
   dbPath: string;
   logsDir: string;
   vaultMasterPassphrase: string;
+  initialAdminPassword?: string;
   aiModel: string;
 }
 
@@ -51,6 +53,16 @@ export function loadRuntimeConfig(): RuntimeConfig {
 
   const isStandaloneLocal = process.env.NETVOLT_LOCAL === "1";
   const isHostedPreview = !isStandaloneLocal && Boolean(process.env.APP_URL || process.env.K_SERVICE || process.env.PORT);
+  const explicitBind = Boolean(process.env.NETVOLT_BIND?.trim());
+  const isDevPreviewSandbox =
+    !isStandaloneLocal &&
+    !explicitBind &&
+    process.env.NODE_ENV !== "production" &&
+    import.meta.url.endsWith(".ts") &&
+    Boolean(
+      process.env.K_SERVICE?.startsWith("ais-dev-") ||
+        process.env.APP_URL?.includes("ais-dev-")
+    );
 
   // Bind 127.0.0.1 by default in standalone local mode unless explicitly overridden;
   // hosted container environments bind 0.0.0.0 on port 3000.
@@ -67,6 +79,7 @@ export function loadRuntimeConfig(): RuntimeConfig {
 
   return {
     isHostedPreview,
+    isDevPreviewSandbox,
     isStandaloneLocal,
     nodeVersion: raw,
     nodeMajor: major,
@@ -78,6 +91,7 @@ export function loadRuntimeConfig(): RuntimeConfig {
     dbPath: path.join(dataDir, "netvolt.db"),
     logsDir,
     vaultMasterPassphrase: process.env.NETVOLT_VAULT_PASSPHRASE || "",
+    initialAdminPassword: process.env.NETVOLT_INITIAL_ADMIN_PASSWORD || "",
     aiModel: process.env.NETVOLT_AI_MODEL || "gemini-4-hydrogen",
   };
 }

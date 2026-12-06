@@ -1,0 +1,36 @@
+name: NetVOLT CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm install
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - name: Production startup smoke test
+        run: |
+          DATA_DIR=$(mktemp -d)
+          PORT=3197 NETVOLT_LOCAL=1 NETVOLT_DATA_DIR="$DATA_DIR" npm start &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true; rm -rf $DATA_DIR" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3197/api/auth/status >/dev/null 2>&1; then
+              curl -fsS http://127.0.0.1:3197/ >/dev/null
+              echo "Production server responded cleanly"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "Production server failed to respond" >&2
+          exit 1

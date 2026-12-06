@@ -11,13 +11,13 @@ test("Stage 1: SQLite migrations, merge-don't-wipe provenance, and persistence a
   try {
     const db1 = await openSqliteDatabase(dbPath, true);
     const mig = runMigrations(db1);
-    assert.deepEqual(mig.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    assert.deepEqual(mig.applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     const tables = db1
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all<{ name: string }>()
       .map((r) => r.name);
-    for (const requiredTable of ["vlans", "stp_bridges", "ip_routes", "routing_peers"]) {
-      assert.equal(tables.includes(requiredTable), true, `L1/L2/L3 table ${requiredTable} should exist`);
+    for (const requiredTable of ["vlans", "stp_bridges", "ip_routes", "routing_peers", "security_audit_logs"]) {
+      assert.equal(tables.includes(requiredTable), true, `L1/L2/L3 & audit table ${requiredTable} should exist`);
     }
     for (const legacyTable of [
       "config_backups",

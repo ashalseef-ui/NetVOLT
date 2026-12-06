@@ -23,6 +23,13 @@ export class CredentialsRepo {
       .all<CredentialProfileSummary>();
   }
 
+  hasProfile(id: string): boolean {
+    const row = this.db
+      .prepare("SELECT id FROM credential_profiles WHERE id = ?")
+      .get<{ id: string }>(id);
+    return Boolean(row);
+  }
+
   saveCredentialProfile(input: {
     id?: string;
     name: string;

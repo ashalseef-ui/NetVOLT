@@ -20,16 +20,31 @@ function safeJson<T>(str: string, fallback: T): T {
 export class DiscoveryRepo {
   constructor(private db: SqliteDriver) {}
 
-  listSubnets(): Subnet[] {
+  listSubnets(viewerUserId?: string | null): Subnet[] {
+    if (viewerUserId) {
+      return this.db
+        .prepare("SELECT * FROM subnets WHERE owner_user_id IS NULL OR owner_user_id = ? ORDER BY created_at DESC")
+        .all<Subnet>(viewerUserId);
+    }
     return this.db.prepare("SELECT * FROM subnets ORDER BY created_at DESC").all<Subnet>();
   }
 
-  createSubnet(input: { name: string; cidr: string; description?: string; vlan_id?: number | null }): Subnet {
+  getSubnet(id: string): Subnet | null {
+    return this.db.prepare("SELECT * FROM subnets WHERE id = ?").get<Subnet>(id) || null;
+  }
+
+  createSubnet(input: {
+    name: string;
+    cidr: string;
+    description?: string;
+    vlan_id?: number | null;
+    owner_user_id?: string | null;
+  }): Subnet {
     const id = `sub-${crypto.randomBytes(5).toString("hex")}`;
     const created_at = new Date().toISOString();
     this.db
       .prepare(
-        "INSERT INTO subnets (id, name, cidr, description, vlan_id, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO subnets (id, name, cidr, description, vlan_id, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
       )
       .run(
         id,
@@ -37,6 +52,7 @@ export class DiscoveryRepo {
         sanitizeNetworkText(input.cidr, 64),
         sanitizeNetworkText(input.description || "", 512),
         input.vlan_id ?? null,
+        input.owner_user_id ?? null,
         created_at
       );
     return this.db.prepare("SELECT * FROM subnets WHERE id = ?").get<Subnet>(id)!;
@@ -64,10 +80,14 @@ export class DiscoveryRepo {
     return this.db.prepare("DELETE FROM subnets WHERE id = ?").run(id).changes > 0;
   }
 
-  listScans(limit = 30): ScanTask[] {
-    const rows = this.db
-      .prepare("SELECT * FROM scans ORDER BY created_at DESC LIMIT ?")
-      .all<any>(limit);
+  listScans(limit = 30, viewerUserId?: string | null): ScanTask[] {
+    const rows = viewerUserId
+      ? this.db
+          .prepare("SELECT * FROM scans WHERE owner_user_id IS NULL OR owner_user_id = ? ORDER BY created_at DESC LIMIT ?")
+          .all<any>(viewerUserId, limit)
+      : this.db
+          .prepare("SELECT * FROM scans ORDER BY created_at DESC LIMIT ?")
+          .all<any>(limit);
     return rows.map((r) => this.hydrateScan(r));
   }
 
@@ -81,11 +101,12 @@ export class DiscoveryRepo {
       .prepare(
         `INSERT INTO scans (
           id, targets_json, resolved_host_count, methods_json, ports,
-          credential_profile_id, snmp_community, status, progress, stage,
+          credential_profile_id, snmp_community, owner_user_id, status, progress, stage,
           devices_found, hosts_scanned, created_at, completed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET
           resolved_host_count = excluded.resolved_host_count,
+          owner_user_id = COALESCE(scans.owner_user_id, excluded.owner_user_id),
           status = excluded.status,
           progress = excluded.progress,
           stage = excluded.stage,
@@ -101,6 +122,7 @@ export class DiscoveryRepo {
         scan.ports,
         scan.credential_profile_id ?? null,
         maskSnmpCommunity(scan.snmp_community),
+        scan.owner_user_id ?? null,
         scan.status,
         scan.progress,
         sanitizeNetworkText(scan.stage, 512),
@@ -121,7 +143,7 @@ export class DiscoveryRepo {
     const now = new Date().toISOString();
     const res = this.db
       .prepare(
-        "UPDATE scans SET status = 'failed', stage = ?, completed_at = ? WHERE status = 'running'"
+        "UPDATE scans SET status = 'failed', stage = ?, completed_at = ? WHERE status IN ('running', 'paused', 'queued')"
       )
       .run(sanitizeNetworkText(reason, 512), now);
     return res.changes;
@@ -140,6 +162,7 @@ export class DiscoveryRepo {
       ports: row.ports || "",
       credential_profile_id: row.credential_profile_id || null,
       snmp_community: maskedComm,
+      owner_user_id: row.owner_user_id || null,
       status: row.status,
       progress: row.progress || 0,
       stage: row.stage || "",
@@ -151,23 +174,47 @@ export class DiscoveryRepo {
     };
   }
 
-  listSchedules(): ScanSchedule[] {
-    return this.db
-      .prepare("SELECT * FROM scan_schedules ORDER BY created_at DESC")
-      .all<any>()
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        targets: safeJson<string[]>(r.targets_json, []),
-        methods: safeJson<ScanMethod[]>(r.methods_json, []),
-        ports: r.ports,
-        credential_profile_id: r.credential_profile_id || null,
-        interval_minutes: r.interval_minutes,
-        enabled: Boolean(r.enabled),
-        last_run_at: r.last_run_at || null,
-        next_run_at: r.next_run_at,
-        created_at: r.created_at,
-      }));
+  listSchedules(viewerUserId?: string | null): ScanSchedule[] {
+    const rows = viewerUserId
+      ? this.db
+          .prepare("SELECT * FROM scan_schedules WHERE owner_user_id IS NULL OR owner_user_id = ? ORDER BY created_at DESC")
+          .all<any>(viewerUserId)
+      : this.db
+          .prepare("SELECT * FROM scan_schedules ORDER BY created_at DESC")
+          .all<any>();
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      targets: safeJson<string[]>(r.targets_json, []),
+      methods: safeJson<ScanMethod[]>(r.methods_json, []),
+      ports: r.ports,
+      credential_profile_id: r.credential_profile_id || null,
+      owner_user_id: r.owner_user_id || null,
+      interval_minutes: r.interval_minutes,
+      enabled: Boolean(r.enabled),
+      last_run_at: r.last_run_at || null,
+      next_run_at: r.next_run_at,
+      created_at: r.created_at,
+    }));
+  }
+
+  getSchedule(id: string): ScanSchedule | null {
+    const r = this.db.prepare("SELECT * FROM scan_schedules WHERE id = ?").get<any>(id);
+    if (!r) return null;
+    return {
+      id: r.id,
+      name: r.name,
+      targets: safeJson<string[]>(r.targets_json, []),
+      methods: safeJson<ScanMethod[]>(r.methods_json, []),
+      ports: r.ports,
+      credential_profile_id: r.credential_profile_id || null,
+      owner_user_id: r.owner_user_id || null,
+      interval_minutes: r.interval_minutes,
+      enabled: Boolean(r.enabled),
+      last_run_at: r.last_run_at || null,
+      next_run_at: r.next_run_at,
+      created_at: r.created_at,
+    };
   }
 
   upsertSchedule(input: {
@@ -177,6 +224,7 @@ export class DiscoveryRepo {
     methods: ScanMethod[];
     ports: string;
     credential_profile_id?: string | null;
+    owner_user_id?: string | null;
     interval_minutes: number;
     enabled: boolean;
   }): ScanSchedule {
@@ -189,8 +237,8 @@ export class DiscoveryRepo {
       .prepare(
         `INSERT INTO scan_schedules (
           id, name, targets_json, methods_json, ports, credential_profile_id,
-          interval_minutes, enabled, last_run_at, next_run_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+          owner_user_id, interval_minutes, enabled, last_run_at, next_run_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name,
           targets_json = excluded.targets_json,
@@ -208,13 +256,14 @@ export class DiscoveryRepo {
         JSON.stringify(input.methods),
         sanitizeNetworkText(input.ports, 256),
         input.credential_profile_id ?? null,
+        input.owner_user_id ?? null,
         interval,
         input.enabled ? 1 : 0,
         nextRun,
         now.toISOString()
       );
 
-    return this.listSchedules().find((s) => s.id === id)!;
+    return this.getSchedule(id)!;
   }
 
   markScheduleExecuted(id: string, intervalMinutes: number): void {

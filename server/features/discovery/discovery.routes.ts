@@ -1,8 +1,14 @@
 import express from "express";
 import { RuntimeConfig } from "../../core/config/runtime.js";
 import { expandTarget } from "../../core/net/ipRange.js";
-import { ScanMethod } from "../../core/types/domain.js";
+import {
+  RequestValidationError,
+  validateScanRequest,
+  validateSchedulePayload,
+  validateSubnetPayload,
+} from "../../core/validation/schemas.js";
 import { requireAdmin } from "../auth/auth.middleware.js";
+import { SecurityAuditRepo } from "../ops/securityAudit.repo.js";
 import {
   computeScanSafeLocalCidrs,
   getLocalInterfaces,
@@ -12,23 +18,31 @@ import { getWinRmSupportMatrix } from "./collectors/winrm/winrm.collector.js";
 import { DiscoveryRepo } from "./discovery.repo.js";
 import { ScanCoordinator } from "./scan.coordinator.js";
 
-const ALLOWED_METHODS: ScanMethod[] = [
-  "icmp",
-  "ports",
-  "arp",
-  "udp_discovery",
-  "snmp",
-  "ssh",
-  "winrm",
-  "nmap",
-];
+function canAccessOwnedResource(
+  req: express.Request,
+  ownerUserId?: string | null
+): boolean {
+  const user = (req as any).user as { id?: string; role?: string } | undefined;
+  if (!user || user.role === "admin" || !ownerUserId) return true;
+  return ownerUserId === user.id;
+}
+
+function getViewerScopeUserId(req: express.Request): string | undefined {
+  const user = (req as any).user as { id?: string; role?: string } | undefined;
+  if (!user || user.role === "admin") return undefined;
+  return user.id;
+}
 
 export function createDiscoveryRouter(
   discoveryRepo: DiscoveryRepo,
   coordinator: ScanCoordinator,
-  config: RuntimeConfig
+  config: RuntimeConfig,
+  securityAuditRepo?: SecurityAuditRepo
 ) {
   const router = express.Router();
+
+  const clientIpOf = (req: express.Request) =>
+    req.ip || req.socket.remoteAddress || "127.0.0.1";
 
   router.get("/capabilities", async (_req, res) => {
     try {
@@ -78,23 +92,22 @@ export function createDiscoveryRouter(
     });
   });
 
-  // Subnets CRUD
-  router.get("/subnets", (_req, res) => {
-    res.json(discoveryRepo.listSubnets());
+  // Subnets CRUD (multi-user scoped)
+  router.get("/subnets", (req, res) => {
+    res.json(discoveryRepo.listSubnets(getViewerScopeUserId(req)));
   });
 
   router.post("/subnets", requireAdmin, (req, res) => {
-    const { name, cidr, description, vlan_id } = req.body || {};
-    if (!name || !cidr) {
-      return res.status(400).json({ error: "Name and target CIDR/range are required" });
-    }
     try {
-      expandTarget(String(cidr), 65536);
+      const validated = validateSubnetPayload(req.body, false);
+      expandTarget(validated.cidr!, 65536);
+      const user = (req as any).user as { id?: string } | undefined;
       const created = discoveryRepo.createSubnet({
-        name: String(name),
-        cidr: String(cidr),
-        description: description ? String(description) : "",
-        vlan_id: vlan_id !== undefined && vlan_id !== null && vlan_id !== "" ? Number(vlan_id) : null,
+        name: validated.name!,
+        cidr: validated.cidr!,
+        description: validated.description || "",
+        vlan_id: validated.vlan_id ?? null,
+        owner_user_id: user?.id ?? null,
       });
       res.status(201).json(created);
     } catch (err: any) {
@@ -103,15 +116,15 @@ export function createDiscoveryRouter(
   });
 
   router.put("/subnets/:id", requireAdmin, (req, res) => {
-    const { name, cidr, description, vlan_id } = req.body || {};
     try {
-      if (cidr !== undefined) expandTarget(String(cidr), 65536);
-      const updated = discoveryRepo.updateSubnet(req.params.id, {
-        name: name !== undefined ? String(name) : undefined,
-        cidr: cidr !== undefined ? String(cidr) : undefined,
-        description: description !== undefined ? String(description) : undefined,
-        vlan_id: vlan_id !== undefined ? (vlan_id === null || vlan_id === "" ? null : Number(vlan_id)) : undefined,
-      });
+      const existing = discoveryRepo.getSubnet(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Subnet not found" });
+      if (!canAccessOwnedResource(req, existing.owner_user_id)) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      const validated = validateSubnetPayload(req.body, true);
+      if (validated.cidr !== undefined) expandTarget(validated.cidr, 65536);
+      const updated = discoveryRepo.updateSubnet(req.params.id, validated);
       if (!updated) return res.status(404).json({ error: "Subnet not found" });
       res.json(updated);
     } catch (err: any) {
@@ -120,45 +133,71 @@ export function createDiscoveryRouter(
   });
 
   router.delete("/subnets/:id", requireAdmin, (req, res) => {
+    const existing = discoveryRepo.getSubnet(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Subnet not found" });
+    if (!canAccessOwnedResource(req, existing.owner_user_id)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     if (!discoveryRepo.deleteSubnet(req.params.id)) {
       return res.status(404).json({ error: "Subnet not found" });
     }
     res.json({ success: true });
   });
 
-  // Schedules CRUD
-  router.get("/schedules", (_req, res) => {
-    res.json(discoveryRepo.listSchedules());
+  // Schedules CRUD (multi-user scoped)
+  router.get("/schedules", (req, res) => {
+    res.json(discoveryRepo.listSchedules(getViewerScopeUserId(req)));
   });
 
   router.post("/schedules", requireAdmin, (req, res) => {
-    const { id, name, targets, methods, ports, credential_profile_id, interval_minutes, enabled } =
-      req.body || {};
-    if (!name || !Array.isArray(targets) || targets.length === 0) {
-      return res.status(400).json({ error: "Schedule name and targets are required" });
+    try {
+      const validated = validateSchedulePayload(req.body);
+      const user = (req as any).user as { id?: string } | undefined;
+      if (validated.id) {
+        const existing = discoveryRepo.getSchedule(validated.id);
+        if (existing && !canAccessOwnedResource(req, existing.owner_user_id)) {
+          return res.status(403).json({ error: "Access denied" });
+        }
+      }
+      const saved = discoveryRepo.upsertSchedule({
+        ...validated,
+        owner_user_id: user?.id ?? null,
+      });
+      res.status(201).json(saved);
+    } catch (err: any) {
+      const status = err instanceof RequestValidationError ? 400 : 500;
+      res.status(status).json({ error: err?.message || "Invalid schedule payload" });
     }
-    const saved = discoveryRepo.upsertSchedule({
-      id: id ? String(id) : undefined,
-      name: String(name),
-      targets: targets.map(String),
-      methods: (Array.isArray(methods) ? methods : ["icmp", "ports", "snmp"]) as ScanMethod[],
-      ports: ports ? String(ports) : "22,80,443,161,3389,5985,8080",
-      credential_profile_id: credential_profile_id ? String(credential_profile_id) : null,
-      interval_minutes: Number(interval_minutes || 60),
-      enabled: enabled !== false,
-    });
-    res.status(201).json(saved);
   });
 
   router.delete("/schedules/:id", requireAdmin, (req, res) => {
+    const existing = discoveryRepo.getSchedule(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Schedule not found" });
+    if (!canAccessOwnedResource(req, existing.owner_user_id)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     if (!discoveryRepo.deleteSchedule(req.params.id)) {
       return res.status(404).json({ error: "Schedule not found" });
     }
     res.json({ success: true });
   });
 
-  // Scans & SSE live stream
+  // Scans & SSE live stream (filtered per authenticated user)
+  const MAX_GLOBAL_SSE = 32;
+  const MAX_PER_USER_SSE = 5;
+  let globalSseCount = 0;
+  const userSseCounts = new Map<string, number>();
+
   router.get("/scans/stream", (req, res) => {
+    const reqUser = (req as any).user as { id?: string; role?: string } | undefined;
+    const userId = String(reqUser?.id || "anon");
+    const userCount = userSseCounts.get(userId) || 0;
+    if (globalSseCount >= MAX_GLOBAL_SSE || userCount >= MAX_PER_USER_SSE) {
+      return res.status(429).json({ error: "Too many active scan stream connections." });
+    }
+    globalSseCount++;
+    userSseCounts.set(userId, userCount + 1);
+
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
@@ -170,6 +209,10 @@ export function createDiscoveryRouter(
     const cleanup = () => {
       if (closed) return;
       closed = true;
+      globalSseCount = Math.max(0, globalSseCount - 1);
+      const cur = (userSseCounts.get(userId) || 1) - 1;
+      if (cur <= 0) userSseCounts.delete(userId);
+      else userSseCounts.set(userId, cur);
       if (keepAlive) {
         clearInterval(keepAlive);
         keepAlive = null;
@@ -180,6 +223,14 @@ export function createDiscoveryRouter(
     const onScan = (scan: any) => {
       if (closed || res.writableEnded || res.destroyed) {
         cleanup();
+        return;
+      }
+      if (
+        reqUser &&
+        reqUser.role !== "admin" &&
+        scan?.owner_user_id &&
+        scan.owner_user_id !== reqUser.id
+      ) {
         return;
       }
       try {
@@ -208,54 +259,71 @@ export function createDiscoveryRouter(
     res.on("error", cleanup);
   });
 
-  router.get("/scans", (_req, res) => {
-    res.json(discoveryRepo.listScans(30));
+  router.get("/scans/queue", (req, res) => {
+    const reqUser = (req as any).user as { id?: string; role?: string } | undefined;
+    res.json(coordinator.getQueueSnapshot(reqUser || null));
+  });
+
+  router.get("/scans", (req, res) => {
+    res.json(discoveryRepo.listScans(30, getViewerScopeUserId(req)));
   });
 
   router.get("/scan/:id", (req, res) => {
     const scan = discoveryRepo.getScan(req.params.id);
     if (!scan) return res.status(404).json({ error: "Scan not found" });
+    if (!canAccessOwnedResource(req, scan.owner_user_id)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     res.json(scan);
   });
 
   router.post("/scan", requireAdmin, async (req, res) => {
-    const { targets, methods, ports, snmp_community, credential_profile_id, confirm_large_scan } =
-      req.body || {};
-
-    let resolvedTargets = Array.isArray(targets)
-      ? targets.map((t: any) => String(t).trim()).filter(Boolean)
-      : [];
-
-    if (
-      resolvedTargets.length === 0 ||
-      (resolvedTargets.length === 1 && resolvedTargets[0].toLowerCase() === "auto")
-    ) {
-      const localCidrs = getSuggestedLocalCidrs();
-      if (localCidrs.length > 0) {
-        resolvedTargets = localCidrs;
-      } else {
-        const savedSubnets = discoveryRepo.listSubnets();
-        resolvedTargets = savedSubnets.length > 0 ? [savedSubnets[0].cidr] : ["127.0.0.1"];
-      }
-    }
-
-    const requestedMethods: ScanMethod[] = Array.isArray(methods)
-      ? methods.filter((m: any): m is ScanMethod => ALLOWED_METHODS.includes(m))
-      : ["icmp", "ports", "arp"];
-
-    if (requestedMethods.length === 0) {
-      return res.status(400).json({ error: "Select at least one discovery method" });
-    }
-
     try {
+      const validated = validateScanRequest(req.body || {});
+      let resolvedTargets = validated.targets;
+
+      if (
+        resolvedTargets.length === 0 ||
+        (resolvedTargets.length === 1 && resolvedTargets[0].toLowerCase() === "auto")
+      ) {
+        const localCidrs = getSuggestedLocalCidrs();
+        if (localCidrs.length > 0) {
+          resolvedTargets = localCidrs;
+        } else {
+          const savedSubnets = discoveryRepo.listSubnets(getViewerScopeUserId(req));
+          resolvedTargets = savedSubnets.length > 0 ? [savedSubnets[0].cidr] : ["127.0.0.1"];
+        }
+      }
+
+      if (validated.methods.length === 0) {
+        return res.status(400).json({ error: "Select at least one discovery method" });
+      }
+
+      const actor = (req as any).user as { id?: string; username?: string; role?: string } | undefined;
       const scan = await coordinator.startScan({
         targets: resolvedTargets,
-        methods: requestedMethods,
-        ports: ports ? String(ports) : "22,80,443,161,3389,5985,8080",
-        credential_profile_id: credential_profile_id ? String(credential_profile_id) : null,
-        snmp_community: snmp_community ? String(snmp_community) : "public",
-        confirm_large_scan: Boolean(confirm_large_scan),
+        methods: validated.methods,
+        ports: validated.ports,
+        credential_profile_id: validated.credential_profile_id,
+        snmp_community: validated.snmp_community,
+        confirm_large_scan: validated.confirm_large_scan,
+        owner_user_id: actor?.id ?? null,
       });
+
+      securityAuditRepo?.record({
+        event_type: "scan_started",
+        actor: actor || null,
+        client_ip: clientIpOf(req),
+        outcome: "success",
+        target: scan.id,
+        details: {
+          targets: scan.targets,
+          methods: scan.methods,
+          resolved_host_count: scan.resolved_host_count,
+          status: scan.status,
+        },
+      });
+
       res.status(202).json(scan);
     } catch (err: any) {
       const msg = String(err?.message || "Failed to start scan");
@@ -264,14 +332,24 @@ export function createDiscoveryRouter(
         return res.status(409).json({
           requires_confirmation: true,
           host_count: count,
-          error: `Target resolves to ${count} hosts (> 4096). Confirm large scan to proceed.`,
+          error: `Target resolves to ${count} hosts (> 4096).`,
         });
+      }
+      if (msg.startsWith("SCAN_DUPLICATE:")) {
+        return res.status(409).json({ error: msg.slice("SCAN_DUPLICATE:".length) });
+      }
+      if (msg.startsWith("SCAN_QUEUE_FULL:")) {
+        return res.status(429).json({ error: msg.slice("SCAN_QUEUE_FULL:".length) });
       }
       res.status(400).json({ error: msg });
     }
   });
 
   router.post("/scan/:id/pause", requireAdmin, (req, res) => {
+    const existing = discoveryRepo.getScan(req.params.id);
+    if (existing && !canAccessOwnedResource(req, existing.owner_user_id)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     if (!coordinator.pauseScan(req.params.id)) {
       return res.status(404).json({ error: "Running scan not found" });
     }
@@ -279,6 +357,10 @@ export function createDiscoveryRouter(
   });
 
   router.post("/scan/:id/resume", requireAdmin, (req, res) => {
+    const existing = discoveryRepo.getScan(req.params.id);
+    if (existing && !canAccessOwnedResource(req, existing.owner_user_id)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     if (!coordinator.resumeScan(req.params.id)) {
       return res.status(404).json({ error: "Paused scan not found" });
     }
@@ -286,9 +368,20 @@ export function createDiscoveryRouter(
   });
 
   router.post("/scan/:id/cancel", requireAdmin, (req, res) => {
+    const existing = discoveryRepo.getScan(req.params.id);
+    if (existing && !canAccessOwnedResource(req, existing.owner_user_id)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
     if (!coordinator.cancelScan(req.params.id)) {
       return res.status(404).json({ error: "Active scan not found" });
     }
+    securityAuditRepo?.record({
+      event_type: "scan_cancelled",
+      actor: (req as any).user || null,
+      client_ip: clientIpOf(req),
+      outcome: "success",
+      target: req.params.id,
+    });
     res.json({ success: true });
   });
 

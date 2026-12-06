@@ -6,6 +6,7 @@ import { AuthRepo } from "../../features/auth/auth.repo.js";
 import { CredentialsRepo } from "../../features/credentials/credentials.repo.js";
 import { DiscoveryRepo } from "../../features/discovery/discovery.repo.js";
 import { SettingsRepo } from "../../features/ops/settings.repo.js";
+import { SecurityAuditRepo } from "../../features/ops/securityAudit.repo.js";
 import { NetworkRepo } from "../../features/topology/network.repo.js";
 
 export interface ServerContext {
@@ -18,4 +19,5 @@ export interface ServerContext {
   credentialsRepo: CredentialsRepo;
   settingsRepo: SettingsRepo;
   authRepo: AuthRepo;
+  securityAuditRepo?: SecurityAuditRepo;
 }

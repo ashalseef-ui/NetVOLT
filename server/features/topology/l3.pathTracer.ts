@@ -2,6 +2,7 @@ import { execFile } from "child_process";
 import os from "os";
 import { promisify } from "util";
 import { cidrContainsIp, isValidIPv4 } from "../../core/net/ipRange.js";
+import { assertIPv4NotIPv6 } from "../../core/validation/schemas.js";
 import { Asset, IpRouteEntry, L3PathHop, L3PathTraceResult } from "../../core/types/domain.js";
 import { AssetsRepo } from "../assets/assets.repo.js";
 import { NetworkRepo } from "./network.repo.js";
@@ -95,7 +96,10 @@ export class L3PathTracer {
     destination_ip: string;
     run_live_traceroute?: boolean;
   }): Promise<L3PathTraceResult> {
-    const rawDest = (input.destination_ip || "").trim();
+    const rawDest = assertIPv4NotIPv6((input.destination_ip || "").trim(), "destination_ip");
+    if (input.source_ip && input.source_ip.trim()) {
+      assertIPv4NotIPv6(input.source_ip.trim(), "source_ip");
+    }
     const assets = this.assetsRepo.listAll();
     const interfaces = this.networkRepo.listInterfaces();
     const routes = this.networkRepo.listIpRoutes();

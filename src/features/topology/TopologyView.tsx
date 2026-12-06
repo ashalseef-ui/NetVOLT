@@ -1,18 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BookmarkPlus,
   Box,
   ChevronDown,
-  Crosshair,
   Download,
-  Filter,
-  Layers,
   Maximize2,
   Minimize2,
   Network,
   Printer,
   Route,
-  Search,
   Share2,
   X,
 } from "lucide-react";
@@ -30,7 +25,7 @@ import {
   VlanDefinition,
   WorkspaceTab,
 } from "../../shared/types/netvolt";
-import { apiFetch, downloadBlobFromApi, downloadTextFile } from "../../shared/api/client";
+import { apiFetch, downloadBlobFromApi } from "../../shared/api/client";
 import { ConfirmDialog } from "../../shared/components/ConfirmDialog";
 import { EmptyState } from "../../shared/components/EmptyState";
 import { StatusLabel } from "../../shared/components/StatusLabel";
@@ -42,10 +37,27 @@ import {
   saveFilterPreset,
 } from "../../shared/utils/cockpit";
 import { PortTracerView } from "../port-tracer/PortTracerView";
-import { EndpointClusterBadge, TopologyCanvas } from "./TopologyCanvas";
-import { TopologyCanvas3D } from "./TopologyCanvas3D";
+import { TopologyCanvas } from "./TopologyCanvas";
+import { TopologyFilterBar } from "./TopologyFilterBar";
 import { TopologyInspectorPanel } from "./TopologyInspectorPanel";
 import { TopologyTables } from "./TopologyTables";
+import { exportTopologyPdfPrint, exportTopologyPng, exportTopologySvg } from "./topologyExports";
+import {
+  ALL_TOPOLOGY_PROTOCOLS,
+  TopologyPerspective,
+  TopologyViewMode,
+  buildEndpointClusters,
+  computeSwitchInsight,
+  filterTopologyAssets,
+  filterTopologyLinks,
+  indexAssetIdsByVlan,
+  indexInterfacesById,
+  indexLinksByAssetId,
+} from "./topologySelectors";
+
+const LazyTopologyCanvas3D = lazy(() =>
+  import("./TopologyCanvas3D").then((m) => ({ default: m.TopologyCanvas3D }))
+);
 
 interface TopologyViewProps {
   assets: Asset[];
@@ -69,23 +81,6 @@ interface TopologyViewProps {
   onOpenAssetDrawer: (ipOrId: string) => void;
   onNotify?: (tone: "success" | "info" | "warning" | "error", title: string, detail?: string) => void;
 }
-
-const ALL_PROTOCOLS: TopologyProtocol[] = [
-  "LLDP",
-  "CDP",
-  "FDB",
-  "Gateway",
-  "Route",
-  "OSPF",
-  "BGP",
-  "VRRP",
-  "Manual",
-];
-const SWITCH_CORE_ROLES = new Set(["switch", "router", "firewall"]);
-const ENDPOINT_CLUSTER_ROLES = new Set(["workstation", "mobile", "printer", "camera", "iot", "unknown"]);
-
-type TopologyPerspective = "logical" | "physical" | "l2" | "l3" | "dependency" | "unmanaged";
-type TopologyViewMode = "map" | "table" | "l1" | "l2_vlans" | "l3_routes";
 
 export const TopologyView: React.FC<TopologyViewProps> = ({
   assets,
@@ -117,7 +112,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
 
   const [perspective, setPerspective] = useState<TopologyPerspective>("logical");
   const [enabledProtos, setEnabledProtos] = useState<Set<TopologyProtocol>>(
-    () => new Set(ALL_PROTOCOLS)
+    () => new Set(ALL_TOPOLOGY_PROTOCOLS)
   );
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [vlanFilter, setVlanFilter] = useState<string>("all");
@@ -164,7 +159,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (perspective !== "logical") count++;
-    if (enabledProtos.size < ALL_PROTOCOLS.length) count++;
+    if (enabledProtos.size < ALL_TOPOLOGY_PROTOCOLS.length) count++;
     if (roleFilter !== "all") count++;
     if (vlanFilter !== "all") count++;
     if (lifecycleFilter !== "all") count++;
@@ -208,7 +203,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [perspective]);
+  }, [perspective, depEdges.length]);
 
   const uniqueRoles = useMemo(
     () => Array.from(new Set(assets.map((a) => a.role))).sort(),
@@ -226,140 +221,77 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     return Array.from(vlansSet).sort((a, b) => a - b);
   }, [interfaces]);
 
-  const assetIdsByVlan = useMemo(() => {
-    const map = new Map<number, Set<string>>();
-    for (const iface of interfaces) {
-      if (iface.vlan_id === null || iface.vlan_id === undefined) continue;
-      if (!map.has(iface.vlan_id)) map.set(iface.vlan_id, new Set());
-      map.get(iface.vlan_id)!.add(iface.asset_id);
-    }
-    return map;
-  }, [interfaces]);
+  const interfaceById = useMemo(() => indexInterfacesById(interfaces), [interfaces]);
+  const linksByAssetId = useMemo(() => indexLinksByAssetId(links), [links]);
+  const assetIdsByVlan = useMemo(() => indexAssetIdsByVlan(interfaces), [interfaces]);
 
-  const filteredAssets = useMemo(() => {
-    return assets.filter((a) => {
-      if (perspective === "unmanaged" && (a.snmp || a.role !== "unknown")) return false;
-      if (roleFilter !== "all" && a.role !== roleFilter) return false;
-      if (vlanFilter !== "all") {
-        const vlanNum = Number(vlanFilter);
-        const matchingSet = assetIdsByVlan.get(vlanNum);
-        const touchesVlanLink = links.some((l) => {
-          if (l.source_asset_id !== a.id && l.target_asset_id !== a.id) return false;
-          const srcIf = interfaces.find((i) => i.id === l.source_interface_id);
-          const tgtIf = interfaces.find((i) => i.id === l.target_interface_id);
-          return srcIf?.vlan_id === vlanNum || tgtIf?.vlan_id === vlanNum;
-        });
-        if (!matchingSet?.has(a.id) && !touchesVlanLink) return false;
-      }
-      if (lifecycleFilter !== "all" && a.lifecycle_state !== lifecycleFilter) return false;
-      if (healthFilter !== "all" && a.state !== healthFilter) return false;
-      if (sourceFilter !== "all" && a.source !== sourceFilter) return false;
-      return true;
-    });
-  }, [
-    assets,
-    perspective,
-    roleFilter,
-    vlanFilter,
-    assetIdsByVlan,
-    links,
-    interfaces,
-    lifecycleFilter,
-    healthFilter,
-    sourceFilter,
-  ]);
+  const filteredAssets = useMemo(
+    () =>
+      filterTopologyAssets({
+        assets,
+        perspective,
+        roleFilter,
+        vlanFilter,
+        lifecycleFilter,
+        healthFilter,
+        sourceFilter,
+        assetIdsByVlan,
+        linksByAssetId,
+        interfaceById,
+      }),
+    [
+      assets,
+      perspective,
+      roleFilter,
+      vlanFilter,
+      lifecycleFilter,
+      healthFilter,
+      sourceFilter,
+      assetIdsByVlan,
+      linksByAssetId,
+      interfaceById,
+    ]
+  );
 
-  const { canvasAssets, endpointClusters } = useMemo(() => {
-    if (!collapseEndpoints) {
-      return { canvasAssets: filteredAssets, endpointClusters: [] as EndpointClusterBadge[] };
-    }
-    const assetByIdLocal = new Map(filteredAssets.map((a) => [a.id, a]));
-    const collapsedIds = new Set<string>();
-    const clusterMap = new Map<string, { count: number; downCount: number }>();
-
-    for (const a of filteredAssets) {
-      if (!ENDPOINT_CLUSTER_ROLES.has(a.role)) continue;
-      const connectedSwitches = links
-        .filter((l) => l.source_asset_id === a.id || l.target_asset_id === a.id)
-        .map((l) => (l.source_asset_id === a.id ? l.target_asset_id : l.source_asset_id))
-        .filter((peerId) => {
-          const peer = assetByIdLocal.get(peerId);
-          return peer && peer.role === "switch";
-        });
-      if (connectedSwitches.length === 1) {
-        const swId = connectedSwitches[0];
-        if (!expandedClusterSwitchIds.has(swId)) {
-          collapsedIds.add(a.id);
-          const entry = clusterMap.get(swId) || { count: 0, downCount: 0 };
-          entry.count += 1;
-          if (a.state === "down") entry.downCount += 1;
-          clusterMap.set(swId, entry);
-        }
-      }
-    }
-
-    const clusters: EndpointClusterBadge[] = Array.from(clusterMap.entries()).map(
-      ([switchId, stats]) => ({
-        switchId,
-        count: stats.count,
-        downCount: stats.downCount,
-      })
-    );
-
-    return {
-      canvasAssets: filteredAssets.filter((a) => !collapsedIds.has(a.id)),
-      endpointClusters: clusters,
-    };
-  }, [collapseEndpoints, filteredAssets, links, expandedClusterSwitchIds]);
+  const { canvasAssets, endpointClusters } = useMemo(
+    () =>
+      buildEndpointClusters({
+        collapseEndpoints,
+        filteredAssets,
+        linksByAssetId,
+        expandedClusterSwitchIds,
+      }),
+    [collapseEndpoints, filteredAssets, linksByAssetId, expandedClusterSwitchIds]
+  );
 
   const visibleAssetIds = useMemo(
     () => new Set(canvasAssets.map((a) => a.id)),
     [canvasAssets]
   );
 
-  const filteredLinks = useMemo(() => {
-    return links.filter((l) => {
-      if (!visibleAssetIds.has(l.source_asset_id) || !visibleAssetIds.has(l.target_asset_id)) {
-        return false;
-      }
-      if (
-        perspective === "physical" &&
-        l.link_type !== "L1" &&
-        l.link_type !== "L2" &&
-        l.link_type !== "Trunk" &&
-        l.link_type !== "Uplink"
-      ) {
-        return false;
-      }
-      if (
-        perspective === "l2" &&
-        l.link_type !== "L2" &&
-        l.link_type !== "Trunk" &&
-        l.link_type !== "Uplink"
-      ) {
-        return false;
-      }
-      if (perspective === "l3" && l.link_type !== "L3") return false;
-      if (!enabledProtos.has(l.protocol)) return false;
-      return true;
-    });
-  }, [links, visibleAssetIds, perspective, enabledProtos]);
+  const filteredLinks = useMemo(
+    () =>
+      filterTopologyLinks({
+        links,
+        visibleAssetIds,
+        perspective,
+        enabledProtos,
+      }),
+    [links, visibleAssetIds, perspective, enabledProtos]
+  );
 
   const filteredInterfaces = useMemo(
     () => interfaces.filter((iface) => visibleAssetIds.has(iface.asset_id)),
     [interfaces, visibleAssetIds]
   );
-
   const filteredVlans = useMemo(
     () => vlans.filter((v) => visibleAssetIds.has(v.asset_id)),
     [vlans, visibleAssetIds]
   );
-
   const filteredRoutes = useMemo(
     () => ipRoutes.filter((r) => visibleAssetIds.has(r.asset_id)),
     [ipRoutes, visibleAssetIds]
   );
-
   const filteredPeers = useMemo(
     () => routingPeers.filter((p) => visibleAssetIds.has(p.asset_id)),
     [routingPeers, visibleAssetIds]
@@ -367,73 +299,16 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
 
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
 
-  const switchInsight = useMemo(() => {
-    if (selectedAssetIds.size === 0) {
-      return {
-        uplinkLinkIds: new Set<string>(),
-        downstreamAssetIds: new Set<string>(),
-        impactedAssetIds: undefined as Set<string> | undefined,
-        uplinkPeers: [] as Array<{ asset: Asset; link: TopologyLink }>,
-        downstreamDevices: [] as Array<{ asset: Asset; port: string }>,
-      };
-    }
-
-    const uplinkLinkIds = new Set<string>();
-    const downstreamAssetIds = new Set<string>();
-    const uplinkPeers: Array<{ asset: Asset; link: TopologyLink }> = [];
-    const downstreamDevices: Array<{ asset: Asset; port: string }> = [];
-
-    for (const rootId of selectedAssetIds) {
-      for (const l of filteredLinks) {
-        const isSrc = l.source_asset_id === rootId;
-        const isTgt = l.target_asset_id === rootId;
-        if (!isSrc && !isTgt) continue;
-        const otherId = isSrc ? l.target_asset_id : l.source_asset_id;
-        const other = assetById.get(otherId);
-        if (!other) continue;
-
-        const isUplink =
-          l.link_type === "Trunk" ||
-          l.link_type === "Uplink" ||
-          SWITCH_CORE_ROLES.has(other.role);
-        if (isUplink) {
-          uplinkLinkIds.add(l.id);
-          uplinkPeers.push({ asset: other, link: l });
-        } else {
-          downstreamAssetIds.add(other.id);
-          downstreamDevices.push({
-            asset: other,
-            port: isSrc ? l.source_port_name : l.target_port_name,
-          });
-        }
-      }
-    }
-
-    let impactedAssetIds: Set<string> | undefined;
-    if (impactMode || selectedAssetIds.size >= 2) {
-      impactedAssetIds = new Set<string>(selectedAssetIds);
-      const adj = new Map<string, string[]>();
-      for (const l of filteredLinks) {
-        if (!adj.has(l.source_asset_id)) adj.set(l.source_asset_id, []);
-        if (!adj.has(l.target_asset_id)) adj.set(l.target_asset_id, []);
-        adj.get(l.source_asset_id)!.push(l.target_asset_id);
-        adj.get(l.target_asset_id)!.push(l.source_asset_id);
-      }
-      for (const rootId of selectedAssetIds) {
-        for (const n of adj.get(rootId) || []) {
-          impactedAssetIds.add(n);
-        }
-      }
-    }
-
-    return {
-      uplinkLinkIds,
-      downstreamAssetIds,
-      impactedAssetIds,
-      uplinkPeers,
-      downstreamDevices,
-    };
-  }, [selectedAssetIds, filteredLinks, assetById, impactMode]);
+  const switchInsight = useMemo(
+    () =>
+      computeSwitchInsight({
+        selectedAssetIds,
+        filteredLinks,
+        assetById,
+        impactMode,
+      }),
+    [selectedAssetIds, filteredLinks, assetById, impactMode]
+  );
 
   const primarySelectedAsset = useMemo(() => {
     const firstId = Array.from(selectedAssetIds)[0];
@@ -465,10 +340,10 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     });
   };
 
-  const floatingAsset = useMemo(() => {
-    if (!floatingAssetId) return null;
-    return assetById.get(floatingAssetId) || null;
-  }, [floatingAssetId, assetById]);
+  const floatingAsset = useMemo(
+    () => (floatingAssetId ? assetById.get(floatingAssetId) || null : null),
+    [floatingAssetId, assetById]
+  );
 
   const handleSelectNode = (asset: Asset, additive: boolean) => {
     setSelectedLink(null);
@@ -497,71 +372,6 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
     } catch (err: unknown) {
       setTopoError(formatHumanError(err, "Failed to save topology layout"));
     }
-  };
-
-  const handleExportSvg = () => {
-    if (!svgRef.current) return;
-    const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(svgRef.current);
-    downloadTextFile("netvolt-topology.svg", svgStr, "image/svg+xml;charset=utf-8");
-    onNotify?.("success", "Topology SVG exported");
-  };
-
-  const handleExportPng = () => {
-    if (!svgRef.current) return;
-    const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(svgRef.current);
-    const img = new Image();
-    const svgBlob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(svgBlob);
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 1600;
-      canvas.height = 992;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.fillStyle = "#07111F";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => {
-          if (blob) {
-            const dlUrl = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = dlUrl;
-            a.download = "netvolt-topology.png";
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
-            onNotify?.("success", "Topology PNG exported");
-          }
-        }, "image/png");
-      }
-      URL.revokeObjectURL(url);
-    };
-    img.src = url;
-  };
-
-  const handleExportPdf = () => {
-    const svgMarkup = svgRef.current ? new XMLSerializer().serializeToString(svgRef.current) : "";
-    const iframe = document.createElement("iframe");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    document.body.appendChild(iframe);
-    const doc = iframe.contentWindow?.document;
-    if (doc) {
-      doc.open();
-      doc.write(`<!doctype html><html><head><title>NetVOLT Topology Export</title><style>body{font-family:system-ui,sans-serif;padding:24px;color:#0f172a}h1{font-size:18px;margin:0 0 6px}p{font-size:12px;color:#475569;margin:0 0 16px}.frame{background:#07111F;border-radius:12px;padding:12px}svg{width:100%;height:auto}</style></head><body><h1>NetVOLT Network Topology Snapshot</h1><p>Nodes: ${canvasAssets.length} · Links: ${filteredLinks.length} · Exported ${new Date().toLocaleString()}</p><div class="frame">${svgMarkup}</div></body></html>`);
-      doc.close();
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      onNotify?.("info", "Print / Save as PDF dialog opened");
-    }
-    setTimeout(() => {
-      iframe.remove();
-    }, 1500);
   };
 
   const handleAddManualLink = async (e: React.FormEvent) => {
@@ -693,15 +503,13 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
       }
     >
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-4 flex-wrap">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
-              Interactive Topology Map
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-0.5">
-              Select a switch to inspect uplinks, downstream devices, and blast radius. Toggle between 2D force/hierarchical and 3D isometric layers.
-            </p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-[#F8FAFC]">
+            Interactive Topology Map
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-[#94A3B8] mt-0.5">
+            Select a switch to inspect uplinks, downstream devices, and blast radius. Toggle between 2D force/hierarchical and 3D isometric layers.
+          </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -794,7 +602,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                   type="button"
                   onClick={() => {
                     setExportOpen(false);
-                    handleExportSvg();
+                    exportTopologySvg(svgRef.current, onNotify);
                   }}
                   className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
                 >
@@ -804,7 +612,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                   type="button"
                   onClick={() => {
                     setExportOpen(false);
-                    handleExportPng();
+                    exportTopologyPng(svgRef.current, onNotify);
                   }}
                   className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-[#E2E8F0] cursor-pointer"
                 >
@@ -814,7 +622,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
                   type="button"
                   onClick={() => {
                     setExportOpen(false);
-                    handleExportPdf();
+                    exportTopologyPdfPrint(svgRef.current, canvasAssets.length, filteredLinks.length, onNotify);
                   }}
                   className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-[#E2E8F0] inline-flex items-center gap-1.5 cursor-pointer"
                 >
@@ -857,294 +665,69 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
         </div>
       )}
 
-      {/* Consolidated Control Toolbar */}
-      <div className="bg-white dark:bg-[#0A1838] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-2xl p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1 flex-wrap">
-            {(
-              [
-                { id: "map", label: "Topology Map" },
-                { id: "table", label: `Links (${filteredLinks.length})` },
-                { id: "l1", label: `L1 Physical (${filteredInterfaces.length})` },
-                { id: "l2_vlans", label: `L2 VLANs (${filteredVlans.length})` },
-                { id: "l3_routes", label: `L3 Routes (${filteredRoutes.length})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setViewMode(tab.id)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap transition-colors ${
-                  viewMode === tab.id
-                    ? "bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] text-white shadow-sm"
-                    : "text-slate-600 dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-white/[0.06]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <div className="relative w-52">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-              <input
-                type="text"
-                aria-label="Search and focus asset on map"
-                value={focusQuery}
-                onChange={(e) => setFocusQuery(e.target.value)}
-                placeholder="Focus host or IP..."
-                className="w-full pl-8 pr-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-              />
-              {focusMatches.length > 0 && (
-                <div className="absolute left-0 right-0 top-9 z-20 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#0A1838] shadow-xl divide-y divide-slate-200 dark:divide-white/[0.06]">
-                  {focusMatches.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        setFocusAssetId(m.id);
-                        setSelectedAssetIds(new Set([m.id]));
-                        setFocusQuery("");
-                      }}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-[#112654] flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <span className="truncate font-medium text-slate-900 dark:text-[#F8FAFC]">
-                        {m.hostname || m.ip}
-                      </span>
-                      <span className="font-mono text-[11px] text-cyan-600 dark:text-[#38BDF8]">
-                        {m.ip}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <select
-              aria-label="Topology layout mode"
-              value={showZones ? "zones" : layoutMode}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v === "zones") {
-                  setLayoutMode("hierarchical");
-                  setShowZones(true);
-                } else {
-                  setShowZones(false);
-                  setLayoutMode(v as "force" | "hierarchical");
-                }
-              }}
-              className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-            >
-              <option value="force">Force Graph</option>
-              <option value="hierarchical">Hierarchical</option>
-              <option value="zones">Category Zones</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCollapseEndpoints((v) => !v);
-                setExpandedClusterSwitchIds(new Set());
-              }}
-              aria-pressed={collapseEndpoints}
-              title="Collapse endpoint clusters behind switches"
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                collapseEndpoints
-                  ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8]"
-                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Cluster</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setImpactMode((v) => !v);
-                if (impactMode) setSelectedAssetIds(new Set());
-              }}
-              aria-pressed={impactMode}
-              title="Toggle Blast Radius impact highlighting"
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                impactMode
-                  ? "border-rose-400/50 bg-rose-500/15 text-rose-600 dark:text-[#FB7185]"
-                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"
-              }`}
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-              <span>Blast</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowFilters((v) => !v)}
-              aria-expanded={showFilters}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                showFilters || activeFilterCount > 0
-                  ? "border-cyan-500/45 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8]"
-                  : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-600 dark:text-[#94A3B8]"
-              }`}
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
-              <ChevronDown className={`w-3 h-3 transition-transform ${showFilters ? "rotate-180" : ""}`} />
-            </button>
-          </div>
-        </div>
-
-        {showFilters && (
-          <div className="pt-2.5 border-t border-slate-200 dark:border-white/[0.06] space-y-2.5 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              <select
-                aria-label="Topology perspective"
-                value={perspective}
-                onChange={(e) => setPerspective(e.target.value as TopologyPerspective)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-              >
-                <option value="logical">Perspective: Logical All</option>
-                <option value="physical">Perspective: Physical L1</option>
-                <option value="l2">Perspective: L2 &amp; STP</option>
-                <option value="l3">Perspective: L3 Routing</option>
-                <option value="dependency">Perspective: App Dependencies</option>
-                <option value="unmanaged">Perspective: Unmanaged</option>
-              </select>
-
-              <select
-                aria-label="Filter by role"
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-              >
-                <option value="all">Role: All</option>
-                {uniqueRoles.map((r) => (
-                  <option key={r} value={r}>
-                    Role: {r}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filter by VLAN"
-                value={vlanFilter}
-                onChange={(e) => setVlanFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-              >
-                <option value="all">VLAN: All</option>
-                {uniqueVlans.map((v) => (
-                  <option key={v} value={String(v)}>
-                    VLAN {v}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filter by health"
-                value={healthFilter}
-                onChange={(e) => setHealthFilter(e.target.value as "all" | "up" | "down")}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-              >
-                <option value="all">Status: All</option>
-                <option value="up">Online Only</option>
-                <option value="down">Offline Only</option>
-              </select>
-
-              <select
-                aria-label="Filter by lifecycle"
-                value={lifecycleFilter}
-                onChange={(e) => setLifecycleFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-              >
-                <option value="all">Lifecycle: All</option>
-                <option value="active">Active</option>
-                <option value="stale">Stale</option>
-                <option value="planned">Planned</option>
-                <option value="decommissioned">Decommissioned</option>
-              </select>
-
-              <select
-                aria-label="Filter by source"
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-lg text-slate-800 dark:text-[#E2E8F0]"
-              >
-                <option value="all">Source: All</option>
-                {uniqueSources.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] text-slate-500 dark:text-[#64748B] mr-1">Protocols:</span>
-                {ALL_PROTOCOLS.map((proto) => {
-                  const active = enabledProtos.has(proto);
-                  return (
-                    <button
-                      key={proto}
-                      type="button"
-                      onClick={() => toggleProtocol(proto)}
-                      aria-pressed={active}
-                      className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer whitespace-nowrap transition-colors ${
-                        active
-                          ? "border-cyan-500/40 dark:border-[#38BDF8]/40 bg-cyan-50 dark:bg-[#38BDF8]/12 text-cyan-700 dark:text-[#38BDF8]"
-                          : "border-slate-200 dark:border-[#38BDF8]/[0.16] text-slate-400 dark:text-[#64748B]"
-                      }`}
-                    >
-                      {proto}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {savedPresets.map((p) => (
-                  <span
-                    key={p.id}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-slate-50 dark:bg-[#112654] text-[11px]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleApplyPreset(p)}
-                      className="text-cyan-700 dark:text-[#38BDF8] hover:underline cursor-pointer"
-                    >
-                      {p.name}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Remove preset ${p.name}`}
-                      onClick={() => setSavedPresets(deleteSavedFilterPreset(p.id, "topology"))}
-                      className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-                <input
-                  type="text"
-                  value={presetNameDraft}
-                  onChange={(e) => setPresetNameDraft(e.target.value)}
-                  placeholder="Save filter preset..."
-                  className="px-2 py-1 text-[11px] bg-slate-50 dark:bg-[#050E22] border border-slate-200 dark:border-[#38BDF8]/[0.16] rounded-md w-32 text-slate-900 dark:text-[#F8FAFC]"
-                />
-                <button
-                  type="button"
-                  onClick={handleSavePreset}
-                  disabled={!presetNameDraft.trim()}
-                  className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-[#38BDF8]/[0.18] hover:border-cyan-500/40 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                >
-                  <BookmarkPlus className="w-3 h-3 text-cyan-600 dark:text-[#38BDF8]" />
-                  <span>Save</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      <TopologyFilterBar
+        viewMode={viewMode}
+        onSetViewMode={setViewMode}
+        filteredLinksCount={filteredLinks.length}
+        filteredInterfacesCount={filteredInterfaces.length}
+        filteredVlansCount={filteredVlans.length}
+        filteredRoutesCount={filteredRoutes.length}
+        focusQuery={focusQuery}
+        onFocusQueryChange={setFocusQuery}
+        focusMatches={focusMatches}
+        onSelectFocusAsset={(id) => {
+          setFocusAssetId(id);
+          setSelectedAssetIds(new Set([id]));
+          setFocusQuery("");
+        }}
+        showZones={showZones}
+        layoutMode={layoutMode}
+        onLayoutChange={(v) => {
+          if (v === "zones") {
+            setLayoutMode("hierarchical");
+            setShowZones(true);
+          } else {
+            setShowZones(false);
+            setLayoutMode(v);
+          }
+        }}
+        collapseEndpoints={collapseEndpoints}
+        onToggleCollapseEndpoints={() => {
+          setCollapseEndpoints((v) => !v);
+          setExpandedClusterSwitchIds(new Set());
+        }}
+        impactMode={impactMode}
+        onToggleImpactMode={() => {
+          setImpactMode((v) => !v);
+          if (impactMode) setSelectedAssetIds(new Set());
+        }}
+        showFilters={showFilters}
+        onToggleFilters={() => setShowFilters((v) => !v)}
+        activeFilterCount={activeFilterCount}
+        perspective={perspective}
+        onPerspectiveChange={setPerspective}
+        roleFilter={roleFilter}
+        onRoleFilterChange={setRoleFilter}
+        uniqueRoles={uniqueRoles}
+        vlanFilter={vlanFilter}
+        onVlanFilterChange={setVlanFilter}
+        uniqueVlans={uniqueVlans}
+        healthFilter={healthFilter}
+        onHealthFilterChange={setHealthFilter}
+        lifecycleFilter={lifecycleFilter}
+        onLifecycleFilterChange={setLifecycleFilter}
+        sourceFilter={sourceFilter}
+        onSourceFilterChange={setSourceFilter}
+        uniqueSources={uniqueSources}
+        enabledProtos={enabledProtos}
+        onToggleProtocol={toggleProtocol}
+        savedPresets={savedPresets}
+        onApplyPreset={handleApplyPreset}
+        onDeletePreset={(id) => setSavedPresets(deleteSavedFilterPreset(id, "topology"))}
+        presetNameDraft={presetNameDraft}
+        onPresetNameDraftChange={setPresetNameDraft}
+        onSavePreset={handleSavePreset}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-5">
         <div className="xl:col-span-3 space-y-4">
@@ -1178,14 +761,22 @@ export const TopologyView: React.FC<TopologyViewProps> = ({
           <div className="hidden md:block">
             {viewMode === "map" ? (
               dimension === "3d" ? (
-                <TopologyCanvas3D
-                  assets={canvasAssets}
-                  links={filteredLinks}
-                  highlightAssetIds={highlightAssetIds}
-                  selectedAssetIds={selectedAssetIds}
-                  heightClass={fullscreen ? "h-[660px]" : "h-[540px]"}
-                  onSelectAsset={(a) => handleSelectNode(a, false)}
-                />
+                <Suspense
+                  fallback={
+                    <div className="h-[540px] rounded-2xl border border-slate-200 dark:border-[#38BDF8]/[0.16] bg-white dark:bg-[#0A1838] flex items-center justify-center text-xs text-slate-500 dark:text-[#94A3B8]">
+                      Loading 3D topology renderer...
+                    </div>
+                  }
+                >
+                  <LazyTopologyCanvas3D
+                    assets={canvasAssets}
+                    links={filteredLinks}
+                    highlightAssetIds={highlightAssetIds}
+                    selectedAssetIds={selectedAssetIds}
+                    heightClass={fullscreen ? "h-[660px]" : "h-[540px]"}
+                    onSelectAsset={(a) => handleSelectNode(a, false)}
+                  />
+                </Suspense>
               ) : (
                 <TopologyCanvas
                   assets={canvasAssets}

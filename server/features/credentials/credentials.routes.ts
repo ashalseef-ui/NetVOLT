@@ -1,6 +1,10 @@
 import express from "express";
 import { CredentialsRepo } from "./credentials.repo.js";
-import { CredentialKind } from "../../core/types/domain.js";
+import { CredentialProfileSecret } from "../../core/types/domain.js";
+import {
+  RequestValidationError,
+  validateCredentialPayload,
+} from "../../core/validation/schemas.js";
 import { requireAdmin } from "../auth/auth.middleware.js";
 
 export function createCredentialsRouter(credentialsRepo: CredentialsRepo) {
@@ -12,21 +16,22 @@ export function createCredentialsRouter(credentialsRepo: CredentialsRepo) {
   });
 
   router.post("/credentials", requireAdmin, (req, res) => {
-    const { id, name, kind, secret } = req.body || {};
-    if (!name || !kind || !secret || typeof secret !== "object") {
-      return res.status(400).json({ error: "Name, kind, and secret object are required" });
+    try {
+      const validated = validateCredentialPayload(req.body);
+      if (validated.id && !credentialsRepo.hasProfile(validated.id)) {
+        return res.status(400).json({ error: "Cannot specify non-existent credential ID." });
+      }
+      const summary = credentialsRepo.saveCredentialProfile({
+        id: validated.id,
+        name: validated.name,
+        kind: validated.kind,
+        secret: validated.secret as CredentialProfileSecret,
+      });
+      res.status(201).json(summary);
+    } catch (err: any) {
+      const status = err instanceof RequestValidationError ? 400 : 500;
+      res.status(status).json({ error: err?.message || "Invalid credential payload" });
     }
-    const allowedKinds: CredentialKind[] = ["snmp_v1v2", "snmp_v3", "ssh", "winrm"];
-    if (!allowedKinds.includes(kind)) {
-      return res.status(400).json({ error: "Invalid credential kind" });
-    }
-    const summary = credentialsRepo.saveCredentialProfile({
-      id: id ? String(id) : undefined,
-      name: String(name),
-      kind,
-      secret,
-    });
-    res.status(201).json(summary);
   });
 
   router.delete("/credentials/:id", requireAdmin, (req, res) => {

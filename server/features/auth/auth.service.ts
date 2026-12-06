@@ -1,6 +1,8 @@
 import crypto from "crypto";
+import net from "node:net";
 import { AuthRepo } from "./auth.repo.js";
 import { SettingsRepo } from "../ops/settings.repo.js";
+import { RecordSecurityAuditInput, SecurityAuditRepo } from "../ops/securityAudit.repo.js";
 import { RuntimeConfig } from "../../core/config/runtime.js";
 
 const SESSION_TTL_HOURS = 24;
@@ -12,13 +14,18 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
-  const parts = stored.split(":");
-  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
-  const [, salt, hexHash] = parts;
-  const derived = crypto.scryptSync(password, salt, 64);
-  const expected = Buffer.from(hexHash, "hex");
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
+  try {
+    const parts = stored.split(":");
+    if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+    const [, salt, hexHash] = parts;
+    if (!salt || !hexHash || hexHash.length % 2 !== 0) return false;
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(hexHash, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 
 export function hashToken(token: string): string {
@@ -29,11 +36,26 @@ export class AuthService {
   private authRepo: AuthRepo;
   private settingsRepo: SettingsRepo;
   private config: RuntimeConfig;
+  private securityAuditRepo?: SecurityAuditRepo;
 
-  constructor(authRepo: AuthRepo, settingsRepo: SettingsRepo, config: RuntimeConfig) {
+  constructor(
+    authRepo: AuthRepo,
+    settingsRepo: SettingsRepo,
+    config: RuntimeConfig,
+    securityAuditRepo?: SecurityAuditRepo
+  ) {
     this.authRepo = authRepo;
     this.settingsRepo = settingsRepo;
     this.config = config;
+    this.securityAuditRepo = securityAuditRepo;
+  }
+
+  private audit(entry: RecordSecurityAuditInput): void {
+    try {
+      this.securityAuditRepo?.record(entry);
+    } catch {
+      // ignore audit logging failure so auth flow remains available
+    }
   }
 
   /**
@@ -41,29 +63,102 @@ export class AuthService {
    * and enables login enforcement by default.
    */
   ensureDefaultAdmin(): void {
-    if (this.authRepo.countUsers() === 0) {
-      const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
-      this.authRepo.createUser({
-        id,
-        username: "admin",
-        password_hash: hashPassword("admin"),
-        role: "admin",
-        created_at: new Date().toISOString(),
-      });
-      this.settingsRepo.setSetting("using_default_admin_password", "true");
+    const initialPw = (this.config.initialAdminPassword || "").trim();
+    if (initialPw) {
+      if (initialPw.length < 12) {
+        throw new Error("NETVOLT_INITIAL_ADMIN_PASSWORD must be at least 12 characters.");
+      }
+      if (initialPw.toLowerCase() === "admin") {
+        throw new Error("NETVOLT_INITIAL_ADMIN_PASSWORD cannot be the default administrator password.");
+      }
     }
+
+    if (this.authRepo.countUsers() === 0) {
+      if (initialPw) {
+        const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
+        this.authRepo.createUser({
+          id,
+          username: "admin",
+          password_hash: hashPassword(initialPw),
+          role: "admin",
+          created_at: new Date().toISOString(),
+        });
+        this.settingsRepo.setSetting("using_default_admin_password", "false");
+      } else {
+        if (this.isRemoteBindActive() && !this.config.isDevPreviewSandbox) {
+          throw new Error(
+            "Refusing remote startup while the default administrator password is active. " +
+              "Start locally on 127.0.0.1 and change the admin password first, or set NETVOLT_INITIAL_ADMIN_PASSWORD (min 12 chars)."
+          );
+        }
+        const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
+        this.authRepo.createUser({
+          id,
+          username: "admin",
+          password_hash: hashPassword("admin"),
+          role: "admin",
+          created_at: new Date().toISOString(),
+        });
+        this.settingsRepo.setSetting("using_default_admin_password", "true");
+      }
+    } else if (initialPw) {
+      const adminUser = this.authRepo.getUserByUsername("admin");
+      const stillDefault =
+        this.settingsRepo.getSetting("using_default_admin_password") === "true" ||
+        (adminUser ? verifyPassword("admin", adminUser.password_hash) : false);
+      if (adminUser && stillDefault) {
+        this.authRepo.updateUserPassword(adminUser.id, hashPassword(initialPw));
+        this.settingsRepo.setSetting("using_default_admin_password", "false");
+      }
+    }
+
     if (this.settingsRepo.getSetting("require_auth") === null) {
       this.settingsRepo.setSetting("require_auth", "true");
     }
   }
 
+  assertSafeRemoteStartup(): void {
+    if (!this.isRemoteBindActive()) return;
+    const usingDefaultFlag =
+      this.settingsRepo.getSetting("using_default_admin_password") === "true";
+    const adminUser = this.authRepo.getUserByUsername("admin");
+    const hasDefaultAdminHash = adminUser
+      ? verifyPassword("admin", adminUser.password_hash)
+      : false;
+
+    if (usingDefaultFlag || hasDefaultAdminHash) {
+      if (this.config.isDevPreviewSandbox) {
+        console.warn(
+          "[NetVOLT] WARNING: Default administrator credentials are active in dev preview. " +
+            "Rotate the admin password in Settings or set NETVOLT_INITIAL_ADMIN_PASSWORD before production or remote deployment."
+        );
+        return;
+      }
+      throw new Error(
+        "Refusing remote startup while the default administrator password is active. " +
+          "Start locally on 127.0.0.1 and change the admin password first, or set NETVOLT_INITIAL_ADMIN_PASSWORD (min 12 chars)."
+      );
+    }
+  }
+
   isRemoteBindActive(): boolean {
-    return (
-      this.config.isStandaloneLocal &&
-      this.config.bindHost !== "127.0.0.1" &&
-      this.config.bindHost !== "localhost" &&
-      this.config.bindHost !== "::1"
-    );
+    const raw = (this.config.bindHost || "").trim().toLowerCase();
+    if (!raw) return true;
+    const host = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
+
+    if (host === "localhost" || host === "::1" || host === "0:0:0:0:0:0:0:1") {
+      return false;
+    }
+    if (net.isIPv4(host) && host.startsWith("127.")) {
+      return false;
+    }
+    if (host.startsWith("::ffff:")) {
+      const mapped = host.slice(7);
+      if (net.isIPv4(mapped) && mapped.startsWith("127.")) {
+        return false;
+      }
+    }
+    return true;
   }
 
   isAuthRequired(): boolean {
@@ -90,36 +185,127 @@ export class AuthService {
     };
   }
 
-  setupInitialAdmin(username: string, password: string) {
-    if (this.authRepo.countUsers() > 0) {
-      throw new Error("Admin account has already been initialized.");
-    }
+  setupInitialAdmin(username: string, password: string, clientIp = "127.0.0.1") {
     const cleanUser = username.trim();
-    if (cleanUser.length < 3) {
-      throw new Error("Username must be at least 3 characters.");
+    if (cleanUser.length < 3 || cleanUser.length > 128) {
+      throw new Error("Username must be between 3 and 128 characters.");
     }
-    if (password.length < 4) {
-      throw new Error("Password must be at least 4 characters.");
+    if (password.length < 4 || password.length > 256) {
+      throw new Error("Password must be between 4 and 256 characters.");
     }
-    const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
+    const created = this.authRepo.runInTransaction(() => {
+      if (this.authRepo.countUsers() > 0) {
+        throw new Error("Admin account has already been initialized.");
+      }
+      const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
+      const user = this.authRepo.createUser({
+        id,
+        username: cleanUser,
+        password_hash: hashPassword(password),
+        role: "admin",
+        created_at: new Date().toISOString(),
+      });
+      this.settingsRepo.setSetting("using_default_admin_password", "false");
+      const session = this.createSession(user.id);
+      return {
+        token: session.token,
+        user: { id: user.id, username: user.username, role: user.role },
+      };
+    });
+    this.audit({
+      event_type: "admin_setup",
+      actor: created.user,
+      client_ip: clientIp,
+      outcome: "success",
+      target: created.user.username,
+    });
+    return created;
+  }
+
+  listUsers() {
+    return this.authRepo.listUsers();
+  }
+
+  createUserAccount(
+    username: string,
+    password: string,
+    role: "admin" | "viewer",
+    actor?: { id?: string; username?: string; role?: string } | null,
+    clientIp = "127.0.0.1"
+  ) {
+    const cleanUser = username.trim();
+    if (this.authRepo.getUserByUsername(cleanUser)) {
+      throw new Error(`Username '${cleanUser}' already exists.`);
+    }
     const user = this.authRepo.createUser({
-      id,
+      id: `usr-${crypto.randomBytes(6).toString("hex")}`,
       username: cleanUser,
       password_hash: hashPassword(password),
-      role: "admin",
+      role,
       created_at: new Date().toISOString(),
     });
-    this.settingsRepo.setSetting("using_default_admin_password", "false");
-    const session = this.createSession(user.id);
+    this.audit({
+      event_type: "user_created",
+      actor: actor || null,
+      client_ip: clientIp,
+      outcome: "success",
+      target: cleanUser,
+      details: { role, userId: user.id },
+    });
     return {
-      token: session.token,
-      user: { id: user.id, username: user.username, role: user.role },
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      created_at: user.created_at,
     };
   }
 
-  changePassword(userId: string, currentPassword: string, newPassword: string, currentToken?: string) {
+  deleteUserAccount(
+    targetUserId: string,
+    actor?: { id?: string; username?: string; role?: string } | null,
+    clientIp = "127.0.0.1"
+  ) {
+    const target = this.authRepo.getUserById(targetUserId);
+    if (!target) {
+      return false;
+    }
+    if (actor?.id && actor.id === target.id) {
+      throw new Error("Cannot delete the currently authenticated user account.");
+    }
+    if (target.role === "admin" && this.authRepo.countAdmins() <= 1) {
+      throw new Error("Cannot delete the last remaining administrator account.");
+    }
+    this.authRepo.deleteOtherSessionsForUser(target.id);
+    const deleted = this.authRepo.deleteUser(target.id);
+    if (deleted) {
+      this.audit({
+        event_type: "user_deleted",
+        actor: actor || null,
+        client_ip: clientIp,
+        outcome: "success",
+        target: target.username,
+        details: { userId: target.id, role: target.role },
+      });
+    }
+    return deleted;
+  }
+
+  changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    currentToken?: string,
+    clientIp = "127.0.0.1"
+  ) {
     const user = this.authRepo.getUserById(userId);
     if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+      this.audit({
+        event_type: "password_changed",
+        actor: user ? { id: user.id, username: user.username, role: user.role } : { id: userId },
+        client_ip: clientIp,
+        outcome: "failure",
+        target: user?.username || userId,
+      });
       throw new Error("Current password is incorrect.");
     }
     if (newPassword.length < 6) {
@@ -131,6 +317,13 @@ export class AuthService {
       user.id,
       currentToken ? hashToken(currentToken) : undefined
     );
+    this.audit({
+      event_type: "password_changed",
+      actor: { id: user.id, username: user.username, role: user.role },
+      client_ip: clientIp,
+      outcome: "success",
+      target: user.username,
+    });
     return { success: true };
   }
 
@@ -227,14 +420,39 @@ export class AuthService {
 
   login(username: string, password: string, clientIp = "127.0.0.1") {
     const cleanUser = username.trim();
-    this.checkRateLimit(clientIp, cleanUser);
+    try {
+      this.checkRateLimit(clientIp, cleanUser);
+    } catch (err) {
+      this.audit({
+        event_type: "login_rate_limited",
+        actor: { username: cleanUser },
+        client_ip: clientIp,
+        outcome: "denied",
+        target: cleanUser,
+      });
+      throw err;
+    }
     const user = this.authRepo.getUserByUsername(cleanUser);
     if (!user || !verifyPassword(password, user.password_hash)) {
       this.recordFailedLogin(clientIp, cleanUser);
+      this.audit({
+        event_type: "login_failed",
+        actor: { username: cleanUser },
+        client_ip: clientIp,
+        outcome: "failure",
+        target: cleanUser,
+      });
       throw new Error("Invalid username or password.");
     }
     this.clearRateLimit(clientIp, cleanUser);
     const session = this.createSession(user.id);
+    this.audit({
+      event_type: "login_success",
+      actor: { id: user.id, username: user.username, role: user.role },
+      client_ip: clientIp,
+      outcome: "success",
+      target: user.username,
+    });
     return {
       token: session.token,
       user: { id: user.id, username: user.username, role: user.role },
@@ -243,9 +461,20 @@ export class AuthService {
     };
   }
 
-  logout(token: string) {
+  logout(token: string, clientIp = "127.0.0.1") {
     if (!token) return;
-    this.authRepo.deleteSession(hashToken(token));
+    const tokenHash = hashToken(token);
+    const user = this.authRepo.getSessionUser(tokenHash);
+    this.authRepo.deleteSession(tokenHash);
+    if (user) {
+      this.audit({
+        event_type: "logout",
+        actor: { id: user.id, username: user.username, role: user.role },
+        client_ip: clientIp,
+        outcome: "success",
+        target: user.username,
+      });
+    }
   }
 
   createSession(userId: string): { token: string; expiresAt: string } {

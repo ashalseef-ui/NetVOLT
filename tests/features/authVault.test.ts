@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
+import express from "express";
 import { openSqliteDatabase } from "../../server/core/db/sqliteDriver.js";
 import { runMigrations } from "../../server/core/db/migrations/index.js";
 import { AuthRepo } from "../../server/features/auth/auth.repo.js";
+import { createAuthRouter } from "../../server/features/auth/auth.routes.js";
 import { AuthService } from "../../server/features/auth/auth.service.js";
 import { escapeCsvCell, escapeHtml } from "../../server/features/auth/input.sanitizer.js";
 import {
@@ -99,3 +102,151 @@ test("Vault device_cipher AES-256-GCM, default admin/admin login, password chang
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("AuthService.isRemoteBindActive enforces authentication on non-loopback binds including hosted 0.0.0.0", async () => {
+  const { dir, dbPath } = makeTempDbPath("remote-bind-auth");
+  try {
+    setMasterPassphrase("");
+    initVaultCipher(dir);
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+
+    const authRepo = new AuthRepo(db);
+    const settingsRepo = new SettingsRepo(db);
+    const credentialsRepo = new CredentialsRepo(db);
+
+    // Hosted mode (isStandaloneLocal: false) bound to 0.0.0.0 MUST report remote bind active
+    const hostedCfg = {
+      ...makeTestConfig(dir, dbPath),
+      isHostedPreview: true,
+      isStandaloneLocal: false,
+      bindHost: "0.0.0.0",
+      initialAdminPassword: "HostedStrongPass!2026",
+    };
+    const hostedAuth = new AuthService(authRepo, settingsRepo, hostedCfg);
+    hostedAuth.ensureDefaultAdmin();
+    hostedAuth.assertSafeRemoteStartup();
+    assert.equal(hostedAuth.isRemoteBindActive(), true);
+    assert.equal(hostedAuth.isAuthRequired(), true);
+
+    // Even if require_auth DB setting is toggled false, remote bind still mandates auth
+    settingsRepo.setSetting("require_auth", "false");
+    assert.equal(hostedAuth.isAuthRequired(), true);
+    settingsRepo.setSetting("require_auth", "true");
+
+    // HTTP POST /api/auth/require-auth { enabled: false } must be rejected on hosted 0.0.0.0
+    const app = express();
+    app.use(express.json());
+    app.use("/api/auth", createAuthRouter(hostedAuth, settingsRepo, credentialsRepo));
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+
+    try {
+      const login = hostedAuth.login("admin", "HostedStrongPass!2026");
+      const res = await fetch(`http://127.0.0.1:${port}/api/auth/require-auth`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${login.token}`,
+        },
+        body: JSON.stringify({ enabled: false }),
+      });
+      assert.equal(res.status, 400);
+      const body = (await res.json()) as { error?: string };
+      assert.match(body.error || "", /non-loopback/i);
+      assert.equal(hostedAuth.isAuthRequired(), true);
+    } finally {
+      server.close();
+    }
+
+    // Loopback hosts must return false regardless of isStandaloneLocal
+    for (const loopback of ["127.0.0.1", "localhost", " LOCALHOST ", "::1", "[::1]", "127.0.1.1", "::ffff:127.0.0.1"]) {
+      const svc = new AuthService(authRepo, settingsRepo, {
+        ...makeTestConfig(dir, dbPath),
+        isStandaloneLocal: false,
+        bindHost: loopback,
+      });
+      assert.equal(svc.isRemoteBindActive(), false, `Expected loopback host ${loopback} to return false`);
+    }
+
+    // Non-loopback hosts must return true
+    for (const nonLoopback of ["0.0.0.0", "::", "192.168.1.50", ""]) {
+      const svc = new AuthService(authRepo, settingsRepo, {
+        ...makeTestConfig(dir, dbPath),
+        isStandaloneLocal: true,
+        bindHost: nonLoopback,
+      });
+      assert.equal(svc.isRemoteBindActive(), true, `Expected non-loopback host ${nonLoopback} to return true`);
+    }
+
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Refuse remote startup while default admin/admin credentials are active unless rotated or supplied via env", async () => {
+  const { dir, dbPath } = makeTempDbPath("remote-default-refusal");
+  try {
+    setMasterPassphrase("");
+    initVaultCipher(dir);
+    const db = await openSqliteDatabase(dbPath, true);
+    runMigrations(db);
+    const authRepo = new AuthRepo(db);
+    const settingsRepo = new SettingsRepo(db);
+
+    // 1. Fresh DB on remote bind without NETVOLT_INITIAL_ADMIN_PASSWORD must refuse and not seed admin/admin
+    const remoteNoEnv = new AuthService(authRepo, settingsRepo, {
+      ...makeTestConfig(dir, dbPath),
+      isStandaloneLocal: false,
+      bindHost: "0.0.0.0",
+    });
+    assert.throws(() => remoteNoEnv.ensureDefaultAdmin(), /Refusing remote startup/);
+    assert.equal(authRepo.countUsers(), 0);
+
+    // 2. Weak NETVOLT_INITIAL_ADMIN_PASSWORD must be rejected
+    const remoteWeakEnv = new AuthService(authRepo, settingsRepo, {
+      ...makeTestConfig(dir, dbPath),
+      bindHost: "0.0.0.0",
+      initialAdminPassword: "short",
+    });
+    assert.throws(() => remoteWeakEnv.ensureDefaultAdmin(), /at least 12 characters/);
+
+    // 3. Local loopback DB initialized with default admin/admin MUST refuse later remote startup until rotated
+    const localAuth = new AuthService(authRepo, settingsRepo, {
+      ...makeTestConfig(dir, dbPath),
+      isStandaloneLocal: true,
+      bindHost: "127.0.0.1",
+    });
+    localAuth.ensureDefaultAdmin();
+    localAuth.assertSafeRemoteStartup();
+    assert.equal(authRepo.countUsers(), 1);
+
+    assert.throws(() => remoteNoEnv.assertSafeRemoteStartup(), /Refusing remote startup/);
+
+    // Even if using_default_admin_password flag was cleared without changing hash, still refuse
+    settingsRepo.setSetting("using_default_admin_password", "false");
+    assert.throws(() => remoteNoEnv.assertSafeRemoteStartup(), /Refusing remote startup/);
+    settingsRepo.setSetting("using_default_admin_password", "true");
+
+    // 4. Supplying NETVOLT_INITIAL_ADMIN_PASSWORD rotates unrotated default admin and permits remote startup
+    const remoteWithEnv = new AuthService(authRepo, settingsRepo, {
+      ...makeTestConfig(dir, dbPath),
+      isStandaloneLocal: false,
+      bindHost: "0.0.0.0",
+      initialAdminPassword: "StrongRemoteAdmin!2026",
+    });
+    remoteWithEnv.ensureDefaultAdmin();
+    remoteWithEnv.assertSafeRemoteStartup();
+    assert.equal(settingsRepo.getSetting("using_default_admin_password"), "false");
+    assert.throws(() => remoteWithEnv.login("admin", "admin"), /Invalid username or password/);
+    assert.ok(remoteWithEnv.login("admin", "StrongRemoteAdmin!2026").token);
+
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+

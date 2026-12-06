@@ -1,12 +1,14 @@
 import { SqliteDriver } from "../sqliteDriver.js";
 import { MIGRATIONS_V1_TO_V8, SqlMigration } from "./schemaV1ToV8.js";
 import { MIGRATIONS_V9_TO_V14 } from "./schemaV9ToV14.js";
+import { MIGRATIONS_V15 } from "./schemaV15.js";
 
 export type { SqlMigration };
 
 export const MIGRATIONS: SqlMigration[] = [
   ...MIGRATIONS_V1_TO_V8,
   ...MIGRATIONS_V9_TO_V14,
+  ...MIGRATIONS_V15,
 ];
 
 export function runMigrations(db: SqliteDriver): { applied: number[] } {

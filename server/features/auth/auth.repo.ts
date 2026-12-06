@@ -11,9 +11,30 @@ export interface AuthUserRow {
 export class AuthRepo {
   constructor(private db: SqliteDriver) {}
 
+  runInTransaction<T>(fn: () => T): T {
+    return this.db.transaction(fn);
+  }
+
+  deleteAllSessions(): number {
+    return this.db.prepare("DELETE FROM sessions").run().changes;
+  }
+
   countUsers(): number {
     const row = this.db.prepare("SELECT COUNT(*) as cnt FROM users").get<{ cnt: number }>();
     return row ? Number(row.cnt) : 0;
+  }
+
+  countAdmins(): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'")
+      .get<{ cnt: number }>();
+    return row ? Number(row.cnt) : 0;
+  }
+
+  listUsers(): Array<{ id: string; username: string; role: "admin" | "viewer"; created_at: string }> {
+    return this.db
+      .prepare("SELECT id, username, role, created_at FROM users ORDER BY created_at ASC")
+      .all<{ id: string; username: string; role: "admin" | "viewer"; created_at: string }>();
   }
 
   createUser(user: AuthUserRow): AuthUserRow {
@@ -23,6 +44,10 @@ export class AuthRepo {
       )
       .run(user.id, user.username, user.password_hash, user.role, user.created_at);
     return user;
+  }
+
+  deleteUser(id: string): boolean {
+    return this.db.prepare("DELETE FROM users WHERE id = ?").run(id).changes > 0;
   }
 
   getUserByUsername(username: string): AuthUserRow | null {

@@ -11,6 +11,7 @@ export function makeTempDbPath(name: string): { dir: string; dbPath: string } {
 export function makeTestConfig(dir: string, dbPath: string): RuntimeConfig {
   return {
     isHostedPreview: false,
+    isDevPreviewSandbox: false,
     isStandaloneLocal: true,
     nodeVersion: process.versions.node,
     nodeMajor: 22,
@@ -22,6 +23,7 @@ export function makeTestConfig(dir: string, dbPath: string): RuntimeConfig {
     dbPath,
     logsDir: path.join(dir, "logs"),
     vaultMasterPassphrase: "",
+    initialAdminPassword: "",
     aiModel: "gemini-4-hydrogen",
   };
 }

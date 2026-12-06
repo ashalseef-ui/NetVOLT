@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { PYTHON_LOCAL_AGENT_SCRIPT } from "../../../shared/agentScript";
 import { apiFetch, downloadTextFile } from "../../shared/api/client";
+import { formatHumanError } from "../../shared/utils/cockpit";
 
 interface LocalAgentCardProps {
   targetInput: string;
@@ -22,17 +23,26 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
   const [agentToken, setAgentToken] = useState("");
   const [agentStatus, setAgentStatus] = useState<any>(null);
   const [agentScan, setAgentScan] = useState<any>(null);
+  const [pendingImportResult, setPendingImportResult] = useState<{ devices: any[]; scan: any } | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
 
   const clearPollTimer = () => {
     if (pollTimerRef.current !== null) {
       window.clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
   };
 
   useEffect(() => {
-    return () => clearPollTimer();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearPollTimer();
+    };
   }, []);
 
   const authHeaders = (): Record<string, string> =>
@@ -44,6 +54,7 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
         headers: authHeaders(),
       });
       const d = await r.json().catch(() => ({}));
+      if (!mountedRef.current) return;
       if (!r.ok) {
         setAgentStatus({ error: d.error || `Agent rejected request (${r.status})` });
         return;
@@ -51,6 +62,7 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
       setAgentStatus(d);
       if (d.suggested_cidr) onSuggestedTarget(d.suggested_cidr);
     } catch {
+      if (!mountedRef.current) return;
       setAgentStatus({
         error: `Local Agent not reachable at http://127.0.0.1:8765 (run with --allow-origin ${window.location.origin})`,
       });
@@ -59,34 +71,46 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
 
   const runLocalAgentScan = async () => {
     onError(null);
+    setPendingImportResult(null);
     clearPollTimer();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+
     try {
       const targets = targetInput.split(",").map((s) => s.trim()).filter(Boolean);
       const r = await fetch("http://127.0.0.1:8765/scan", {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
           ...authHeaders(),
         },
         body: JSON.stringify({
           targets,
-          methods: ["icmp", "ports", "snmp", "scapy"],
+          methods: ["icmp", "ports", "snmp", "arp"],
           ports: portsInput,
           snmp_community: snmpCommunity,
         }),
       });
       const job = await r.json().catch(() => ({}));
+      if (!mountedRef.current || controller.signal.aborted) return;
       if (!r.ok) {
         onError(job.error || `Local Agent rejected scan (${r.status})`);
         return;
       }
       setAgentScan(job);
       pollTimerRef.current = window.setInterval(async () => {
+        if (!mountedRef.current || controller.signal.aborted) {
+          clearPollTimer();
+          return;
+        }
         try {
           const sr = await fetch(`http://127.0.0.1:8765/scan/${encodeURIComponent(job.id)}`, {
+            signal: controller.signal,
             headers: authHeaders(),
           });
           const sd = await sr.json().catch(() => ({}));
+          if (!mountedRef.current || controller.signal.aborted) return;
           if (!sr.ok) {
             clearPollTimer();
             onError(sd.error || `Local Agent polling failed (${sr.status})`);
@@ -96,19 +120,30 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
           if (sd.status !== "running") {
             clearPollTimer();
             if (Array.isArray(sd.devices) && sd.devices.length > 0) {
-              await apiFetch("/api/devices/import", {
-                method: "POST",
-                body: JSON.stringify({ devices: sd.devices, scan: sd }),
-              });
-              await onRefreshAll();
+              try {
+                await apiFetch("/api/devices/import", {
+                  method: "POST",
+                  body: JSON.stringify({ devices: sd.devices, scan: sd }),
+                });
+                if (!mountedRef.current) return;
+                await onRefreshAll();
+              } catch (importErr: unknown) {
+                if (!mountedRef.current) return;
+                setPendingImportResult({ devices: sd.devices, scan: sd });
+                onError(
+                  `${formatHumanError(importErr, "Failed to import local scan results")}. Download the fallback JSON below so your scan data is preserved.`
+                );
+              }
             }
           }
         } catch (err: any) {
+          if (err?.name === "AbortError" || !mountedRef.current) return;
           clearPollTimer();
           onError(err?.message || "Lost connection while polling Local Agent");
         }
       }, 900);
     } catch (err: any) {
+      if (err?.name === "AbortError" || !mountedRef.current) return;
       clearPollTimer();
       onError(err?.message || "Failed to contact Local Agent");
     }
@@ -152,6 +187,21 @@ export const LocalAgentCard: React.FC<LocalAgentCardProps> = ({
             className="px-3 py-1.5 text-xs font-semibold bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] hover:from-[#3B82F6] hover:to-[#38BDF8] text-white shadow-sm rounded-lg cursor-pointer"
           >
             Run Via Agent
+          </button>
+        )}
+        {pendingImportResult && (
+          <button
+            type="button"
+            onClick={() =>
+              downloadTextFile(
+                `netvolt-agent-scan-${Date.now()}.json`,
+                JSON.stringify(pendingImportResult, null, 2),
+                "application/json;charset=utf-8"
+              )
+            }
+            className="px-3 py-1.5 text-xs font-semibold border border-amber-400/50 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-[#FBBF24] rounded-lg cursor-pointer"
+          >
+            Download Scan JSON Fallback ({pendingImportResult.devices.length})
           </button>
         )}
       </div>

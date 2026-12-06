@@ -1,6 +1,12 @@
 import express from "express";
 import { isValidIPv4 } from "../../core/net/ipRange.js";
-import { Asset, DeviceRole, LifecycleState, ScanMethod, ScanTask } from "../../core/types/domain.js";
+import { Asset, ScanMethod, ScanTask } from "../../core/types/domain.js";
+import {
+  RequestValidationError,
+  validateDeviceAuditPayload,
+  validateDevicesImportPayload,
+  validateDeviceUpdatePayload,
+} from "../../core/validation/schemas.js";
 import { requireAdmin } from "../auth/auth.middleware.js";
 import { maskSnmpCommunity, normalizeMacAddress } from "../auth/input.sanitizer.js";
 import { CredentialsRepo } from "../credentials/credentials.repo.js";
@@ -10,43 +16,6 @@ import { NetworkRepo } from "../topology/network.repo.js";
 import { AssetsRepo } from "./assets.repo.js";
 import { AuditRepo } from "./audit.repo.js";
 import { DiffEngine } from "./diff.engine.js";
-
-const VALID_ROLES = new Set<DeviceRole>([
-  "router",
-  "switch",
-  "firewall",
-  "server",
-  "workstation",
-  "mobile",
-  "printer",
-  "ap",
-  "storage",
-  "plc",
-  "scada",
-  "bmc",
-  "ups",
-  "camera",
-  "iot",
-  "unknown",
-]);
-
-const VALID_LIFECYCLES = new Set<LifecycleState>([
-  "active",
-  "stale",
-  "decommissioned",
-  "planned",
-]);
-
-const VALID_SCAN_METHODS = new Set<ScanMethod>([
-  "icmp",
-  "ports",
-  "arp",
-  "udp_discovery",
-  "snmp",
-  "ssh",
-  "winrm",
-  "nmap",
-]);
 
 export function createAssetsRouter(
   assetsRepo: AssetsRepo,
@@ -97,56 +66,52 @@ export function createAssetsRouter(
     const asset = assetsRepo.getById(req.params.idOrIp) || assetsRepo.getByIp(req.params.idOrIp);
     if (!asset) return res.status(404).json({ error: "Asset not found" });
 
-    const { credential_profile_id, methods, snmp_community, ports } = req.body || {};
-    const profiles = credentialsRepo.listCredentialSummaries();
-    const rawCred = typeof credential_profile_id === "string" ? credential_profile_id.trim() : "";
-    const explicitNone = rawCred === "__none__";
-    const explicitProfile =
-      rawCred && rawCred !== "__none__" && rawCred !== "__auto__"
-        ? profiles.find((p) => p.id === rawCred) || null
+    try {
+      const validated = validateDeviceAuditPayload(req.body);
+      const profiles = credentialsRepo.listCredentialSummaries();
+      const rawCred = validated.credential_profile_id || "";
+      const explicitNone = rawCred === "__none__";
+      const explicitProfile =
+        rawCred && rawCred !== "__none__" && rawCred !== "__auto__"
+          ? profiles.find((p) => p.id === rawCred) || null
+          : null;
+
+      // null tells ScanCoordinator to auto-match and try all saved Vault profiles across SNMP, SSH, WinRM
+      const chosenCredId: string | null = explicitNone
+        ? "__none__"
+        : explicitProfile
+        ? explicitProfile.id
+        : rawCred && rawCred !== "__auto__"
+        ? rawCred
         : null;
 
-    // null tells ScanCoordinator to auto-match and try all saved Vault profiles across SNMP, SSH, WinRM
-    const chosenCredId: string | null = explicitNone
-      ? "__none__"
-      : explicitProfile
-      ? explicitProfile.id
-      : rawCred && rawCred !== "__auto__"
-      ? rawCred
-      : null;
+      const defaultMethods: ScanMethod[] = [
+        "icmp",
+        "ports",
+        "arp",
+        "udp_discovery",
+        "snmp",
+        "ssh",
+        "winrm",
+      ];
 
-    const defaultMethods: ScanMethod[] = [
-      "icmp",
-      "ports",
-      "arp",
-      "udp_discovery",
-      "snmp",
-      "ssh",
-      "winrm",
-    ];
+      const requestedMethods: ScanMethod[] =
+        validated.methods && validated.methods.length > 0 ? validated.methods : defaultMethods;
 
-    const requestedMethods: ScanMethod[] = Array.isArray(methods)
-      ? methods.filter((m: any): m is ScanMethod => VALID_SCAN_METHODS.has(m))
-      : defaultMethods;
+      const credLabel = explicitProfile
+        ? explicitProfile.name
+        : explicitNone
+        ? "Unauthenticated only"
+        : profiles.length > 0
+        ? `Auto-match (${profiles.length} saved)`
+        : null;
 
-    const credLabel = explicitProfile
-      ? explicitProfile.name
-      : explicitNone
-      ? "Unauthenticated only"
-      : profiles.length > 0
-      ? `Auto-match (${profiles.length} saved)`
-      : null;
-
-    try {
       const scan = await scanCoordinator.startScan({
         targets: [asset.ip],
-        methods: requestedMethods.length > 0 ? requestedMethods : defaultMethods,
-        ports:
-          ports && String(ports).trim()
-            ? String(ports)
-            : "21,22,80,102,135,139,161,443,445,502,554,623,1433,1883,3306,3389,4840,5432,5985,5986,8080,44818,47808",
+        methods: requestedMethods,
+        ports: validated.ports,
         credential_profile_id: chosenCredId,
-        snmp_community: snmp_community ? String(snmp_community) : "public",
+        snmp_community: validated.snmp_community,
       });
       res.status(202).json({ scan, credential_profile_name: credLabel });
     } catch (err: any) {
@@ -155,47 +120,27 @@ export function createAssetsRouter(
   });
 
   router.put("/devices/:ip", requireAdmin, (req, res) => {
-    const body = req.body || {};
-    if (body.role !== undefined && !VALID_ROLES.has(body.role)) {
-      return res.status(400).json({ error: "Invalid device role" });
+    try {
+      const sanitizedUpdates = validateDeviceUpdatePayload(req.body);
+      const updated = assetsRepo.updateUserFields(req.params.ip, sanitizedUpdates);
+      if (!updated) return res.status(404).json({ error: "Asset not found" });
+      res.json(updated);
+    } catch (err: any) {
+      const status = err instanceof RequestValidationError ? 400 : 500;
+      res.status(status).json({ error: err?.message || "Invalid device update" });
     }
-    if (body.lifecycle_state !== undefined && !VALID_LIFECYCLES.has(body.lifecycle_state)) {
-      return res.status(400).json({ error: "Invalid lifecycle state" });
-    }
-    const sanitizedUpdates = {
-      hostname: body.hostname !== undefined ? String(body.hostname) : undefined,
-      role: body.role !== undefined ? (body.role as DeviceRole) : undefined,
-      asset_tag: body.asset_tag !== undefined ? String(body.asset_tag) : undefined,
-      lifecycle_state:
-        body.lifecycle_state !== undefined ? (body.lifecycle_state as LifecycleState) : undefined,
-      tags: Array.isArray(body.tags) ? body.tags.map(String) : undefined,
-      notes: body.notes !== undefined ? String(body.notes) : undefined,
-    };
-
-    const updated = assetsRepo.updateUserFields(req.params.ip, sanitizedUpdates);
-    if (!updated) return res.status(404).json({ error: "Asset not found" });
-    res.json(updated);
   });
 
   router.post("/devices/:ip/tags", requireAdmin, (req, res) => {
-    const { tags, notes, hostname, role, asset_tag, lifecycle_state } = req.body || {};
-    if (role !== undefined && !VALID_ROLES.has(role)) {
-      return res.status(400).json({ error: "Invalid device role" });
+    try {
+      const sanitizedUpdates = validateDeviceUpdatePayload(req.body);
+      const updated = assetsRepo.updateUserFields(req.params.ip, sanitizedUpdates);
+      if (!updated) return res.status(404).json({ error: "Asset not found" });
+      res.json(updated);
+    } catch (err: any) {
+      const status = err instanceof RequestValidationError ? 400 : 500;
+      res.status(status).json({ error: err?.message || "Invalid device tags payload" });
     }
-    if (lifecycle_state !== undefined && !VALID_LIFECYCLES.has(lifecycle_state)) {
-      return res.status(400).json({ error: "Invalid lifecycle state" });
-    }
-    const updated = assetsRepo.updateUserFields(req.params.ip, {
-      tags: Array.isArray(tags) ? tags.map(String) : undefined,
-      notes: notes !== undefined ? String(notes) : undefined,
-      hostname: hostname !== undefined ? String(hostname) : undefined,
-      role: role !== undefined ? (role as DeviceRole) : undefined,
-      asset_tag: asset_tag !== undefined ? String(asset_tag) : undefined,
-      lifecycle_state:
-        lifecycle_state !== undefined ? (lifecycle_state as LifecycleState) : undefined,
-    });
-    if (!updated) return res.status(404).json({ error: "Asset not found" });
-    res.json(updated);
   });
 
   router.delete("/devices/:ip", requireAdmin, (req, res) => {
@@ -211,50 +156,52 @@ export function createAssetsRouter(
   });
 
   router.post("/devices/import", requireAdmin, (req, res) => {
-    const { devices: incoming, scan } = req.body || {};
-    if (!Array.isArray(incoming)) {
-      return res.status(400).json({ error: "Expected devices array" });
-    }
+    try {
+      const { devices: incoming, scan } = validateDevicesImportPayload(req.body);
 
-    const imported: Asset[] = [];
-    for (const item of incoming) {
-      if (!item || typeof item.ip !== "string" || !isValidIPv4(item.ip.trim())) continue;
-      const merged = assetsRepo.mergeDiscoveredAsset(item.ip.trim(), {
-        hostname: item.hostname ? String(item.hostname) : undefined,
-        mac: item.mac ? normalizeMacAddress(String(item.mac)) : undefined,
-        vendor: item.vendor ? String(item.vendor) : undefined,
-        latency_ms: typeof item.latency_ms === "number" ? item.latency_ms : undefined,
-        open_ports: Array.isArray(item.open_ports) ? item.open_ports : [],
-        snmp: item.snmp || undefined,
-        sourceMethod: item.source ? String(item.source) : "local-agent",
-        provenanceType: "import",
-      });
-      diffEngine.captureAndDiff(merged, [], [], merged.open_ports, scan?.id || null, 10);
-      imported.push(merged);
-    }
+      const imported: Asset[] = [];
+      for (const item of incoming) {
+        if (!item || typeof item.ip !== "string" || !isValidIPv4(item.ip.trim())) continue;
+        const merged = assetsRepo.mergeDiscoveredAsset(item.ip.trim(), {
+          hostname: item.hostname ? String(item.hostname).slice(0, 255) : undefined,
+          mac: item.mac ? normalizeMacAddress(String(item.mac)) : undefined,
+          vendor: item.vendor ? String(item.vendor).slice(0, 128) : undefined,
+          latency_ms: typeof item.latency_ms === "number" && Number.isFinite(item.latency_ms) ? item.latency_ms : undefined,
+          open_ports: Array.isArray(item.open_ports) ? item.open_ports : [],
+          snmp: item.snmp || undefined,
+          sourceMethod: item.source ? String(item.source).slice(0, 64) : "local-agent",
+          provenanceType: "import",
+        });
+        diffEngine.captureAndDiff(merged, [], [], merged.open_ports, (scan?.id as string) || null, 10);
+        imported.push(merged);
+      }
 
-    if (scan && scan.id) {
-      const normalizedScan: ScanTask = {
-        id: String(scan.id),
-        targets: Array.isArray(scan.targets) ? scan.targets.map(String) : [],
-        resolved_host_count: Number(scan.resolved_host_count || imported.length),
-        methods: Array.isArray(scan.methods) ? scan.methods : ["icmp", "ports"],
-        ports: String(scan.ports || ""),
-        credential_profile_id: null,
-        snmp_community: maskSnmpCommunity(scan.snmp_community),
-        status: scan.status || "completed",
-        progress: Number(scan.progress ?? 100),
-        stage: String(scan.stage || "Imported from Local Agent"),
-        devices_found: imported.length,
-        hosts_scanned: Number(scan.hosts_scanned || imported.length),
-        logs: Array.isArray(scan.logs) ? scan.logs : [],
-        created_at: scan.created_at || new Date().toISOString(),
-        completed_at: scan.completed_at || new Date().toISOString(),
-      };
-      discoveryRepo.upsertScan(normalizedScan);
-    }
+      if (scan && scan.id) {
+        const normalizedScan: ScanTask = {
+          id: String(scan.id).slice(0, 64),
+          targets: Array.isArray(scan.targets) ? scan.targets.map(String).slice(0, 64) : [],
+          resolved_host_count: Number(scan.resolved_host_count || imported.length),
+          methods: Array.isArray(scan.methods) ? (scan.methods as ScanMethod[]) : ["icmp", "ports"],
+          ports: String(scan.ports || "").slice(0, 512),
+          credential_profile_id: null,
+          snmp_community: maskSnmpCommunity(typeof scan.snmp_community === "string" ? scan.snmp_community : undefined),
+          status: (typeof scan.status === "string" ? scan.status : "completed") as ScanTask["status"],
+          progress: Number(scan.progress ?? 100),
+          stage: String(scan.stage || "Imported from Local Agent").slice(0, 256),
+          devices_found: imported.length,
+          hosts_scanned: Number(scan.hosts_scanned || imported.length),
+          logs: Array.isArray(scan.logs) ? (scan.logs as any[]).slice(0, 200) : [],
+          created_at: typeof scan.created_at === "string" ? scan.created_at : new Date().toISOString(),
+          completed_at: typeof scan.completed_at === "string" ? scan.completed_at : new Date().toISOString(),
+        };
+        discoveryRepo.upsertScan(normalizedScan);
+      }
 
-    res.json({ importedCount: imported.length, devices: imported });
+      res.json({ importedCount: imported.length, devices: imported });
+    } catch (err: any) {
+      const status = err instanceof RequestValidationError ? 400 : 500;
+      res.status(status).json({ error: err?.message || "Invalid device import payload" });
+    }
   });
 
   router.get("/changes", (req, res) => {

@@ -1,4 +1,16 @@
 import dns from "dns/promises";
+import net from "node:net";
+
+export const MAX_TOTAL_TARGETS = 4096;
+export const MAX_TOTAL_PORTS = 2000;
+
+export function isIPv6Target(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const unwrapped = trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed.slice(1, -1) : trimmed;
+  const host = unwrapped.includes("/") ? unwrapped.split("/")[0] : unwrapped;
+  return net.isIPv6(host) || host.includes(":");
+}
 
 export function isValidIPv4(ip: string): boolean {
   const parts = ip.split(".");
@@ -17,6 +29,10 @@ export function isPrivateRfc1918(ip: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 169 && b === 254) return true;
+  if (a === 127) return true;
+  if (a === 0) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+  if (a >= 224) return true; // Multicast + Reserved 224.0.0.0/4 & 240.0.0.0/4
   return false;
 }
 
@@ -87,6 +103,10 @@ export function cidrContainsIp(cidr: string, ip: string): boolean {
 export function expandTarget(target: string, maxHosts = 65536): string[] {
   const trimmed = target.trim();
   if (!trimmed) return [];
+
+  if (isIPv6Target(trimmed)) {
+    throw new Error(`IPv6 targets ("${trimmed}") are not currently supported; provide IPv4 addresses, CIDRs, or ranges.`);
+  }
 
   if (isValidIPv4(trimmed)) {
     return [trimmed];
@@ -172,6 +192,10 @@ export async function resolveTargetsToIps(
     const target = raw.trim();
     if (!target) continue;
 
+    if (isIPv6Target(target)) {
+      throw new Error(`IPv6 targets ("${target}") are not currently supported; provide IPv4 addresses, CIDRs, or ranges.`);
+    }
+
     if (
       !isValidIPv4(target) &&
       !target.includes("/") &&
@@ -200,7 +224,7 @@ export async function resolveTargetsToIps(
   return Array.from(uniqueIps);
 }
 
-export function parsePortList(portsStr: string): number[] {
+export function parsePortList(portsStr: string, maxTotalPorts = MAX_TOTAL_PORTS): number[] {
   const ports = new Set<number>();
   const tokens = portsStr
     .split(",")
@@ -218,13 +242,21 @@ export function parsePortList(portsStr: string): number[] {
       if (b - a > 1000) {
         throw new Error(`Port range "${token}" exceeds 1000 ports per range`);
       }
-      for (let p = a; p <= b; p++) ports.add(p);
+      for (let p = a; p <= b; p++) {
+        ports.add(p);
+        if (ports.size > maxTotalPorts) {
+          throw new Error(`Total unique ports cannot exceed ${maxTotalPorts} per scan`);
+        }
+      }
     } else {
       const p = Number(token);
       if (!Number.isInteger(p) || p < 1 || p > 65535) {
         throw new Error(`Invalid port number: "${token}"`);
       }
       ports.add(p);
+      if (ports.size > maxTotalPorts) {
+        throw new Error(`Total unique ports cannot exceed ${maxTotalPorts} per scan`);
+      }
     }
   }
 

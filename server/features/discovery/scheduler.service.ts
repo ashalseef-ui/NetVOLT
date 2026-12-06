@@ -34,6 +34,17 @@ export class SchedulerService {
       if (Number.isFinite(nextMs) && nextMs <= now) {
         this.activeSchedules.add(sch.id);
         try {
+          if (
+            this.scanCoordinator.hasEquivalentScan({
+              targets: sch.targets,
+              methods: sch.methods,
+              ports: sch.ports,
+              credential_profile_id: sch.credential_profile_id,
+            })
+          ) {
+            this.discoveryRepo.markScheduleExecuted(sch.id, sch.interval_minutes);
+            continue;
+          }
           this.discoveryRepo.markScheduleExecuted(sch.id, sch.interval_minutes);
           await this.scanCoordinator.startScan({
             targets: sch.targets,

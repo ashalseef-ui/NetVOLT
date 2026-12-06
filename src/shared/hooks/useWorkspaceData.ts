@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { apiFetch, setAuthToken } from "../api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, ApiErrorKind, apiFetch, setAuthToken, setOnUnauthorized } from "../api/client";
 import { ToastMessage } from "../components/ToastContainer";
 import {
   Asset,
@@ -35,10 +35,18 @@ export interface VaultStatusState {
   message: string;
 }
 
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
 export function useWorkspaceData() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [collectorOnline, setCollectorOnline] = useState(true);
+  const [apiError, setApiError] = useState<{ kind: ApiErrorKind; message: string } | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  const refreshGenRef = useRef(0);
+  const refreshAbortRef = useRef<AbortController | null>(null);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -101,9 +109,30 @@ export function useWorkspaceData() {
     message: "Loading vault status...",
   });
 
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      setAuthToken(null);
+      setAuthState((prev) => ({
+        ...prev,
+        checked: true,
+        authenticated: false,
+        username: null,
+      }));
+      setApiError({ kind: "unauthorized", message: "Session expired. Sign in again." });
+    });
+    return () => setOnUnauthorized(null);
+  }, []);
+
   const refreshAll = useCallback(async () => {
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
+    const gen = ++refreshGenRef.current;
+
     try {
-      const authRes = await apiFetch("/api/auth/status");
+      const authRes = await apiFetch("/api/auth/status", { signal: controller.signal });
+      if (gen !== refreshGenRef.current) return;
+
       const derivedRole: "admin" | "viewer" = !authRes.requires_auth
         ? "admin"
         : authRes.user?.role === "viewer"
@@ -111,66 +140,133 @@ export function useWorkspaceData() {
         : "admin";
       setAuthState({
         checked: true,
-        authenticated: authRes.authenticated,
-        needs_admin_setup: authRes.needs_admin_setup,
-        requires_auth: authRes.requires_auth,
+        authenticated: Boolean(authRes.authenticated),
+        needs_admin_setup: Boolean(authRes.needs_admin_setup),
+        requires_auth: Boolean(authRes.requires_auth),
         using_default_password: Boolean(authRes.using_default_password),
         username: authRes.user?.username || null,
         userRole: derivedRole,
       });
       setCollectorOnline(true);
+      setApiError(null);
       if (authRes.vault) setVaultStatus(authRes.vault);
       if (!authRes.authenticated) return;
 
-      const [topo, subs, scns, chg, caps, creds, schs, netCtx] = await Promise.all([
-        apiFetch("/api/topology"),
-        apiFetch("/api/subnets"),
-        apiFetch("/api/scans"),
-        apiFetch("/api/changes"),
-        apiFetch("/api/capabilities"),
-        derivedRole === "admin" ? apiFetch("/api/credentials") : Promise.resolve({ profiles: [] }),
-        apiFetch("/api/schedules"),
-        apiFetch("/api/network-context"),
+      const settled = await Promise.allSettled([
+        apiFetch("/api/topology", { signal: controller.signal }),
+        apiFetch("/api/subnets", { signal: controller.signal }),
+        apiFetch("/api/scans", { signal: controller.signal }),
+        apiFetch("/api/changes", { signal: controller.signal }),
+        apiFetch("/api/capabilities", { signal: controller.signal }),
+        derivedRole === "admin"
+          ? apiFetch("/api/credentials", { signal: controller.signal })
+          : Promise.resolve({ profiles: [] }),
+        apiFetch("/api/schedules", { signal: controller.signal }),
+        apiFetch("/api/network-context", { signal: controller.signal }),
       ]);
 
-      setAssets(topo.assets || []);
-      setLinks(topo.links || []);
-      setInterfaces(topo.interfaces || []);
-      setVlans(topo.vlans || []);
-      setStpBridges(topo.stpBridges || []);
-      setIpRoutes(topo.ipRoutes || []);
-      setRoutingPeers(topo.routingPeers || []);
-      setL3Subnets(topo.l3Subnets || []);
-      setSubnets(subs || []);
-      setScans(scns || []);
-      setChanges(chg || []);
-      setCapabilities(caps.capabilities || []);
-      setWinrmMatrix(caps.winrmMatrix || null);
-      setCredentials(creds.profiles || []);
-      setSchedules(schs || []);
-      setHostInterfaces(netCtx.interfaces || []);
-      setSuggestedTargets(netCtx.suggestedTargets || []);
-      setIsCloudContainer(Boolean(netCtx.isCloudContainer));
-    } catch {
-      setCollectorOnline(false);
+      if (gen !== refreshGenRef.current || controller.signal.aborted) return;
+
+      const [topoR, subsR, scnsR, chgR, capsR, credsR, schsR, netCtxR] = settled;
+
+      for (const item of settled) {
+        if (item.status === "rejected" && item.reason instanceof ApiError && item.reason.kind === "unauthorized") {
+          setAuthToken(null);
+          setAuthState((prev) => ({ ...prev, checked: true, authenticated: false, username: null }));
+          setApiError({ kind: "unauthorized", message: item.reason.message });
+          return;
+        }
+      }
+
+      const anyNetworkFail = settled.some(
+        (item) => item.status === "rejected" && item.reason instanceof ApiError && item.reason.kind === "network"
+      );
+      setCollectorOnline(!anyNetworkFail);
+
+      const firstError = settled.find(
+        (item): item is PromiseRejectedResult =>
+          item.status === "rejected" && item.reason?.name !== "AbortError"
+      );
+      if (firstError) {
+        const err = firstError.reason;
+        setApiError({
+          kind: err instanceof ApiError ? err.kind : "server",
+          message: err?.message || "Partial workspace refresh failed",
+        });
+      }
+
+      if (topoR.status === "fulfilled" && topoR.value && typeof topoR.value === "object") {
+        const topo = topoR.value;
+        setAssets(asArray(topo.assets));
+        setLinks(asArray(topo.links));
+        setInterfaces(asArray(topo.interfaces));
+        setVlans(asArray(topo.vlans));
+        setStpBridges(asArray(topo.stpBridges));
+        setIpRoutes(asArray(topo.ipRoutes));
+        setRoutingPeers(asArray(topo.routingPeers));
+        setL3Subnets(asArray(topo.l3Subnets));
+      }
+      if (subsR.status === "fulfilled") setSubnets(asArray(subsR.value));
+      if (scnsR.status === "fulfilled") setScans(asArray(scnsR.value));
+      if (chgR.status === "fulfilled") setChanges(asArray(chgR.value));
+      if (capsR.status === "fulfilled" && capsR.value && typeof capsR.value === "object") {
+        setCapabilities(asArray(capsR.value.capabilities));
+        setWinrmMatrix(capsR.value.winrmMatrix || null);
+      }
+      if (credsR.status === "fulfilled" && credsR.value && typeof credsR.value === "object") {
+        setCredentials(asArray(credsR.value.profiles));
+      }
+      if (schsR.status === "fulfilled") setSchedules(asArray(schsR.value));
+      if (netCtxR.status === "fulfilled" && netCtxR.value && typeof netCtxR.value === "object") {
+        setHostInterfaces(asArray(netCtxR.value.interfaces));
+        setSuggestedTargets(asArray(netCtxR.value.suggestedTargets));
+        setIsCloudContainer(Boolean(netCtxR.value.isCloudContainer));
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError" || gen !== refreshGenRef.current) return;
+      if (err instanceof ApiError) {
+        setApiError({ kind: err.kind, message: err.message });
+        setCollectorOnline(err.kind !== "network");
+      } else {
+        setCollectorOnline(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void refreshAll();
+    return () => {
+      refreshAbortRef.current?.abort();
+    };
   }, [refreshAll]);
 
-  // Real-time SSE live scan updates via single-use ticket (no token in URL)
+  // Real-time SSE live scan updates via single-use ticket with bounded exponential backoff
   useEffect(() => {
     if (!authState.checked || !authState.authenticated) return;
     let es: EventSource | null = null;
+    let retryTimer: number | null = null;
     let cancelled = false;
+    let backoffMs = 1000;
+
+    const scheduleReconnect = () => {
+      if (cancelled || retryTimer !== null) return;
+      const delay = backoffMs;
+      backoffMs = Math.min(30_000, backoffMs * 2);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        void connectSse();
+      }, delay);
+    };
 
     const connectSse = async () => {
+      if (cancelled) return;
       try {
         const ticketRes = await apiFetch("/api/auth/sse-ticket", { method: "POST" });
         if (cancelled || !ticketRes?.ticket) return;
         es = new EventSource(`/api/scans/stream?ticket=${encodeURIComponent(ticketRes.ticket)}`);
+        es.onopen = () => {
+          backoffMs = 1000;
+        };
         es.addEventListener("scan", (ev) => {
           try {
             const updated = JSON.parse((ev as MessageEvent).data) as ScanTask;
@@ -188,8 +284,18 @@ export function useWorkspaceData() {
             // ignore parse errors
           }
         });
-      } catch {
-        // ignore sse connection errors
+        es.onerror = () => {
+          if (es) {
+            es.close();
+            es = null;
+          }
+          scheduleReconnect();
+        };
+      } catch (err: any) {
+        if (err instanceof ApiError && err.kind === "unauthorized") {
+          return;
+        }
+        scheduleReconnect();
       }
     };
 
@@ -197,6 +303,10 @@ export function useWorkspaceData() {
 
     return () => {
       cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       if (es) es.close();
     };
   }, [authState.checked, authState.authenticated, refreshAll]);
@@ -204,11 +314,11 @@ export function useWorkspaceData() {
   const signIn = useCallback(
     async (username: string, password: string) => {
       const endpoint = authState.needs_admin_setup ? "/api/auth/setup" : "/api/auth/login";
-      const res = await apiFetch(endpoint, {
+      await apiFetch(endpoint, {
         method: "POST",
         body: JSON.stringify({ username, password }),
       });
-      setAuthToken(res.token);
+      setAuthToken(null);
       await refreshAll();
     },
     [authState.needs_admin_setup, refreshAll]
@@ -229,6 +339,7 @@ export function useWorkspaceData() {
     addToast,
     dismissToast,
     collectorOnline,
+    apiError,
     commandPaletteOpen,
     setCommandPaletteOpen,
     authState,
