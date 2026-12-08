@@ -108,6 +108,31 @@ test("Production startup CI smoke test: compiled dist-server/server.js boots, re
     } finally {
       child.kill("SIGTERM");
     }
+
+    // 3. Port-in-use (EADDRINUSE) must exit non-zero with a clear diagnostic message
+    const occupiedServer = http.createServer();
+    await new Promise<void>((resolve) => occupiedServer.listen(0, "127.0.0.1", resolve));
+    const occupiedPort = (occupiedServer.address() as { port: number }).port;
+    try {
+      const collision = spawnSync(process.execPath, [distServerEntry], {
+        cwd: root,
+        env: {
+          ...process.env,
+          PORT: String(occupiedPort),
+          NETVOLT_LOCAL: "",
+          NETVOLT_BIND: "127.0.0.1",
+          NETVOLT_DATA_DIR: dir,
+          NETVOLT_INITIAL_ADMIN_PASSWORD: "ProdSmokeAdminPass!2026",
+          NODE_ENV: "production",
+        },
+        encoding: "utf8",
+        timeout: 15000,
+      });
+      assert.notEqual(collision.status, 0, "Expected server startup to fail when port is already in use");
+      assert.match(collision.stderr || collision.stdout, /is already in use/i);
+    } finally {
+      await new Promise<void>((resolve) => occupiedServer.close(() => resolve()));
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

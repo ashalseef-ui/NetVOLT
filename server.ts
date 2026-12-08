@@ -23,6 +23,23 @@ async function bootstrap() {
     );
   });
 
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(
+        `[NetVOLT] Port ${config.port} on ${config.bindHost} is already in use. Close the other NetVOLT window or set PORT to a free port.`
+      );
+    } else {
+      console.error("[NetVOLT] Server failed to start:", err);
+    }
+    try {
+      scheduler.stop();
+      db.close();
+    } catch {
+      // ignore
+    }
+    process.exit(1);
+  });
+
   let shuttingDown = false;
   const shutdown = () => {
     if (shuttingDown) return;

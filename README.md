@@ -29,11 +29,12 @@ All records come exclusively from live network/endpoint scans or explicit user e
 > Override anytime with `NETVOLT_DATA_DIR`. Extracting a newer NetVOLT bundle never overwrites your database.
 
 ### Developer Scripts
-- `npm run dev` — Start Express + Vite development server on port `3000`
+- `npm run dev` — Start Express + Vite development server on port `3000` (fails cleanly if `PORT` is already in use)
 - `npm test` — Run all unit and security integration tests (`tests/features/*.test.ts`)
+- `npm run test:e2e` — Run browser/JSDOM end-to-end flow tests (`tests/e2e/*.test.ts`)
 - `npm run lint` — TypeScript static typecheck (`tsc --noEmit`)
-- `npm run build` — Build production client bundle (`dist/`)
-- `npm start` — Run production Node server (`node server.ts`)
+- `npm run build` — Compile backend (`dist-server/`) and build production client bundle (`dist/`)
+- `npm start` — Run compiled production Node server (`node dist-server/server.js`)
 
 ---
 
@@ -87,37 +88,39 @@ shared/
   agentScript.ts             # Standalone cross-platform LAN Python agent generator
   types.ts                   # Shared API & collector domain contracts
 server/
-  app.ts                     # Express setup, auth middleware, feature router mounting
+  app.ts                     # Express setup, cookie/Bearer auth & CSRF middleware, CSP, feature routers
   core/
     config/                  # Runtime configuration & bind environment
-    db/                      # SQLite driver (native node:sqlite + sql.js WASM fallback) & migrations
+    db/                      # SQLite driver (native node:sqlite + sql.js WASM fallback) & migrations (v15)
     net/                     # IP range math, subnet calc, OUI vendor lookup
     types/                   # Server context & shared service interfaces
     utils/                   # Bundle & archive builders
+    validation/              # Runtime request schema validators
   features/
     ai-advisor/              # Local offline NL query engine + optional Gemini advisor
     assets/                  # Inventory, normalizer, deduplication, audit repo, diff engine, analytics routes
-    auth/                    # scrypt authentication service, vault AES-256-GCM crypto, input sanitizer
+    auth/                    # scrypt authentication service, HTTP-only cookie + Bearer sessions, vault AES-256-GCM crypto
     credentials/             # Credential profile vault repo and routes
     discovery/               # ARP, ICMP, Nmap, SNMP, SSH, TCP/TLS, UDP, WinRM, Industrial collectors & ScanCoordinator
     endpoint-intel/          # Golden twin, dependency map, patch simulator, ghost software analyzers
-    ops/                     # Master cleanup, backup/export service, settings repo, bundle service
+    ops/                     # Master cleanup, backup/export service, security audit log repo, settings repo, bundle service
     topology/                # L2/L3 repositories, port mapper, L3 path tracer, topology stitcher
 src/
-  App.tsx                    # Workspace shell, sidebar/topbar chrome, collapsible AI advisor rail
+  App.tsx                    # Workspace shell, lazy-loaded views, sidebar/topbar chrome, collapsible AI advisor rail
   shared/
-    api/                     # Memory-token Bearer HTTP client & SSE ticket fetcher
+    api/                     # Cookie + Bearer HTTP client & SSE ticket fetcher
     components/              # Charts, confirm dialogs, empty states, status labels, toasts
-    hooks/                   # Workspace state & polling/SSE hooks
+    hooks/                   # Workspace state & polling/SSE hooks (with reconnect & AbortController)
+    state/                   # Centralized workspace reducer
     types/                   # Frontend TypeScript interfaces
     utils/                   # Security insight computation, cockpit local state helpers
   features/
     ai-advisor/              # AI Assistant view & right-hand collapsible rail
     analytics/               # Throughput, open ports, L1 errors, vendor/OS breakdowns
-    assets/                  # Devices table/cards/subnet views, endpoint dossiers, telemetry summary
+    assets/                  # Devices table/cards/subnet views, endpoint dossiers, modular detail drawer tabs
     auth/                    # Login gate modal
     credentials/             # Credential Vault manager
-    discovery/               # Guided 5-step Scan Wizard, Subnets & Schedules, Local Agent card
+    discovery/               # Guided 5-step Scan Wizard, Subnets & Schedules, Local Agent card, presets
     endpoint-intel/          # Golden-Twin Drift, App Dependencies, Patch Simulator, Ghost Software
     history/                 # Change timeline, scan runs, snapshot diff
     layout/                  # Sidebar, TopBar, CommandPalette (Ctrl+K)
@@ -126,9 +129,10 @@ src/
     security/                # Security posture findings & Ghost Software switch
     settings/                # General limits, Vault, Auth, SQLite backup/restore, Master Cleanup
     subnets/                 # L3 subnet utilization, CIDR capacity calculator, subnet bookmarks
-    topology/                # Responsive 2D/3D Topology canvases, inspector panel, L1/L2/L3 tables
+    topology/                # Responsive 2D/3D Topology canvases, inspector panel, filters, exports, L1/L2/L3 tables
 tests/
-  features/                  # Node test suites covering auth, vault, parsers, collectors, DB & analytics
+  e2e/                       # Browser/JSDOM end-to-end flow tests
+  features/                  # Node test suites covering auth, vault, schemas, startup, parsers, collectors, DB & analytics
 ```
 
 ---
@@ -143,6 +147,8 @@ To enable optional Gemini security recommendations in **AI Advisor**, set `GEMIN
 
 ## Recent Updates
 
+- **Graceful Port Collision Handling (`server.ts`):** Added an HTTP server `error` listener to catch `EADDRINUSE` and listen failures cleanly, log actionable port-conflict guidance, close the scheduler and SQLite handle, and exit cleanly instead of crashing with an unhandled exception.
+- **Production Build & Hardening:** Compiled server startup via `npm run build` (`dist-server/server.js`) and `npm start`, runtime schema validation (`server/core/validation/schemas.ts`), security audit logging, cookie/CSRF + Bearer auth, and browser E2E test coverage (`tests/e2e/browserFlows.test.ts`).
 - **Windows 10/11 Launcher (`start.bat`):** Added root `start.bat` for one-click dependency installation and startup on Windows PCs.
 - **Telemetry Accuracy & Analytics Fix:** Removed fabricated remote hardware/software profiles so unauthenticated remote targets display only verified protocol/port telemetry; aligned `/api/analytics/traffic` response payloads (`points` + `series`).
 - **Workspace Streamlining & Deduplication:** Eliminated redundant launcher strips and duplicated Overview KPIs/charts; consolidated Topology export buttons and filter controls into compact dropdowns; separated the Discovery **Scan Wizard** from **Subnets & Schedules** while restoring the cloud **Local Collector Agent** workflow.
